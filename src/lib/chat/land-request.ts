@@ -5,6 +5,8 @@
 import { z } from "zod";
 import { RAI_SQM } from "../geometry/plotAt";
 import { parseLandQuery } from "../landsearch/query";
+import type { OpenLandQuery } from "../landsearch/search";
+import type { LngLat } from "../types";
 import { n0 } from "./format";
 import { PLOT_MAX_SQM, PLOT_MIN_SQM, parsePlotSize } from "./plot-request";
 
@@ -80,4 +82,16 @@ export function landAnswer(question: string, o: { hasPin: boolean; plotAreaSqm?:
   if (!r.ok) return { text: r.message };
   const size = query.maxSqm ? `${n0(query.minSqm)} to ${n0(query.maxSqm)} sqm` : `about ${n0(query.minSqm)} sqm or more`;
   return { text: `Open land of ${size} near ${WHERE[query.near]}, from the open-land map:`, land: query };
+}
+
+/** The search the results card runs. "Like this plot" leaves the plot itself out. */
+export function landSearchQuery(q: LandQuery, near: LngLat | null, ring: LngLat[]): OpenLandQuery {
+  return {
+    minSqm: q.minSqm,
+    ...(q.maxSqm !== undefined ? { maxSqm: q.maxSqm } : {}),
+    ...(q.targetSqm !== undefined ? { targetSqm: q.targetSqm } : {}),
+    ...(near ? { near } : {}),
+    ...(q.near === "plot" && ring.length >= 3 ? { excludeRing: ring } : {}),
+    limit: 5,
+  };
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { landIntent, matchChip, suggestionChips } from "@/lib/chat/fallback";
-import { findLandSchema, landAnswer } from "@/lib/chat/land-request";
+import { findLandSchema, landAnswer, landSearchQuery } from "@/lib/chat/land-request";
 import { systemPrompt } from "@/lib/chat/prompt";
 import { chatTools } from "@/lib/chat/tools";
 import { parseLandQuery } from "@/lib/landsearch/query";
@@ -88,5 +88,20 @@ describe("find_open_land", () => {
       targetSqm: 1600,
       near: "plot",
     });
+  });
+
+  it("leaves the current plot out of 'other open land like this'", () => {
+    const ring = PRESETS[0].input.ring;
+    const near: [number, number] = [100.5, 13.78];
+    expect(landSearchQuery({ minSqm: 1280, maxSqm: 2000, targetSqm: 1600, near: "plot" }, near, ring)).toEqual({
+      minSqm: 1280,
+      maxSqm: 2000,
+      targetSqm: 1600,
+      near,
+      excludeRing: ring,
+      limit: 5,
+    });
+    expect(landSearchQuery({ minSqm: 800, near: "pin" }, near, ring)).toEqual({ minSqm: 800, near, limit: 5 });
+    expect(landSearchQuery({ minSqm: 800, near: "map-center" }, null, [])).toEqual({ minSqm: 800, limit: 5 });
   });
 });
