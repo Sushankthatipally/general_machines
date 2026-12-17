@@ -15,6 +15,7 @@
   "dependencies": {
     "@ai-sdk/google": "4.0.143",
     "@ai-sdk/react": "4.0.206",
+    "@google/model-viewer": "4.4.0",
     "@turf/turf": "7.5.1",
     "ai": "7.1.10",
     "clipper2-ts": "3.0.0",
