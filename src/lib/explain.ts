@@ -69,6 +69,11 @@ function frontagesFor(input: PlotInput): Context | null {
   };
 }
 
+function shopFloors(d: Design): string {
+  const n = d.floors.filter((f) => f.use === "retail").length;
+  return n === 1 ? "ground floor" : `bottom ${n} floors`;
+}
+
 function explainDesign(d: Design, result: Extract<EngineResult, { ok: true }>, ctx: Context): Explanation[] {
   const out: Explanation[] = [];
   const plot = result.metrics.plotAreaSqm;
@@ -149,7 +154,7 @@ function explainDesign(d: Design, result: Extract<EngineResult, { ok: true }>, c
         ruleId: "commerce-floor-area",
         source: sourceOf("commerce-floor-area"),
         text:
-          `${d.name} has ${n0(d.retailSqm)} sqm of shops on its bottom ${Y8.retailFloors} floors, ` +
+          `${d.name} has ${n0(d.retailSqm)} sqm of shops on its ${shopFloors(d)}, ` +
           (Number.isFinite(cap)
             ? `${d.retailSqm <= cap ? "within" : "over"} the ${n0(cap)} sqm allowed on a ${n1(widest)} m road.`
             : `with no shop size limit on a ${n1(widest)} m road.`) +
