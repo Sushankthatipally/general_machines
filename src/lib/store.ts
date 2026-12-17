@@ -13,6 +13,9 @@ export interface MakePlotOptions {
   buildingType?: BuildingTypeId;
 }
 
+/** localStorage flag: the user has edited a plot, so the editing tips stay hidden. Read by the map hint. */
+export const EDIT_TIPS_KEY = "plotline.edit-tips-seen";
+
 const round7 = (v: number) => Math.round(v * 1e7) / 1e7;
 
 export type MakePlotResult = { ok: true; roadName?: string; roadWidthM?: number } | { ok: false; reason: string };
@@ -79,6 +82,8 @@ interface State {
   cameraRequest: { kind: "top" | "reset"; at: number } | null;
   /** A spot the user marked on the map, for "make a plot here". Cleared once a plot is made. */
   pin: LngLat | null;
+  /** Map editing tips: shown until the first edit ("auto"), or forced on or off. */
+  editTips: "auto" | "show" | "hide";
   /** The next map click drops the pin. */
   pinMode: boolean;
   /** Centre of the map view, kept up to date by the map. */
@@ -105,6 +110,9 @@ interface State {
   showRule: (id: string) => void;
   setPin: (pin: LngLat | null) => void;
   setPinMode: (on: boolean) => void;
+  showEditTips: () => void;
+  /** Called on a real plot edit (a corner dragged, a road edge marked): the editing tips step aside. */
+  noteUserEdit: () => void;
   setMapCenter: (c: LngLat) => void;
   /**
    * Makes a rectangular plot at a point, facing the nearest mapped road when there is one,
@@ -142,6 +150,7 @@ export const useStore = create<State>()((set, get) => ({
   ruleRequest: null,
   pin: null,
   pinMode: false,
+  editTips: "auto",
   mapCenter: null,
   zone: null,
   is3D: true,
@@ -181,6 +190,16 @@ export const useStore = create<State>()((set, get) => ({
   showRule: (id) => set({ ruleRequest: { id, at: Date.now() } }),
   setPin: (pin) => set({ pin, pinMode: false }),
   setPinMode: (pinMode) => set({ pinMode }),
+  showEditTips: () => set({ editTips: "show" }),
+  noteUserEdit: () => {
+    if (get().editTips === "hide") return;
+    set({ editTips: "hide" });
+    try {
+      localStorage.setItem(EDIT_TIPS_KEY, "1");
+    } catch {
+      // Private mode: the tips show again next visit.
+    }
+  },
   setMapCenter: (mapCenter) => set({ mapCenter }),
   makePlot: ({ center, widthM, depthM, areaSqm, buildingType }) => {
     const road = nearestRoad(center);

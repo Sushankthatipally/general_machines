@@ -1,15 +1,15 @@
 "use client";
 
 import { toast } from "sonner";
-import { useStore, type Layers, type MapView, type RoadEdgeDraft } from "@/lib/store";
+import { EDIT_TIPS_KEY, useStore, type Layers, type MapView, type RoadEdgeDraft } from "@/lib/store";
 import { useTheme } from "next-themes";
 import type { LngLat } from "@/lib/types";
 import { COLORS } from "./layers";
 import { useFeasibility } from "../use-feasibility";
 import type { HoverInfo } from "./PlotMap";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, Eye, EyeOff, Focus, Globe, Keyboard, Layers as LayersLucide, Link2, MapPin, MapPinOff, Orbit, X } from "lucide-react";
+import { Check, Eye, EyeOff, Focus, Globe, Keyboard, Layers as LayersLucide, Link2, MapPin, MapPinOff, MoreHorizontal, Orbit, X } from "lucide-react";
 import { EASE, rise } from "../motion";
 import { CubeIcon, LayersIcon, PenIcon, SparkIcon, TopViewIcon, TrashIcon } from "../icons";
 
@@ -109,6 +109,8 @@ export function EditHint() {
   const hasRoad = useStore((s) => s.roads.length > 0);
   const selectedVertex = useStore((s) => s.selectedVertex);
   const pinMode = useStore((s) => s.pinMode);
+  const editTips = useStore((s) => s.editTips);
+  const mounted = useMounted();
   if (pinMode) {
     return (
       <p className="pointer-events-none glass max-w-full rounded-2xl border px-3.5 py-1.5 text-center text-xs text-muted-foreground shadow-sm" role="status">
@@ -118,6 +120,9 @@ export function EditHint() {
     );
   }
   if (mode !== "editing") return null;
+  // The editing tips show until the first edit; "Editing tips" in the More menu brings them back.
+  const tipsOff = editTips === "hide" || (editTips === "auto" && (!mounted || readFlag(EDIT_TIPS_KEY)));
+  if (tipsOff && selectedVertex === null) return null;
   const text =
     selectedVertex !== null
       ? "Corner selected. Press Delete to remove it, or drag it to move."
@@ -267,17 +272,18 @@ export function CameraControls() {
             );
           })}
         </div>
-        <button
-          type="button"
-          onClick={() => setOrbit(!orbit)}
-          aria-pressed={orbit}
-          title="Drag to circle and tilt around your plot"
-          className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-sm transition-colors ${
-            orbit ? "bg-primary text-primary-foreground" : "hover:bg-muted"
-          }`}
-        >
-          <Orbit size={16} aria-hidden="true" /> <span className="max-sm:sr-only">Orbit</span>
-        </button>
+        {orbit && (
+          // While Orbit is on it shows in the bar, so it is easy to turn off.
+          <button
+            type="button"
+            onClick={() => setOrbit(false)}
+            aria-pressed
+            title="Orbit is on: drag to circle around your plot. Click to turn it off."
+            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary px-3 text-sm text-primary-foreground"
+          >
+            <Orbit size={16} aria-hidden="true" /> <span className="max-sm:sr-only">Orbit</span>
+          </button>
+        )}
         <button
           type="button"
           onClick={openCity}
@@ -286,24 +292,78 @@ export function CameraControls() {
         >
           <Globe size={16} aria-hidden="true" /> Real city 3D
         </button>
-        <button
-          type="button"
-          onClick={() => requestCamera("reset")}
-          aria-label="Fit plot"
-          className="inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-sm transition-colors hover:bg-muted"
-        >
-          <Focus size={16} aria-hidden="true" /> <span className="max-sm:sr-only">Fit plot</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setHelp(!help)}
-          aria-expanded={help}
-          aria-label="How to move the camera"
-          className="grid size-8 place-items-center rounded-full max-sm:hidden text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-        >
-          <Keyboard size={16} aria-hidden="true" />
-        </button>
+        <MoreMenu onHelp={() => setHelp(!help)} />
       </div>
+    </div>
+  );
+}
+
+/** Orbit, Fit plot and the help panels, behind one "More" button so the bar stays short. */
+function MoreMenu({ onHelp }: { onHelp: () => void }) {
+  const [open, setOpen] = useState(false);
+  const orbit = useStore((s) => s.orbit);
+  const setOrbit = useStore((s) => s.setOrbit);
+  const requestCamera = useStore((s) => s.requestCamera);
+  const showEditTips = useStore((s) => s.showEditTips);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  const item = "flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm transition-colors hover:bg-muted";
+  const run = (fn: () => void) => () => {
+    fn();
+    setOpen(false);
+  };
+  return (
+    <div ref={ref} className="relative">
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            role="menu"
+            aria-label="More map controls"
+            initial={{ opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 4 }}
+            transition={{ duration: 0.15, ease: EASE }}
+            className="glass absolute right-0 bottom-full mb-2 w-56 rounded-2xl border p-1.5 shadow-lg"
+          >
+            <button type="button" role="menuitemcheckbox" aria-checked={orbit} onClick={run(() => setOrbit(!orbit))} className={item}>
+              <Orbit size={16} aria-hidden="true" className="text-muted-foreground" />
+              <span className="flex-1">Orbit around the plot</span>
+              {orbit && <Check size={15} aria-hidden="true" className="text-primary" />}
+            </button>
+            <button type="button" role="menuitem" onClick={run(() => requestCamera("reset"))} className={item}>
+              <Focus size={16} aria-hidden="true" className="text-muted-foreground" /> Fit the plot in view
+            </button>
+            <button type="button" role="menuitem" onClick={run(showEditTips)} className={item}>
+              <PenIcon width={16} height={16} aria-hidden="true" className="text-muted-foreground" /> Editing tips
+            </button>
+            <button type="button" role="menuitem" onClick={run(onHelp)} className={item}>
+              <Keyboard size={16} aria-hidden="true" className="text-muted-foreground" /> Camera controls
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label="More map controls"
+        className="grid size-8 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+      >
+        <MoreHorizontal size={18} aria-hidden="true" />
+      </button>
     </div>
   );
 }
@@ -461,14 +521,13 @@ const LAYERS_OPEN_KEY = "plotline.layers-open";
  * It starts open until a plot exists, then closed, and remembers what the user chose.
  */
 export function LayersButton({ withViews = false }: { withViews?: boolean }) {
-  const hasPlot = useStore((s) => s.ring.length >= 3);
   const drawing = useStore((s) => s.mode === "drawing");
   const mounted = useMounted();
   const [chosen, setChosen] = useState<boolean | null>(null);
   // Closed for now by drawing or a click on the map; not saved, so the next visit opens as the user left it.
   const [dismissed, setDismissed] = useState(false);
   const stored = mounted && chosen === null ? readOpen() : chosen;
-  const open = !dismissed && !drawing && (stored ?? !hasPlot);
+  const open = !dismissed && !drawing && (stored ?? false);
   // Starting to draw closes it until the user opens it again.
   useEffect(
     () =>
@@ -499,7 +558,7 @@ export function LayersButton({ withViews = false }: { withViews?: boolean }) {
       <AnimatePresence>
         {open && (
           <motion.div {...rise} className="absolute bottom-full left-0 mb-2" id="map-layers">
-            <Legend withViews={!withViews} />
+            <Legend />
           </motion.div>
         )}
       </AnimatePresence>
@@ -514,7 +573,6 @@ export function LayersButton({ withViews = false }: { withViews?: boolean }) {
         <LayersLucide size={withViews ? 15 : 18} aria-hidden="true" />
         {withViews && "Layers"}
       </button>
-      {withViews && <ViewSwitcher compact />}
     </div>
   );
 }

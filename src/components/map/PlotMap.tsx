@@ -298,6 +298,8 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       if (pointers.size === 1 && e.button === 0 && onHandle(e)) {
         orbitDrag = null;
         holdCamera();
+        // A press on a corner or midpoint is a real edit (the drawing tool also reports changes the app makes).
+        useStore.getState().noteUserEdit();
         return;
       }
       if (held || !useStore.getState().orbit || pointers.size > 1 || e.button !== 0) {
@@ -567,6 +569,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       if (typeof idx !== "number") return;
       const hit = roadsNearEdges(map, s.ring, demoRoadsRef.current)[idx];
       s.toggleRoadEdge(idx, hit ? { widthM: hit.widthM, widthSource: hit.widthSource, roadName: hit.roadName } : undefined);
+      s.noteUserEdit();
       // Marking a road while road edges are hidden would be invisible, so show them again.
       if (!s.layers.roads) s.setLayer("roads", true);
     });
