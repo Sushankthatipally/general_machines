@@ -11,7 +11,7 @@
 import { makeFrame } from "./geometry/frame";
 import { buildFrontages, type Frontage } from "./geometry/frontage";
 import { preparePlot } from "./geometry/plot";
-import { ENVELOPE_CAP_M, LOW_RISE_TOP_M, cornerRelief, defaultAssumptions, type Context } from "./rules/evaluate";
+import { ENVELOPE_CAP_M, LOW_RISE_TOP_M, cornerRelief, defaultAssumptions, hotelCapSqm, type Context } from "./rules/evaluate";
 import { RULES, Y8, officeCapSqm } from "./rules/y8";
 import type { Design, DesignId, EngineResult, PlotInput, RuleId, RuleRecord } from "./types";
 
@@ -78,6 +78,7 @@ function explainDesign(d: Design, result: Extract<EngineResult, { ok: true }>, c
   const isOffice = ctx.buildingType === "office";
   const widest = Math.max(0, ...ctx.frontages.map((fr) => fr.widthM));
   const officeCap = isOffice ? officeCapSqm(widest) : Infinity;
+  const hotelCap = ctx.buildingType === "hotel" ? hotelCapSqm(ctx) : Infinity;
   const sizeCap = d.regime === "low-rise" ? Y8.veryLargeSqm - 1 : Infinity;
 
   if (!d.isReference) {
@@ -89,6 +90,14 @@ function explainDesign(d: Design, result: Extract<EngineResult, { ok: true }>, c
         ruleId: "side-setback",
         source: sourceOf("side-setback"),
         text: `${d.name} has no floors: the setbacks leave too little room for a floor of 30 sqm.`,
+      });
+    } else if (hotelCap <= Math.min(farCap, sizeCap) && near(hotelCap)) {
+      out.push({
+        topic: "floor-area",
+        designId: d.id,
+        ruleId: "hotel-rooms",
+        source: sourceOf("hotel-rooms"),
+        text: `${d.name} stops at ${n0(gfa)} sqm (${n0(d.rooms ?? 0)} rooms). A hotel on a ${n1(widest)} m road may have at most ${Y8.hotel.maxRooms} rooms in ย.8.`,
       });
     } else if (isOffice && officeCap <= Math.min(farCap, sizeCap) && near(officeCap)) {
       out.push({
