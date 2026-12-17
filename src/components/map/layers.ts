@@ -25,7 +25,14 @@ export const SRC = {
   design: "gm-design",
   demoBuildings: "gm-demo-buildings",
   zone: "gm-zone",
+  rail: "gm-rail",
+  stations: "gm-stations",
+  stationRings: "gm-station-rings",
 } as const;
+
+/** Esri World Imagery. Shown only in the satellite view, with Esri's attribution. */
+export const SATELLITE_SOURCE = "gm-satellite";
+const SATELLITE_ATTRIBUTION = "Imagery © Esri, Maxar, Earthstar Geographics, and the GIS User Community";
 
 export const LYR = {
   baseBuildings: "gm-base-buildings",
@@ -38,7 +45,16 @@ export const LYR = {
   envelope: "gm-envelope-3d",
   envelopeFull: "gm-envelope-full-3d",
   design: "gm-design-3d",
+  satellite: "gm-satellite-raster",
+  rail: "gm-rail-line",
+  railCasing: "gm-rail-casing",
+  stations: "gm-stations-circle",
+  ringsFill: "gm-station-rings-fill",
+  ringsLine: "gm-station-rings-line",
 } as const;
+
+/** Layers that make up the transit overlay. */
+export const TRANSIT_LAYERS = [LYR.ringsFill, LYR.ringsLine, LYR.railCasing, LYR.rail, LYR.stations] as const;
 
 const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 
@@ -135,7 +151,18 @@ export function addAppLayers(map: MlMap) {
   for (const id of Object.values(SRC)) {
     if (!map.getSource(id)) map.addSource(id, { type: "geojson", data: EMPTY });
   }
+  if (!map.getSource(SATELLITE_SOURCE)) {
+    map.addSource(SATELLITE_SOURCE, {
+      type: "raster",
+      tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
+      tileSize: 256,
+      maxzoom: 19,
+      attribution: SATELLITE_ATTRIBUTION,
+    });
+  }
 
+  // Imagery goes first so every other app layer draws over it.
+  add({ id: LYR.satellite, type: "raster", source: SATELLITE_SOURCE, layout: { visibility: "none" } });
 
   add({
     id: LYR.baseBuildings,
@@ -174,6 +201,50 @@ export function addAppLayers(map: MlMap) {
     type: "line",
     source: SRC.zone,
     paint: { "line-color": "#8a6fd1", "line-width": 1.5, "line-dasharray": [3, 2], "line-opacity": 0.8 },
+  });
+
+  add({
+    id: LYR.ringsFill,
+    type: "fill",
+    source: SRC.stationRings,
+    layout: { visibility: "none" },
+    paint: { "fill-color": "#7c5cff", "fill-opacity": 0.06 },
+  });
+  add({
+    id: LYR.ringsLine,
+    type: "line",
+    source: SRC.stationRings,
+    layout: { visibility: "none" },
+    paint: { "line-color": "#7c5cff", "line-width": 1.5, "line-dasharray": [2, 2], "line-opacity": 0.8 },
+  });
+  add({
+    id: LYR.railCasing,
+    type: "line",
+    source: SRC.rail,
+    layout: { visibility: "none", "line-cap": "round", "line-join": "round" },
+    paint: { "line-color": "#ffffff", "line-width": 6, "line-opacity": 0.85 },
+  });
+  add({
+    id: LYR.rail,
+    type: "line",
+    source: SRC.rail,
+    layout: { visibility: "none", "line-cap": "round", "line-join": "round" },
+    paint: {
+      "line-color": ["coalesce", ["get", "colour"], ["get", "color"], "#7c5cff"],
+      "line-width": 3.5,
+    },
+  });
+  add({
+    id: LYR.stations,
+    type: "circle",
+    source: SRC.stations,
+    layout: { visibility: "none" },
+    paint: {
+      "circle-radius": 5,
+      "circle-color": "#ffffff",
+      "circle-stroke-color": ["coalesce", ["get", "colour"], ["get", "color"], "#7c5cff"],
+      "circle-stroke-width": 3,
+    },
   });
 
   add({
@@ -293,6 +364,14 @@ export function applyTheme(map: MlMap, dark: boolean) {
   ]);
   map.setPaintProperty(LYR.edgeLabels, "text-color", t.label);
   map.setPaintProperty(LYR.edgeLabels, "text-halo-color", t.halo);
+}
+
+/** Shows or hides the imagery and the basemap's own fills, which would cover it. */
+export function applySatellite(map: MlMap, on: boolean) {
+  for (const l of map.getStyle().layers) {
+    if (l.id === LYR.satellite) map.setLayoutProperty(l.id, "visibility", on ? "visible" : "none");
+    else if (!l.id.startsWith("gm-") && l.type === "fill") map.setLayoutProperty(l.id, "visibility", on ? "none" : "visible");
+  }
 }
 
 /**

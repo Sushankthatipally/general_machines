@@ -33,10 +33,10 @@ export function App() {
             <DrawToolbar />
             <EditHint />
           </div>
-          <div className="pointer-events-none absolute bottom-8 left-3 z-10 hidden md:block">
+          <div className="pointer-events-none absolute bottom-14 left-3 z-10 hidden md:block">
             <Legend />
           </div>
-          <div className="pointer-events-none absolute bottom-8 right-3 z-10">
+          <div className="pointer-events-none absolute bottom-14 right-3 z-10">
             <CameraControls />
           </div>
         </main>

@@ -16,7 +16,11 @@ export type DrawMode = "idle" | "drawing" | "editing";
 export interface Layers {
   envelope: boolean;
   neighbours: boolean;
+  transit: boolean;
 }
+
+/** Basemap look. "auto" follows the light or dark theme. */
+export type MapView = "auto" | "map" | "dark" | "satellite";
 
 interface State {
   ring: LngLat[];
@@ -31,6 +35,7 @@ interface State {
   layers: Layers;
   /** The ย.8 zone outline, when the site data has it. */
   zone: GeoJSON.FeatureCollection | null;
+  mapView: MapView;
   /** Whether the camera is tilted (3D) or looking straight down. Set by the map. */
   is3D: boolean;
   /** Bumped to ask the map to move the camera. */
@@ -52,6 +57,7 @@ interface State {
   requestCamera: (kind: "top" | "reset") => void;
   setZone: (zone: GeoJSON.FeatureCollection | null) => void;
   setIs3D: (is3D: boolean) => void;
+  setMapView: (v: MapView) => void;
   /**
    * Merges any engine inputs into the current ones; the results recompute as usual.
    * Assumptions merge key by key. A new plot outline is opened for editing and framed by the camera.
@@ -69,7 +75,8 @@ export const useStore = create<State>()((set) => ({
   mode: "idle",
   selectedDesignId: null,
   selectedVertex: null,
-  layers: { envelope: true, neighbours: true },
+  layers: { envelope: true, neighbours: true, transit: false },
+  mapView: "auto",
   cameraRequest: null,
   zone: null,
   is3D: true,
@@ -102,6 +109,7 @@ export const useStore = create<State>()((set) => ({
   requestCamera: (kind) => set({ cameraRequest: { kind, at: Date.now() } }),
   setZone: (zone) => set({ zone }),
   setIs3D: (is3D) => set({ is3D }),
+  setMapView: (mapView) => set({ mapView }),
   applyInputs: (partial) =>
     set((s) => {
       const next: Partial<State> = {};

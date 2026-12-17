@@ -1,11 +1,12 @@
 "use client";
 
 import { toast } from "sonner";
-import { useStore, type RoadEdgeDraft } from "@/lib/store";
+import { useStore, type MapView, type RoadEdgeDraft } from "@/lib/store";
+import { useTheme } from "next-themes";
 import type { LngLat } from "@/lib/types";
 import { COLORS } from "./layers";
 import type { HoverInfo } from "./PlotMap";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Focus, Keyboard, Link2 } from "lucide-react";
 import { EASE, rise } from "../motion";
@@ -208,12 +209,60 @@ function Swatch({ color, opacity = 1, line = false }: { color: string; opacity?:
   );
 }
 
+const VIEWS: { id: MapView; label: string }[] = [
+  { id: "map", label: "Map" },
+  { id: "dark", label: "Dark" },
+  { id: "satellite", label: "Satellite" },
+];
+
+function ViewSwitcher() {
+  const mapView = useStore((s) => s.mapView);
+  const setMapView = useStore((s) => s.setMapView);
+  const { resolvedTheme } = useTheme();
+  // The theme is only known in the browser, so the server renders no selection and the client fills it in.
+  const mounted = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  );
+  // "auto" shows as whichever of Map or Dark the theme picked.
+  const current = !mounted ? null : mapView === "auto" ? (resolvedTheme === "dark" ? "dark" : "map") : mapView;
+  return (
+    <div role="radiogroup" aria-label="Map view" className="mb-3 grid grid-cols-3 rounded-full bg-muted p-0.5">
+      {VIEWS.map((v) => {
+        const on = current === v.id;
+        return (
+          <button
+            key={v.id}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            onClick={() => setMapView(v.id)}
+            className={`relative rounded-full px-2 py-1 text-xs transition-colors ${on ? "font-medium text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+          >
+            {on && (
+              <motion.span
+                layoutId="map-view"
+                aria-hidden="true"
+                className="absolute inset-0 rounded-full bg-card shadow-sm"
+                transition={{ duration: 0.22, ease: EASE }}
+              />
+            )}
+            <span className="relative">{v.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export function Legend() {
   const layers = useStore((s) => s.layers);
   const setLayer = useStore((s) => s.setLayer);
   const disabled = useStore((s) => s.disabledRules.length > 0);
   return (
-    <div className="pointer-events-auto glass w-56 rounded-2xl border p-3 text-xs shadow-sm">
+    <div className="pointer-events-auto glass w-60 rounded-2xl border p-3 text-xs shadow-sm">
+      <ViewSwitcher />
       <p className="mb-2 flex items-center gap-1.5 font-medium text-foreground">
         <LayersIcon /> On the map
       </p>
@@ -238,10 +287,16 @@ export function Legend() {
         <li className="flex items-center gap-2">
           <Swatch color="var(--bld-estimated)" /> Building, estimated height
         </li>
+        {layers.transit && (
+          <li className="flex items-center gap-2">
+            <Swatch color="#7c5cff" line /> Rail line, 500 m from a station
+          </li>
+        )}
       </ul>
       <div className="mt-3 space-y-1.5 border-t pt-2.5">
         <Toggle label="Show envelope" on={layers.envelope} onChange={(v) => setLayer("envelope", v)} />
         <Toggle label="Show neighbours" on={layers.neighbours} onChange={(v) => setLayer("neighbours", v)} />
+        <Toggle label="Show transit" on={layers.transit} onChange={(v) => setLayer("transit", v)} />
       </div>
     </div>
   );
@@ -273,8 +328,8 @@ export function BuildingTooltip({ hover }: { hover: HoverInfo | null }) {
       style={{ left: hover.x + 14, top: hover.y + 14 }}
       role="tooltip"
     >
-      <p className="font-heading text-sm font-bold">{hover.heightM ? `${Math.round(hover.heightM)} m tall` : "Height unknown"}</p>
-      <p className="text-muted-foreground">{hover.source}</p>
+      <p className="font-heading text-sm font-bold">{hover.title}</p>
+      <p className="text-muted-foreground">{hover.detail}</p>
     </div>
   );
 }

@@ -5,14 +5,14 @@ import { useEffect, useRef, useState } from "react";
 import { Map as MlMap, NavigationControl, setWorkerUrl, type MapLayerMouseEvent, type MapMouseEvent } from "maplibre-gl";
 import { TerraDraw, TerraDrawPolygonMode, TerraDrawSelectMode } from "terra-draw";
 import { TerraDrawMapLibreGLAdapter } from "terra-draw-maplibre-gl-adapter";
-import { booleanIntersects, polygon as turfPolygon } from "@turf/turf";
+import { booleanIntersects, circle as turfCircle, distance as turfDistance, polygon as turfPolygon } from "@turf/turf";
 import { useStore } from "@/lib/store";
 import type { LngLat } from "@/lib/types";
 import { useFeasibility } from "../use-feasibility";
 import { useTheme } from "next-themes";
 import { toast } from "sonner";
-import { COLORS, LYR, SRC, STYLE_URLS, addAppLayers, applyTheme, swapStyle, designFeatures, edgeFeatures, envelopeFeatures, plotFeature, setData } from "./layers";
-import { remapRoads } from "./geo";
+import { COLORS, LYR, SRC, STYLE_URLS, TRANSIT_LAYERS, addAppLayers, applySatellite, applyTheme, swapStyle, designFeatures, edgeFeatures, envelopeFeatures, plotFeature, setData } from "./layers";
+import { centroid, remapRoads } from "./geo";
 import { demoRoadLines, prePickRoad, roadsNearEdges, type RoadLine } from "./roads";
 
 // The bundler breaks MapLibre's own worker lookup, so point it at the worker file directly.
@@ -31,8 +31,8 @@ const VERTEX_PX = 14;
 export interface HoverInfo {
   x: number;
   y: number;
-  heightM: number;
-  source: string;
+  title: string;
+  detail: string;
 }
 
 async function loadJson(url: string): Promise<GeoJSON.FeatureCollection | null> {
@@ -86,7 +86,9 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
   const ringFromDrawRef = useRef<LngLat[] | null>(null);
   const demoRoadsRef = useRef<RoadLine[]>([]);
   const demoBuildingsRef = useRef<GeoJSON.FeatureCollection | null>(null);
+  const stationsRef = useRef<GeoJSON.FeatureCollection | null>(null);
   const [ready, setReady] = useState(false);
+  const [transitLoaded, setTransitLoaded] = useState(false);
 
   const ring = useStore((s) => s.ring);
   const roads = useStore((s) => s.roads);
@@ -96,13 +98,15 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
   const selectedVertex = useStore((s) => s.selectedVertex);
   const { result, lastGood, fullRules, selectedDesign } = useFeasibility();
   const { resolvedTheme } = useTheme();
+  const mapView = useStore((s) => s.mapView);
   const styleDarkRef = useRef<boolean | null>(null);
 
   // Map and drawing setup, once.
   useEffect(() => {
     if (!containerRef.current) return;
     // next-themes sets the class before the app runs, so the first style already matches.
-    const startDark = document.documentElement.classList.contains("dark");
+    const view = useStore.getState().mapView;
+    const startDark = view === "dark" || view === "satellite" || (view === "auto" && document.documentElement.classList.contains("dark"));
     styleDarkRef.current = startDark;
     const map = new MlMap({
       container: containerRef.current,
@@ -139,6 +143,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
     map.on("load", async () => {
       addAppLayers(map);
       applyTheme(map, startDark);
+      applySatellite(map, view === "satellite");
       map.addSource("gm-vertex", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       map.addLayer({
         id: "gm-vertex-selected",
@@ -237,12 +242,20 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       setReady(true);
 
       // Demo area data is optional: the map works on basemap buildings without it.
-      const [area, buildings, roadsFc, zone] = await Promise.all([
+      const [area, buildings, roadsFc, zone, rail, stations] = await Promise.all([
         loadDemoArea(),
         loadJson("/data/buildings.geojson"),
         loadJson("/data/roads.geojson"),
         loadJson("/data/zone-y8.geojson"),
+        loadJson("/data/rail-lines.geojson"),
+        loadJson("/data/stations.geojson"),
       ]);
+      if (rail) setData(map, SRC.rail, rail);
+      if (stations) {
+        setData(map, SRC.stations, stations);
+        stationsRef.current = stations;
+        setTransitLoaded(true);
+      }
       demoBox = area.bbox;
       if (useStore.getState().ring.length < 3) map.jumpTo({ center: area.center });
       syncBasemapBuildings();
@@ -307,14 +320,29 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       const p = f.properties ?? {};
       const fromDemo = f.layer.id === LYR.demoBuildings;
       const heightM = Number(fromDemo ? p.height : p.render_height) || 0;
-      onHover({ x: e.point.x, y: e.point.y, heightM, source: heightSourceLabel(fromDemo ? p.height_source : null) });
+      onHover({
+        x: e.point.x,
+        y: e.point.y,
+        title: heightM ? `${Math.round(heightM)} m tall` : "Height unknown",
+        detail: heightSourceLabel(fromDemo ? p.height_source : null),
+      });
     };
     for (const id of [LYR.baseBuildings, LYR.demoBuildings]) {
       map.on("mousemove", id, hover);
       map.on("mouseleave", id, () => onHover(null));
     }
+    // Station names on hover.
+    map.on("mousemove", LYR.stations, (e: MapLayerMouseEvent) => {
+      const p = e.features?.[0]?.properties ?? {};
+      const name = String(p.name_en || p.name || p.name_th || "Station");
+      const line = String(p.line || p.network || "");
+      onHover({ x: e.point.x, y: e.point.y, title: name, detail: line ? `${line}, 500 m ring shown near your plot` : "Rail station" });
+    });
+    map.on("mouseleave", LYR.stations, () => onHover(null));
 
     return () => {
+      // A new map starts unloaded, so every effect waits for it again (matters on hot reload).
+      setReady(false);
       drawRef.current?.stop();
       drawRef.current = null;
       map.remove();
@@ -322,23 +350,47 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
     };
   }, [onHover]);
 
-  // Dark mode swaps the basemap style. The drawing tool and the effects pause during the swap.
+  // Basemap view: light, dark or satellite (imagery under the dark style's labels). A style swap
+  // pauses the drawing tool and the effects; satellite on or off is only a visibility change.
   useEffect(() => {
     const map = mapRef.current;
     const draw = drawRef.current;
-    const dark = resolvedTheme === "dark";
-    if (!ready || !map || !draw || resolvedTheme === undefined || dark === styleDarkRef.current) return;
+    if (!ready || !map || !draw || resolvedTheme === undefined) return;
+    const satellite = mapView === "satellite";
+    const dark = mapView === "dark" || satellite || (mapView === "auto" && resolvedTheme === "dark");
+    if (dark === styleDarkRef.current) {
+      applySatellite(map, satellite);
+      return;
+    }
     styleDarkRef.current = dark;
     setReady(false);
     draw.stop();
     featureIdRef.current = null;
     swapStyle(map, dark, () => {
       applyTheme(map, dark);
+      applySatellite(map, satellite);
       draw.start();
       setReady(true);
       map.fire("moveend");
     });
-  }, [resolvedTheme, ready]);
+  }, [resolvedTheme, mapView, ready]);
+
+  // Transit overlay, with 500 m rings around stations near the plot.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    for (const id of TRANSIT_LAYERS) map.setLayoutProperty(id, "visibility", layers.transit ? "visible" : "none");
+    const stations = stationsRef.current;
+    if (!layers.transit || !stations) return setData(map, SRC.stationRings, { type: "FeatureCollection", features: [] });
+    const here = ring.length >= 3 ? centroid(ring) : ([map.getCenter().lng, map.getCenter().lat] as LngLat);
+    const near = stations.features.filter(
+      (f) => f.geometry.type === "Point" && turfDistance(here, f.geometry.coordinates, { units: "kilometers" }) <= 2,
+    );
+    setData(map, SRC.stationRings, {
+      type: "FeatureCollection",
+      features: near.map((f) => turfCircle((f.geometry as GeoJSON.Point).coordinates, 0.5, { units: "kilometers", steps: 64 })),
+    });
+  }, [layers.transit, ring, ready, transitLoaded]);
 
   // Keyboard: Delete removes the selected corner; Escape leaves drawing.
   useEffect(() => {

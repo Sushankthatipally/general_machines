@@ -4,12 +4,15 @@ import { useEffect, useRef } from "react";
 import { completeRoads, useStore } from "@/lib/store";
 import { decodeInput, encodeInput } from "@/lib/share";
 import type { DesignId } from "@/lib/types";
+import type { MapView } from "@/lib/store";
 
 const DESIGNS: DesignId[] = ["tower-podium", "slab", "envelope-reference"];
+const VIEWS: MapView[] = ["map", "dark", "satellite"];
 
 /**
  * Keeps the plot in the address bar (?p=...), so a reload or a shared link brings it back.
- * Also keeps the selected design (?d=) and hidden layers (?hide=envelope,neighbours).
+ * Also keeps the selected design (?d=), hidden layers (?hide=envelope,neighbours), the transit
+ * overlay (?transit=1) and a chosen map view (?view=map|dark|satellite).
  */
 export function UrlState() {
   const restored = useRef(false);
@@ -31,6 +34,9 @@ export function UrlState() {
     const hide = (q.get("hide") ?? "").split(",");
     if (hide.includes("envelope")) s.setLayer("envelope", false);
     if (hide.includes("neighbours")) s.setLayer("neighbours", false);
+    if (q.get("transit") === "1") s.setLayer("transit", true);
+    const view = q.get("view") as MapView | null;
+    if (view && VIEWS.includes(view)) s.setMapView(view);
   }, []);
 
   // Write back on change, debounced.
@@ -55,6 +61,10 @@ export function UrlState() {
         const hidden = (["envelope", "neighbours"] as const).filter((k) => !s.layers[k]);
         if (hidden.length) q.set("hide", hidden.join(","));
         else q.delete("hide");
+        if (s.layers.transit) q.set("transit", "1");
+        else q.delete("transit");
+        if (s.mapView !== "auto") q.set("view", s.mapView);
+        else q.delete("view");
         const qs = q.toString();
         const url = `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`;
         if (url !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
