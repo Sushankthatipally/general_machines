@@ -12,8 +12,10 @@ import {
   type CapturedView,
   type StreetCapture,
 } from "@/lib/render/capture";
+import { designName, type MessageKey, type Vars } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n/useI18n";
 import { renderFacts } from "@/lib/render/facts";
-import type { RenderSource } from "@/lib/render/request";
+import { renderErrorMessage, type RenderSource } from "@/lib/render/request";
 import { encodeInput } from "@/lib/share";
 import { useStore } from "@/lib/store";
 import { useFeasibility } from "../use-feasibility";
@@ -36,50 +38,33 @@ type Shot =
   | { status: "done"; image: string }
   /** No key, or the image service refused for billing or quota: nothing to retry. */
   | { status: "unavailable" }
-  | { status: "error"; message: string };
+  | { status: "error"; key: MessageKey; vars?: Vars };
 
 /** What a source gives: the image to send (and for Street View its mask), or why there is none. */
 type Capture =
   /** credit: who the source image belongs to, kept on screen with it and with the AI preview. */
   | { status: "ok"; photo: CapturedView; mask?: CapturedView; credit: string }
   | { status: "busy" }
-  | { status: "none"; message: string };
+  | { status: "none"; key: MessageKey };
 
 /** Credits for the views read from canvases; Street View brings its own with the photo. */
 const CREDITS = { city: "Google Maps 3D", map: "Map data © OpenStreetMap contributors" } as const;
 
 type Tab = "street" | "ai";
 
-const TABS: [Tab, string][] = [
-  ["street", "Street"],
-  ["ai", "AI render"],
+const TABS: [Tab, MessageKey][] = [
+  ["street", "render.tab.street"],
+  ["ai", "render.tab.ai"],
 ];
 
-const SOURCES: [RenderSource, string][] = [
-  ["street", "Street View"],
-  ["city", "Real city 3D"],
-  ["map", "Map 3D"],
+const SOURCES: [RenderSource, MessageKey][] = [
+  ["street", "render.source.street"],
+  ["city", "render.source.city"],
+  ["map", "render.source.map"],
 ];
 
-function errorMessage(code: string, retryAfterS?: number): string {
-  switch (code) {
-    case "rate-limited": {
-      const min = Math.max(1, Math.ceil((retryAfterS ?? 600) / 60));
-      return `You have used the 3 renders allowed per 10 minutes. Try again in about ${min} min.`;
-    }
-    case "no-image":
-      return "The model did not return an image this time. Try again.";
-    case "bad-image":
-      return "The view could not be read. Wait for it to load and try again.";
-    default:
-      return "The render did not work. Try again in a moment.";
-  }
-}
-
-function streetCaptureMessage(error: unknown): string {
-  return error instanceof Error && error.message === "design-off-screen"
-    ? "The design is not in the Street View frame. Turn the view so the building is on screen, then try again."
-    : "There is no Street View photo to use yet. Open the Street tab and wait for the photo to load, or pick another view.";
+function streetCaptureKey(error: unknown): MessageKey {
+  return error instanceof Error && error.message === "design-off-screen" ? "render.capture.offScreen" : "render.capture.noStreet";
 }
 
 /**
@@ -88,6 +73,7 @@ function streetCaptureMessage(error: unknown): string {
  */
 export function RenderButton({ design: picked, input, className }: Props) {
   const [open, setOpen] = useState(false);
+  const { t } = useI18n();
   // The legal-limit reference is a massing, not a building: the real-life view shows the last real
   // design the user picked (or the first design) instead.
   const { result, lastGood } = useFeasibility();
@@ -107,7 +93,7 @@ export function RenderButton({ design: picked, input, className }: Props) {
         }
       >
         <Sparkles className="size-4" aria-hidden="true" />
-        Real-life view
+        {t("render.open")}
       </button>
       <AnimatePresence>{open && input && <RenderModal design={design} input={input} onClose={() => setOpen(false)} />}</AnimatePresence>
     </>
@@ -116,6 +102,8 @@ export function RenderButton({ design: picked, input, className }: Props) {
 
 function RenderModal({ design, input, onClose }: { design: Design; input: PlotInput; onClose: () => void }) {
   const reduce = useReducedMotion();
+  const { locale, t } = useI18n();
+  const name = designName(design.name, locale);
   const photoreal = useStore((s) => s.photoreal);
   const [tab, setTab] = useState<Tab>("street");
   const [source, setSource] = useState<RenderSource>("street");
@@ -135,7 +123,7 @@ function RenderModal({ design, input, onClose }: { design: Design; input: PlotIn
       const { photo, mask, credit } = streetCapture.current();
       c = { status: "ok", photo, mask, credit };
     } catch (e) {
-      c = { status: "none", message: streetCaptureMessage(e) };
+      c = { status: "none", key: streetCaptureKey(e) };
     }
     setCapture("street", c);
     return c;
@@ -145,7 +133,7 @@ function RenderModal({ design, input, onClose }: { design: Design; input: PlotIn
   const takeView = useCallback(
     async (s: "city" | "map") => {
       if (s === "city" && !useStore.getState().photoreal) {
-        setCapture(s, { status: "none", message: "Real city 3D is not open. Open it, let the city load, then come back here." });
+        setCapture(s, { status: "none", key: "render.capture.cityClosed" });
         return;
       }
       const canvas = s === "city" ? findCityCanvas() : findMapCanvas();
@@ -155,13 +143,7 @@ function RenderModal({ design, input, onClose }: { design: Design; input: PlotIn
         const photo = s === "city" ? await captureNextFrame(canvas) : captureSnapshot(canvas);
         setCapture(s, { status: "ok", photo, credit: CREDITS[s] });
       } catch {
-        setCapture(s, {
-          status: "none",
-          message:
-            s === "city"
-              ? "The city view could not be read. Wait for the city to load and try again."
-              : "The map could not be read. Turn the map to 3D, wait for it to load and try again.",
-        });
+        setCapture(s, { status: "none", key: s === "city" ? "render.capture.cityFailed" : "render.capture.mapFailed" });
       }
     },
     [setCapture],
@@ -185,9 +167,9 @@ function RenderModal({ design, input, onClose }: { design: Design; input: PlotIn
             ? { status: "done", image: body.image }
             : body.error === "unavailable"
               ? { status: "unavailable" }
-              : { status: "error", message: errorMessage(body.error ?? "", Number(res.headers.get("Retry-After")) || undefined) };
+              : { status: "error", ...renderErrorMessage(body.error ?? "", Number(res.headers.get("Retry-After")) || undefined) };
       } catch {
-        next = { status: "error", message: errorMessage("") };
+        next = { status: "error", ...renderErrorMessage("") };
       }
       setShots((all) => ({ ...all, [s]: next }));
     },
@@ -246,7 +228,7 @@ function RenderModal({ design, input, onClose }: { design: Design; input: PlotIn
       <motion.div
         role="dialog"
         aria-modal="true"
-        aria-label={`Real-life view of ${design.name}`}
+        aria-label={t("render.dialog", { name })}
         className="flex max-h-[92dvh] w-full max-w-3xl flex-col lg:max-w-5xl overflow-hidden rounded-t-2xl border border-border bg-card text-card-foreground shadow-xl sm:rounded-2xl"
         initial={reduce ? false : { y: 24, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
@@ -256,18 +238,18 @@ function RenderModal({ design, input, onClose }: { design: Design; input: PlotIn
       >
         <header className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
           <div className="min-w-0">
-            <h2 className="truncate font-heading text-base font-semibold">Real-life view</h2>
+            <h2 className="truncate font-heading text-base font-semibold">{t("render.title")}</h2>
             <p className="truncate text-xs text-muted-foreground">
-              {design.name}, {design.floors.length} floors, {Math.round(design.heightM)} m
+              {t("render.subtitle", { name, floors: design.floors.length, height: Math.round(design.heightM) })}
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <Segmented label="View" options={TABS} value={tab} onChange={goTo} />
+            <Segmented label={t("render.tabs")} options={TABS.map(([v, k]) => [v, t(k)])} value={tab} onChange={goTo} />
             <button
               ref={closeRef}
               type="button"
               onClick={onClose}
-              aria-label="Close"
+              aria-label={t("render.close")}
               className="rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
               <X className="size-4" aria-hidden="true" />
@@ -279,7 +261,7 @@ function RenderModal({ design, input, onClose }: { design: Design; input: PlotIn
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {tab === "ai" && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2">
-            <Segmented label="Make real from" options={SOURCES} value={source} onChange={pickSource} />
+            <Segmented label={t("render.from")} options={SOURCES.map(([v, k]) => [v, t(k)])} value={source} onChange={pickSource} />
             <button
               type="button"
               onClick={() => void render(source, capture)}
@@ -287,7 +269,7 @@ function RenderModal({ design, input, onClose }: { design: Design; input: PlotIn
               className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground transition-opacity disabled:opacity-50"
             >
               <Sparkles className="size-4" aria-hidden="true" />
-              Make it real (AI)
+              {t("render.makeReal")}
             </button>
           </div>
         )}
@@ -307,17 +289,17 @@ function RenderModal({ design, input, onClose }: { design: Design; input: PlotIn
           </div>
           {tab === "street" ? null : !capture || capture.status === "busy" ? (
             <p role="status" className="p-6 text-sm text-muted-foreground">
-              Reading the view...
+              {t("render.reading")}
             </p>
           ) : capture.status === "none" ? (
             <div className="space-y-3 p-6">
-              <p className="text-sm">{capture.message}</p>
+              <p className="text-sm">{t(capture.key)}</p>
               {source === "street" ? (
-                <SmallButton onClick={() => goTo("street")}>Go to Street View</SmallButton>
+                <SmallButton onClick={() => goTo("street")}>{t("render.goStreet")}</SmallButton>
               ) : source === "city" && !photoreal ? (
-                <SmallButton onClick={openCity}>Open Real city 3D</SmallButton>
+                <SmallButton onClick={openCity}>{t("render.openCity")}</SmallButton>
               ) : (
-                <SmallButton onClick={() => void takeView(source as "city" | "map")}>Try again</SmallButton>
+                <SmallButton onClick={() => void takeView(source as "city" | "map")}>{t("render.tryAgain")}</SmallButton>
               )}
             </div>
           ) : shot?.status === "done" ? (
@@ -326,31 +308,29 @@ function RenderModal({ design, input, onClose }: { design: Design; input: PlotIn
               before={capture.photo}
               after={shot.image}
               credit={capture.credit}
-              label={design.name}
-              onError={() => setShots((s) => ({ ...s, [source]: { status: "error", message: "The image did not load. Try again." } }))}
+              label={name}
+              onError={() => setShots((s) => ({ ...s, [source]: { status: "error", key: "render.imgFailed" } }))}
             />
           ) : (
             <div className="relative">
               {/* eslint-disable-next-line @next/next/no-img-element -- a captured data URL, not an asset */}
-              <img src={capture.photo.dataUrl} alt="The view that will be made real" className={`block max-h-[56dvh] w-full bg-black object-contain ${shot ? "opacity-70" : ""}`} />
+              <img src={capture.photo.dataUrl} alt={t("render.viewAlt")} className={`block max-h-[56dvh] w-full bg-black object-contain ${shot ? "opacity-70" : ""}`} />
               <Credit text={capture.credit} className="left-2 top-2" />
               {!shot ? (
                 <p className="absolute inset-x-0 bottom-0 bg-card/95 px-4 py-3 text-xs text-muted-foreground">
-                  {source === "street"
-                    ? "The magenta line marks the building the AI will make real. The rest of the photo stays as it is."
-                    : "The AI turns the plain model into a real building in this view."}
+                  {t(source === "street" ? "render.hint.street" : "render.hint.view")}
                 </p>
               ) : shot.status === "unavailable" ? (
                 <div role="status" className="absolute inset-x-0 bottom-0 bg-card/95 px-4 py-3">
-                  <p className="text-sm font-medium">AI render unavailable right now: the image service needs credit.</p>
-                  <p className="text-xs text-muted-foreground">Street View, the 3D views, the checks and AR still work.</p>
+                  <p className="text-sm font-medium">{t("render.unavailable")}</p>
+                  <p className="text-xs text-muted-foreground">{t("render.unavailableNote")}</p>
                 </div>
               ) : shot.status === "error" ? (
                 <div className="absolute inset-x-0 bottom-0 flex flex-wrap items-center justify-between gap-3 bg-card/95 px-4 py-3">
                   <p role="alert" className="text-sm text-destructive">
-                    {shot.message}
+                    {t(shot.key, shot.vars)}
                   </p>
-                  <SmallButton onClick={() => void render(source, capture)}>Try again</SmallButton>
+                  <SmallButton onClick={() => void render(source, capture)}>{t("render.tryAgain")}</SmallButton>
                 </div>
               ) : (
                 <Rendering key={source} reduce={!!reduce} />
@@ -359,14 +339,12 @@ function RenderModal({ design, input, onClose }: { design: Design; input: PlotIn
           )}
         </div>
         </div>
-        <Facts design={design} input={input} />
+        <Facts design={design} input={input} locale={locale} />
         </div>
 
         <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3">
           <p className="text-xs text-muted-foreground">
-            {tab === "street"
-              ? "Google Street View with your design drawn in. Position is approximate (about 1 to 3 m)."
-              : `AI preview, concept only: an imagined look for ${design.name}, not an exact design.`}
+            {tab === "street" ? t("render.footer.street") : t("render.footer.ai", { name })}
           </p>
           {tab === "ai" && shot?.status === "done" && (
             <a
@@ -375,7 +353,7 @@ function RenderModal({ design, input, onClose }: { design: Design; input: PlotIn
               className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
             >
               <Download className="size-4" aria-hidden="true" />
-              Download
+              {t("render.download")}
             </a>
           )}
         </footer>
@@ -390,13 +368,14 @@ function Credit({ text, className }: { text: string; className: string }) {
 }
 
 /** The live plot figures beside the picture: below it on phones, to its right on wide screens. */
-function Facts({ design, input }: { design: Design; input: PlotInput }) {
+function Facts({ design, input, locale }: { design: Design; input: PlotInput; locale: "en" | "th" }) {
+  const { t } = useI18n();
   return (
-    <aside aria-label="This design" className="shrink-0 border-t border-border px-4 py-3 lg:w-60 lg:border-t-0 lg:border-l lg:py-4">
-      <h3 className="mb-2 text-xs font-medium tracking-wide text-muted-foreground uppercase max-lg:sr-only">This design</h3>
+    <aside aria-label={t("render.facts")} className="shrink-0 border-t border-border px-4 py-3 lg:w-60 lg:border-t-0 lg:border-l lg:py-4">
+      <h3 className="mb-2 text-xs font-medium tracking-wide text-muted-foreground uppercase max-lg:sr-only">{t("render.facts")}</h3>
       <dl className="grid grid-cols-3 gap-x-3 gap-y-2 text-sm lg:grid-cols-1">
-        {renderFacts(design, input).map((f) => (
-          <div key={f.label} className={f.label.startsWith("Road") ? "col-span-3 lg:col-span-1" : undefined}>
+        {renderFacts(design, input, locale).map((f) => (
+          <div key={f.label} className={f.wide ? "col-span-3 lg:col-span-1" : undefined}>
             <dt className="text-xs text-muted-foreground">{f.label}</dt>
             <dd className="font-medium tabular-nums">{f.value}</dd>
           </div>
@@ -447,6 +426,7 @@ function SmallButton({ onClick, children }: { onClick: () => void; children: Rea
 
 /** The shimmer and wait message over the snapshot while the image is made. */
 function Rendering({ reduce }: { reduce: boolean }) {
+  const { t } = useI18n();
   const [startedAt] = useState(() => Date.now());
   const [now, setNow] = useState(startedAt);
   useEffect(() => {
@@ -466,7 +446,7 @@ function Rendering({ reduce }: { reduce: boolean }) {
         />
       )}
       <div className="absolute inset-x-0 bottom-0 bg-card/95 px-4 py-3">
-        <p className="text-sm font-medium">Rendering a concept image, about 10 to 20 s</p>
+        <p className="text-sm font-medium">{t("render.rendering")}</p>
         <p className="text-xs text-muted-foreground">{secs} s</p>
         <div className="mt-2 h-1 overflow-hidden rounded-full bg-muted">
           <div
@@ -497,10 +477,11 @@ function Compare({
   onError: () => void;
 }) {
   const [pos, setPos] = useState(50);
+  const { t } = useI18n();
   return (
     <div className="relative w-full select-none" style={{ aspectRatio: `${before.width} / ${before.height}` }}>
       {/* eslint-disable-next-line @next/next/no-img-element -- a generated data URL, not an asset */}
-      <img src={after} alt={`AI preview, concept only, of ${label} on its site`} onError={onError} className="absolute inset-0 h-full w-full object-cover" />
+      <img src={after} alt={t("render.afterAlt", { name: label })} onError={onError} className="absolute inset-0 h-full w-full object-cover" />
       {/* eslint-disable-next-line @next/next/no-img-element -- a captured data URL, not an asset */}
       <img
         src={before.dataUrl}
@@ -510,8 +491,8 @@ function Compare({
         style={{ clipPath: `inset(0 ${100 - pos}% 0 0)` }}
       />
       <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-0.5 bg-white shadow" style={{ left: `${pos}%` }} />
-      <span className="pointer-events-none absolute left-2 top-2 rounded-full bg-black/55 px-2 py-0.5 text-xs text-white">Before</span>
-      <span className="pointer-events-none absolute right-2 top-2 rounded-full bg-black/55 px-2 py-0.5 text-xs text-white">AI preview, concept only</span>
+      <span className="pointer-events-none absolute left-2 top-2 rounded-full bg-black/55 px-2 py-0.5 text-xs text-white">{t("render.before")}</span>
+      <span className="pointer-events-none absolute right-2 top-2 rounded-full bg-black/55 px-2 py-0.5 text-xs text-white">{t("render.after")}</span>
       <Credit text={credit} className="left-2 top-9" />
       <input
         type="range"
@@ -519,7 +500,7 @@ function Compare({
         max={100}
         value={pos}
         onChange={(e) => setPos(Number(e.target.value))}
-        aria-label="Compare the view with the AI render"
+        aria-label={t("render.compare")}
         className="absolute inset-0 h-full w-full cursor-ew-resize opacity-0"
       />
     </div>

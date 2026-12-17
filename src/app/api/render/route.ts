@@ -1,13 +1,11 @@
-import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { APICallError, generateImage } from "ai";
-import { createRateLimiter } from "@/lib/chat/rate-limit";
+import { imageModel } from "@/lib/ai/model";
+import { RENDER_QUOTA, createQuota } from "@/lib/ai/quota";
 import { clientIp } from "@/lib/chat/request";
 import { computeFeasibility } from "@/lib/engine";
 import { buildRenderPrompt } from "@/lib/render/prompt";
 import {
-  DEFAULT_IMAGE_MODEL,
   MAX_BODY_BYTES,
-  RATE_LIMIT,
   nearestAspectRatio,
   parseMask,
   parseSnapshot,
@@ -19,15 +17,16 @@ import { decodeInput } from "@/lib/share";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-const limiter = createRateLimiter(RATE_LIMIT);
+/** Per instance, reset on every deploy: see src/lib/ai/quota.ts. */
+const quota = createQuota(RENDER_QUOTA);
 
 function fail(status: number, error: string, headers?: Record<string, string>) {
   return Response.json({ error }, { status, headers });
 }
 
 export async function POST(req: Request) {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) return fail(503, "unavailable");
+  const model = imageModel();
+  if (!model) return fail(503, "unavailable");
 
   const declared = Number(req.headers.get("content-length") ?? 0);
   if (declared > MAX_BODY_BYTES) return fail(413, "too-large");
@@ -63,13 +62,12 @@ export async function POST(req: Request) {
   if (!design || design.floors.length === 0) return fail(404, "no-design");
 
   // Count only requests that reach the model, so a bad request does not use up a turn.
-  const gate = limiter.check(clientIp(req.headers));
-  if (!gate.ok) return fail(429, "rate-limited", { "Retry-After": String(gate.retryAfterS) });
+  const gate = quota.check(clientIp(req.headers));
+  if (!gate.ok) return fail(429, gate.daily ? "daily-limit" : "rate-limited", { "Retry-After": String(gate.retryAfterS) });
 
-  const google = createGoogleGenerativeAI({ apiKey });
   try {
     const { image: out } = await generateImage({
-      model: google.image(process.env.GEMINI_IMAGE_MODEL || DEFAULT_IMAGE_MODEL),
+      model,
       prompt: {
         text: buildRenderPrompt({ design, input, source, hasMask: !!mask }),
         images: mask ? [snapshot.bytes, mask.bytes] : [snapshot.bytes],

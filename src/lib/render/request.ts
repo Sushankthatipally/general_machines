@@ -1,17 +1,14 @@
 /** Validation and limits for concept render requests. The client is not trusted for any of this. */
 import { APICallError, NoImageGeneratedError } from "ai";
 import { z } from "zod";
+import type { MessageKey, Vars } from "@/lib/i18n";
 
-/** Override with GEMINI_IMAGE_MODEL. */
-export const DEFAULT_IMAGE_MODEL = "gemini-3.1-flash-image";
 /** The whole JSON body, both images included. nginx allows 2 MB. */
 export const MAX_BODY_BYTES = 1_900_000;
 /** The decoded snapshot. The browser keeps it under 900 KB. */
 export const MAX_IMAGE_BYTES = 1_000_000;
 /** The decoded mask: a black and white PNG, small. */
 export const MAX_MASK_BYTES = 300_000;
-/** Image calls are slow and paid, so the limit is tight. nginx limits too. */
-export const RATE_LIMIT = { limit: 3, windowMs: 10 * 60_000 };
 
 export const renderRequestSchema = z.object({
   code: z.string().min(1).max(8000),
@@ -111,7 +108,25 @@ export type RenderErrorCode = "unavailable" | "failed" | "no-image";
 
 /** What the client is told when the model fails. Never the error itself. */
 export function renderErrorCode(error: unknown): RenderErrorCode {
-  if (APICallError.isInstance(error) && (error.statusCode === 402 || error.statusCode === 429)) return "unavailable";
+  // 402 no credit, 403 the project may not use the model (Vertex image models need a paid billing
+  // account, not the free trial), 429 quota: trying again would only be refused again.
+  if (APICallError.isInstance(error) && [402, 403, 429].includes(error.statusCode ?? 0)) return "unavailable";
   if (NoImageGeneratedError.isInstance(error)) return "no-image";
   return "failed";
+}
+
+/** What to tell the user for an error code from /api/render, as a message key for their language. */
+export function renderErrorMessage(code: string, retryAfterS?: number): { key: MessageKey; vars?: Vars } {
+  switch (code) {
+    case "rate-limited":
+      return { key: "render.error.rateLimited", vars: { min: Math.max(1, Math.ceil((retryAfterS ?? 600) / 60)) } };
+    case "daily-limit":
+      return { key: "render.error.daily" };
+    case "no-image":
+      return { key: "render.error.noImage" };
+    case "bad-image":
+      return { key: "render.error.badImage" };
+    default:
+      return { key: "render.error.failed" };
+  }
 }
