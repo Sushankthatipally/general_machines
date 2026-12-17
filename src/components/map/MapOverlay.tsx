@@ -368,6 +368,19 @@ function MoreMenu({ onHelp }: { onHelp: () => void }) {
   );
 }
 
+/** A tiny facade: wall with two rows of windows, for the neighbouring buildings row. */
+function FacadeSwatch() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" className="rounded-[3px]">
+      <rect width="12" height="12" fill="#c9bfae" />
+      <rect x="2" y="2.5" width="3" height="2.5" fill="#6b7280" />
+      <rect x="7" y="2.5" width="3" height="2.5" fill="#6b7280" />
+      <rect x="2" y="7" width="3" height="2.5" fill="#6b7280" />
+      <rect x="7" y="7" width="3" height="2.5" fill="#6b7280" />
+    </svg>
+  );
+}
+
 function Swatch({ color, opacity = 1, line = false }: { color: string; opacity?: number; line?: boolean }) {
   return (
     <span
@@ -438,9 +451,12 @@ function useMounted(): boolean {
 }
 
 /** One legend row that also shows or hides its layer. */
-function LayerRow({ layer, label, swatch }: { layer: keyof Layers; label: string; swatch: React.ReactNode }) {
-  const on = useStore((s) => s.layers[layer]);
-  const setLayer = useStore((s) => s.setLayer);
+function LayerRow({ layer, label, swatch }: { layer: keyof Layers | (keyof Layers)[]; label: string; swatch: React.ReactNode }) {
+  // A row can switch several layers together (neighbouring buildings: mapped and estimated heights).
+  const keys = Array.isArray(layer) ? layer : [layer];
+  const on = useStore((s) => keys.every((k) => s.layers[k]));
+  const setLayers = useStore((s) => s.setLayer);
+  const setLayer = (_: unknown, v: boolean) => keys.forEach((k) => setLayers(k, v));
   const Icon = on ? Eye : EyeOff;
   return (
     <li>
@@ -468,6 +484,9 @@ function LayerRow({ layer, label, swatch }: { layer: keyof Layers; label: string
 /** What is on the map; each row switches its layer. On phones it also holds the view switcher. */
 export function Legend({ withViews = true }: { withViews?: boolean }) {
   const envelopeOn = useStore((s) => s.layers.envelope);
+  const buildingsOn = useStore((s) => s.layers.mapped || s.layers.estimated);
+  const heightTint = useStore((s) => s.layers.heightTint);
+  const setLayer = useStore((s) => s.setLayer);
   const designOn = useStore((s) => s.layers.design);
   const { selectedDesign } = useFeasibility();
   const hasShops = !!selectedDesign?.floors.some((f) => f.use === "retail");
@@ -506,8 +525,20 @@ export function Legend({ withViews = true }: { withViews?: boolean }) {
           </li>
         )}
         <LayerRow layer="roads" label="Road edge" swatch={<Swatch color={COLORS.road} line />} />
-        <LayerRow layer="mapped" label="Buildings, mapped height" swatch={<Swatch color="var(--bld-mapped)" />} />
-        <LayerRow layer="estimated" label="Buildings, estimated height" swatch={<Swatch color="var(--bld-estimated)" />} />
+        <LayerRow layer={["mapped", "estimated"]} label="Neighbouring buildings" swatch={<FacadeSwatch />} />
+        {buildingsOn && (
+          <li>
+            <label className="flex cursor-pointer items-center gap-2 py-0.5 pr-1.5 pl-3 text-muted-foreground">
+              <input
+                type="checkbox"
+                checked={heightTint}
+                onChange={(e) => setLayer("heightTint", e.target.checked)}
+                className="size-3.5 accent-[color:var(--primary)]"
+              />
+              Tint estimated heights
+            </label>
+          </li>
+        )}
         <LayerRow layer="transit" label="Rail, 500 m from a station" swatch={<Swatch color="#7c5cff" line />} />
       </ul>
     </div>

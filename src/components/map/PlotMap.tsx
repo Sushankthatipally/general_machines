@@ -485,6 +485,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
         buildingsLayerRef.current = layer;
         const { mapped, estimated } = useStore.getState().layers;
         layer.setKinds({ mapped, estimated });
+        layer.setHeightTint(useStore.getState().layers.heightTint);
         map.addLayer(layer, map.getLayer(LYR.zone) ? LYR.zone : undefined);
       }
       if (zone) {
@@ -929,6 +930,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
     map.setFilter(LYR.demoBuildings, layers.mapped && layers.estimated ? null : layers.mapped ? mappedExpr : ["!", mappedExpr]);
     if (map.getLayer(LYR.buildings3d)) map.setLayoutProperty(LYR.buildings3d, "visibility", vis(anyBuildings));
     buildingsLayerRef.current?.setKinds({ mapped: layers.mapped, estimated: layers.estimated });
+    buildingsLayerRef.current?.setHeightTint(layers.heightTint);
     map.setLayoutProperty(LYR.existingGhost, "visibility", vis(layers.existing));
     map.setLayoutProperty(LYR.existingOutline, "visibility", vis(layers.existing));
     map.fire("moveend");
