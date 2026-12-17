@@ -42,7 +42,10 @@ describe("hotel", () => {
     const r = run("hotel", SQ40, 12);
     expect(r.metrics.maxFloorAreaSqm).toBe(2509);
     expect(r.metrics.maxFloorAreaRuleId).toBe("hotel-rooms");
-    expect(r.metrics.maxFloorAreaReason).toBe("Over 50 rooms needs a 16 m road; this road is 12.0 m, so 50 rooms at most.");
+    // the test plots sit about 760 m from BTS Asok, so the station exception does not apply
+    expect(r.metrics.maxFloorAreaReason).toBe(
+      "Over 50 rooms needs a 16 m road or a station within 500 m; this road is 12.0 m and the nearest station, Asok, is 760 m away, so 50 rooms at most.",
+    );
     expect(r.rules.find((x) => x.ruleId === "hotel-rooms")!.valueText).toBe("Up to 50 rooms (2,509 sqm) on a 12.0 m road");
     for (let i = 0; i < r.designs.length; i++) {
       const d = r.designs[i];
@@ -108,7 +111,7 @@ describe("serviced apartment", () => {
     expect(ids(r)).toContain("serviced-licence");
     const lic = check(r, 0, "serviced-licence");
     expect(lic.status).toBe("not-checked");
-    expect(lic.note).toBe("With a hotel licence this would be over 50 rooms on a 12.0 m road, which needs 16 m.");
+    expect(lic.note).toBe("With a hotel licence this would be over 50 rooms on a 12.0 m road, which needs 16 m or a station within 500 m.");
   });
 });
 
@@ -124,11 +127,13 @@ describe("suggestUses", () => {
     expect(hotel.countLabel).toBe("rooms");
     expect(hotel.count).toBe(50);
     expect(hotel.limitRuleId).toBe("hotel-rooms");
-    expect(hotel.reason).toBe("Hotel: over 50 rooms needs a 16 m road; this road is 12.0 m, so 50 rooms at most.");
+    expect(hotel.reason).toBe(
+      "Hotel: over 50 rooms needs a 16 m road or a station within 500 m; this road is 12.0 m and the nearest station, Asok, is 760 m away, so 50 rooms at most.",
+    );
     const office = s.find((x) => x.buildingType === "office")!;
     expect(office.floorAreaSqm).toBeLessThanOrEqual(2000);
     expect(office.countLabel).toBeNull();
-    expect(office.reason).toBe("Office: up to 2,000 sqm on a 12.0 m road; more needs a 16 m road.");
+    expect(office.reason).toBe("Office: up to 2,000 sqm on a 12.0 m road; more needs a 16 m road or a station within 500 m, and the nearest station, Asok, is 760 m away.");
     const condo = s.find((x) => x.buildingType === "condo")!;
     expect(condo.floorAreaSqm).toBeGreaterThan(9000);
     expect(condo.reason).toBe("Condo: FAR 6 on 1,600 sqm of land.");
@@ -166,7 +171,9 @@ describe("explanations and permits read right for every type", () => {
 
   it("serviced apartment explains the hotel licence question, with the road problem when there is one", () => {
     const narrow = explain(sample("serviced-apartment")).find((x) => x.ruleId === "serviced-licence" && x.designId === "tower-podium")!;
-    expect(narrow.text).toMatch(/^Tower has \d{3} units\. Let by the day or week it needs a hotel licence, and then over 50 rooms needs a 16 m road; this road is 12\.5 m\.$/);
+    expect(narrow.text).toMatch(
+      /^Tower has \d{3} units\. Let by the day or week it needs a hotel licence, and then over 50 rooms needs a 16 m road or a station within 500 m; this road is 12\.5 m and the nearest station, Bang Phlat, is 1\.3 km away\.$/,
+    );
     const wide = explain(input(SQ40, [road(0, 30)], { buildingType: "serviced-apartment" })).find(
       (x) => x.ruleId === "serviced-licence" && x.designId === "tower-podium",
     )!;
@@ -197,8 +204,10 @@ describe("explanations and permits read right for every type", () => {
       expect(x.reason).toBe(`${x.label}: FAR 6 on 1,788 sqm of land.`);
     }
     expect(s[3]).toMatchObject({ buildingType: "hotel", count: 50, countLabel: "rooms", limitRuleId: "hotel-rooms" });
-    expect(s[3].reason).toBe("Hotel: over 50 rooms needs a 16 m road; this road is 12.5 m, so 50 rooms at most.");
+    expect(s[3].reason).toBe(
+      "Hotel: over 50 rooms needs a 16 m road or a station within 500 m; this road is 12.5 m and the nearest station, Bang Phlat, is 1.3 km away, so 50 rooms at most.",
+    );
     expect(s[4]).toMatchObject({ buildingType: "office", count: 0, countLabel: null, limitRuleId: "office-floor-area" });
-    expect(s[4].reason).toBe("Office: up to 2,000 sqm on a 12.5 m road; more needs a 16 m road.");
+    expect(s[4].reason).toBe("Office: up to 2,000 sqm on a 12.5 m road; more needs a 16 m road or a station within 500 m, and the nearest station, Bang Phlat, is 1.3 km away.");
   });
 });

@@ -10,9 +10,22 @@
  */
 import { makeFrame } from "./geometry/frame";
 import { buildFrontages, type Frontage } from "./geometry/frontage";
+import { shapeCentroid } from "./geometry/shape";
 import { preparePlot } from "./geometry/plot";
-import { ENVELOPE_CAP_M, LOW_RISE_TOP_M, cornerRelief, defaultAssumptions, hotelCapSqm, type Context } from "./rules/evaluate";
-import { RULES, Y8, commerceCapSqm, officeCapSqm } from "./rules/y8";
+import {
+  ENVELOPE_CAP_M,
+  LOW_RISE_TOP_M,
+  commerceCapFor,
+  cornerRelief,
+  defaultAssumptions,
+  hotelCapSqm,
+  nearStation,
+  nearestStation,
+  officeCapFor,
+  stationText,
+  type Context,
+} from "./rules/evaluate";
+import { RULES, Y8 } from "./rules/y8";
 import type { Design, DesignId, EngineResult, PlotInput, RuleId, RuleRecord } from "./types";
 
 export type ExplanationTopic = "error" | "regime" | "height" | "floor-area" | "footprint" | "failing-check";
@@ -66,6 +79,7 @@ function frontagesFor(input: PlotInput): Context | null {
     buildingType: input.buildingType,
     disabled: new Set(input.disabledRules),
     assumptions: { ...defaultAssumptions(input.buildingType), ...input.assumptions },
+    station: nearestStation(frame.toLngLat(shapeCentroid(p.plot.shape))),
   };
 }
 
@@ -82,7 +96,7 @@ function explainDesign(d: Design, result: Extract<EngineResult, { ok: true }>, c
   const gfa = d.totalFloorAreaSqm;
   const isOffice = ctx.buildingType === "office";
   const widest = Math.max(0, ...ctx.frontages.map((fr) => fr.widthM));
-  const officeCap = isOffice ? officeCapSqm(widest) : Infinity;
+  const officeCap = isOffice ? officeCapFor(ctx) : Infinity;
   const hotelCap = ctx.buildingType === "hotel" ? hotelCapSqm(ctx) : Infinity;
   const sizeCap = d.regime === "low-rise" ? Y8.veryLargeSqm - 1 : Infinity;
 
@@ -102,7 +116,7 @@ function explainDesign(d: Design, result: Extract<EngineResult, { ok: true }>, c
         designId: d.id,
         ruleId: "hotel-rooms",
         source: sourceOf("hotel-rooms"),
-        text: `${d.name} stops at ${n0(gfa)} sqm (${n0(d.rooms ?? 0)} rooms). A hotel on a ${n1(widest)} m road may have at most ${Y8.hotel.maxRooms} rooms in ย.8.`,
+        text: `${d.name} stops at ${n0(gfa)} sqm (${n0(d.rooms ?? 0)} rooms). A hotel on a ${n1(widest)} m road may have at most ${Y8.hotel.maxRooms} rooms in ย.8 unless it is within 500 m of a station; ${stationText(ctx)}.`,
       });
     } else if (isOffice && officeCap <= Math.min(farCap, sizeCap) && near(officeCap)) {
       out.push({
@@ -110,7 +124,9 @@ function explainDesign(d: Design, result: Extract<EngineResult, { ok: true }>, c
         designId: d.id,
         ruleId: "office-floor-area",
         source: sourceOf("office-floor-area"),
-        text: `${d.name} stops at ${n0(gfa)} sqm. An office on a ${n1(widest)} m road may have at most ${n0(officeCap)} sqm in ย.8.`,
+        text: nearStation(ctx)
+          ? `${d.name} stops at ${n0(gfa)} sqm. An office in ย.8 may have at most ${n0(officeCap)} sqm, even ${stationText(ctx)}.`
+          : `${d.name} stops at ${n0(gfa)} sqm. An office on a ${n1(widest)} m road may have at most ${n0(officeCap)} sqm in ย.8; ${stationText(ctx)}.`,
       });
     } else if (farCap <= sizeCap && near(farCap)) {
       out.push({
@@ -147,7 +163,7 @@ function explainDesign(d: Design, result: Extract<EngineResult, { ok: true }>, c
     }
 
     if (ctx.buildingType === "mixed-use" && d.retailSqm) {
-      const cap = commerceCapSqm(widest);
+      const cap = commerceCapFor(ctx);
       out.push({
         topic: "floor-area",
         designId: d.id,
@@ -157,7 +173,9 @@ function explainDesign(d: Design, result: Extract<EngineResult, { ok: true }>, c
           `${d.name} has ${n0(d.retailSqm)} sqm of shops on its ${shopFloors(d)}, ` +
           (Number.isFinite(cap)
             ? `${d.retailSqm <= cap ? "within" : "over"} the ${n0(cap)} sqm allowed on a ${n1(widest)} m road.`
-            : `with no shop size limit on a ${n1(widest)} m road.`) +
+            : nearStation(ctx)
+              ? `with no shop size limit ${stationText(ctx)}.`
+              : `with no shop size limit on a ${n1(widest)} m road.`) +
           " Homes take the floors above.",
       });
     }
@@ -169,11 +187,13 @@ function explainDesign(d: Design, result: Extract<EngineResult, { ok: true }>, c
         source: sourceOf("serviced-licence"),
         text:
           `${d.name} has ${n0(d.units)} units. Let by the day or week it needs a hotel licence` +
-          (d.units > Y8.hotel.maxRooms && widest < Y8.hotel.roadM
-            ? `, and then over ${Y8.hotel.maxRooms} rooms needs a ${Y8.hotel.roadM} m road; this road is ${n1(widest)} m.`
-            : widest >= Y8.hotel.roadM
-              ? `; the ${n1(widest)} m road allows over ${Y8.hotel.maxRooms} rooms.`
-              : "."),
+          (widest >= Y8.hotel.roadM
+            ? `; the ${n1(widest)} m road allows over ${Y8.hotel.maxRooms} rooms.`
+            : nearStation(ctx)
+              ? `; being ${stationText(ctx)} allows over ${Y8.hotel.maxRooms} rooms.`
+              : d.units > Y8.hotel.maxRooms
+                ? `, and then over ${Y8.hotel.maxRooms} rooms needs a ${Y8.hotel.roadM} m road or a station within 500 m; this road is ${n1(widest)} m and ${stationText(ctx)}.`
+                : "."),
       });
     }
 

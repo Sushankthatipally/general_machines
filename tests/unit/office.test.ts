@@ -54,7 +54,7 @@ describe("office in ya-8", () => {
       expect(r.designs[i].totalFloorAreaSqm).toBeLessThanOrEqual(2000);
       expect(r.designs[i].totalFloorAreaSqm).toBeGreaterThan(1000);
       expect(check(r, i, "office-floor-area").status).toBe("pass");
-      expect(check(r, i, "office-station").status).toBe("not-checked");
+      expect(check(r, i, "office-station").status).toBe("pass");
       expect(check(r, i, "office-floor-area").note).toMatch(/station/);
     }
     // 2,000 sqm fits under 23 m, so no design pays for the high-rise 6 m ring
