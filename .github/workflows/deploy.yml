@@ -108,6 +108,8 @@ jobs:
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ap-south-2
+          # The run logs are public: hide the AWS account id.
+          mask-aws-account-id: true
 
       - name: Deploy
         id: deploy
@@ -133,7 +135,8 @@ jobs:
             --comment "plotline ${SHA:0:12}" \
             --parameters "file://$RUNNER_TEMP/ssm-params.json" \
             --query Command.CommandId --output text)
-          echo "SSM command $id"
+          echo "::add-mask::$id"
+          echo "SSM command sent"
 
           status=Pending
           for _ in $(seq 1 120); do
