@@ -4,8 +4,9 @@
 import { shapeArea, subtractShapes } from "../geometry/shape";
 import { cornerRelief, isOn, openSpaceNeeds, widestRoadM, type Context } from "../rules/evaluate";
 import { RULES, Y8, clearSpaceM, frontSetbackM, isLargeBuilding, officeCapSqm, sideSetbackM } from "../rules/y8";
-import type { Check, CheckStatus, RuleId } from "../types";
+import type { Check, CheckStatus, RuleId, UnitMixEntry } from "../types";
 import type { DesignInputs, LocalDesign } from "./generate";
+import { unitsFor } from "./units";
 
 /** Rough gross floor area per parking space, aisles included (an estimate, not a layout). */
 const PARKING_SQM_PER_SPACE = 30;
@@ -20,6 +21,8 @@ export interface DesignSummary {
   openSpaceSqm: number;
   units: number;
   parkingSpaces: number;
+  sellableSqm: number;
+  unitMix?: (UnitMixEntry & { count: number })[];
   checks: Check[];
   passes: boolean;
   failReason?: string;
@@ -33,8 +36,10 @@ export function checkDesign(ctx: Context, inp: DesignInputs, d: LocalDesign): De
   const isOffice = ctx.buildingType === "office";
   const needs = openSpaceNeeds(plot, gfa, largest, ctx.buildingType);
   // Units and parking counts are residential logic; offices have neither here.
-  const units = isOffice ? 0 : Math.floor((gfa * ctx.assumptions.netToGross) / ctx.assumptions.avgUnitSqm);
-  const unitParking = !isOffice && ctx.assumptions.avgUnitSqm >= Y8.parking.minUnitSqm ? units * Y8.parking.perUnit : 0;
+  const u = unitsFor(gfa, ctx.assumptions.netToGross, ctx.assumptions.avgUnitSqm, ctx.unitMix);
+  const units = isOffice ? 0 : u.units;
+  const bigUnits = isOffice ? 0 : u.parkingUnits;
+  const unitParking = bigUnits * Y8.parking.perUnit;
   const large = isLargeBuilding(gfa, largest, d.heightM);
   const largeParking = !isOffice && large ? Math.ceil(gfa / Y8.largeBuilding.sqmPerSpace) : 0;
   const parking = Math.max(unitParking, largeParking);
@@ -147,9 +152,9 @@ export function checkDesign(ctx: Context, inp: DesignInputs, d: LocalDesign): De
       unitParking > 0
         ? {
             status: "not-checked",
-            actual: `${n0(unitParking)} spaces for ${n0(units)} units`,
+            actual: `${n0(unitParking)} spaces for ${n0(bigUnits)} units of ${Y8.parking.minUnitSqm} sqm or more`,
             limit: "1 per unit",
-            note: `Counted, not laid out. About ${n0(parking * PARKING_SQM_PER_SPACE)} sqm of the floor area goes to parking (estimate, 30 sqm per space).`,
+            note: `Counted, not laid out. Counted per unit of ${Y8.parking.minUnitSqm} sqm or more; how a mixed building is counted is not confirmed. About ${n0(parking * PARKING_SQM_PER_SPACE)} sqm of the floor area goes to parking (estimate, 30 sqm per space).`,
           }
         : {
             status: "pass",
@@ -200,6 +205,8 @@ export function checkDesign(ctx: Context, inp: DesignInputs, d: LocalDesign): De
     openSpaceSqm: open,
     units,
     parkingSpaces: parking,
+    sellableSqm: u.sellableSqm,
+    ...(!isOffice && u.mix ? { unitMix: u.mix } : {}),
     checks,
     passes: !failReason,
     ...(failReason ? { failReason } : {}),

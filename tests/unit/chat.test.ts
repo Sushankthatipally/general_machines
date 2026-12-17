@@ -28,7 +28,7 @@ describe("what_if", () => {
     expect(height).toEqual({ label: "Max height", before: "23.0 m", after: "88.0 m" });
     expect(w.rows.find((r) => r.label === "High-rise allowed")).toEqual({ label: "High-rise allowed", before: "no", after: "yes" });
     const tower = w.rows.find((r) => r.label === "Tower with podium: units");
-    expect(tower).toEqual({ label: "Tower with podium: units", before: "124", after: "180" });
+    expect(tower).toEqual({ label: "Tower with podium: units", before: "115", after: "166" });
     // Unchanged values are left out to keep the diff small.
     expect(w.rows.find((r) => r.label === "Max floor area")).toBeUndefined();
   });
@@ -109,8 +109,8 @@ describe("fallback answers", () => {
   it("compares designs by units", () => {
     const a = fallbackAnswer("more-units", wide, run(wide));
     expect(a.text).toMatch(/Tower with podium/);
-    expect(a.text).toMatch(/180 units/);
-    expect(a.text).toMatch(/94 units/);
+    expect(a.text).toMatch(/166 units/);
+    expect(a.text).toMatch(/87 units/);
   });
 
   it("matches free text to a chip", () => {
