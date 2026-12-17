@@ -23,6 +23,10 @@ fi
 cd "$APP_DIR"
 
 install -m 644 "$SRC/compose.yml" compose.yml
+# install writes a new file, and a running container keeps the old bind-mounted one,
+# so remember whether the edge config changed and restart the edge below.
+EDGE_CHANGED=1
+if [[ -f nginx.conf ]] && cmp -s "$SRC/nginx.conf" nginx.conf; then EDGE_CHANGED=0; fi
 install -m 644 "$SRC/nginx.conf" nginx.conf
 
 # App settings (for example GEMINI_API_KEY) live here and are kept between deploys.
@@ -42,6 +46,12 @@ if ! compose up -d; then
   echo "Deploy failed" >&2
   docker logs --tail 50 plotline >&2 || true
   exit 1
+fi
+
+if [[ "$EDGE_CHANGED" == 1 ]]; then
+  echo "nginx.conf changed, restarting plotline-edge"
+  docker restart plotline-edge >/dev/null
+  sleep 2
 fi
 
 for name in plotline plotline-edge; do
