@@ -54,6 +54,9 @@ export const chatRequestSchema = z.object({
   input: plotInputSchema.nullable(),
   /** Whether the user has dropped a pin on the map, so a new plot goes there. */
   hasPin: z.boolean().optional(),
+  /** What is nearby and what the land is worth, as the browser loaded them. Quoted, never computed on. */
+  site: z.looseObject({}).nullable().optional(),
+  value: z.looseObject({}).nullable().optional(),
   /** The design the user has selected, so answers are about the one on screen. */
   designId: z.string().max(60).optional(),
 });

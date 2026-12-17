@@ -77,6 +77,8 @@ export async function POST(req: Request) {
     context = {
       ...(input ? buildContext(input, computeFeasibility(input), parsed.data.designId) : noPlotContext()),
       hasPin: parsed.data.hasPin ?? false,
+      ...(input && parsed.data.site ? { nearby: parsed.data.site } : {}),
+      ...(input && parsed.data.value ? { landValue: parsed.data.value } : {}),
     };
   } catch {
     return fail(422, "engine-failed");
