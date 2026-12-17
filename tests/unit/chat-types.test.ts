@@ -4,6 +4,7 @@ import { fallbackAnswer, matchChip, suggestionChips } from "@/lib/chat/fallback"
 import { chatRequestSchema } from "@/lib/chat/request";
 import { inputChangeSchema, whatIf } from "@/lib/chat/what-if";
 import { computeFeasibility } from "@/lib/engine";
+import { PRESETS } from "@/lib/presets";
 import { BUILDING_TYPES } from "@/lib/rules/y8";
 import type { BuildingTypeId, EngineResult } from "@/lib/types";
 import { SQ40, input, road } from "./helpers";
@@ -68,5 +69,27 @@ describe("chat with every building type", () => {
     if (!w.ok) return;
     expect(w.changes).toEqual(["Building type: Condo to Hotel"]);
     expect(w.rows.some((r) => r.label.endsWith(": rooms"))).toBe(true);
+  });
+
+  // Eval case office-12m-floor-area: the answer showed "6 x 1,601 sqm = 2,000 sqm".
+  it("shows the FAR cap, then the lower office cap with its reason", () => {
+    const office = PRESETS.find((p) => p.id === "office-12m")!.input;
+    const r = computeFeasibility(office);
+    if (!r.ok) throw new Error(r.error.message);
+    expect(r.metrics.maxFloorAreaRuleId).toBe("office-floor-area");
+    const a = fallbackAnswer("floor-area", office, r).text;
+    expect(a).toContain(`6 x 1,601 sqm = 9,606 sqm [far]`);
+    expect(a).not.toMatch(/= 2,000 sqm/);
+    expect(a).toContain("2,000 sqm");
+    expect(a).toContain(r.metrics.maxFloorAreaReason!);
+    expect(a).toContain("[office-floor-area]");
+  });
+
+  it("shows only the FAR line when FAR is the binding cap", () => {
+    const r = run("condo");
+    const a = fallbackAnswer("floor-area", plot("condo"), r).text;
+    expect(r.metrics.maxFloorAreaRuleId ?? "far").toBe("far");
+    expect(a).toContain(`= ${r.metrics.maxFloorAreaSqm.toLocaleString("en-US")} sqm [far]`);
+    expect(a).not.toMatch(/lower cap/i);
   });
 });

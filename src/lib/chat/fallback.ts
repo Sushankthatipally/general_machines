@@ -89,12 +89,18 @@ function whyHeight(input: PlotInput, r: Ok, ex: Explanation[]): Answer {
   };
 }
 
+/** The FAR cap first, then a lower cap (office road tiers, high-rise frontage) with its reason when one binds. */
 function floorArea(r: Ok, ex: Explanation[]): Answer {
-  const cap = r.metrics.maxFloorAreaSqm;
-  const head = `Total floor area may be at most FAR ${Y8.far} times the plot: ${Y8.far} x ${n0(r.metrics.plotAreaSqm)} sqm = ${n0(cap)} sqm [far].`;
+  const m = r.metrics;
+  const far = m.farCapSqm ?? m.maxFloorAreaSqm;
+  const head = [`FAR ${Y8.far} allows ${Y8.far} x ${n0(m.plotAreaSqm)} sqm = ${n0(far)} sqm [far].`];
+  if (m.maxFloorAreaRuleId && m.maxFloorAreaRuleId !== "far" && m.maxFloorAreaSqm < far) {
+    const why = m.maxFloorAreaReason ? ` ${m.maxFloorAreaReason}` : "";
+    head.push(`A lower cap binds: ${n0(m.maxFloorAreaSqm)} sqm.${why} [${m.maxFloorAreaRuleId}]`);
+  }
   const designs = new Set(r.designs.map((d) => d.id));
   const lines = cite(ex.filter((e) => e.topic === "floor-area" && e.designId && designs.has(e.designId)));
-  return { text: [head, ...lines].join("\n") };
+  return { text: [...head, ...lines].join("\n") };
 }
 
 function roadWhatIf(input: PlotInput, width: number): Answer {
