@@ -8,6 +8,7 @@ import { explainLimits } from "@/lib/explain";
 import type { BuildingTypeId, Design } from "@/lib/types";
 import { useFeasibility, type OkResult } from "../use-feasibility";
 import { copyLink } from "../map/MapOverlay";
+import { LineShareButton } from "@/lib/i18n/LineShareButton";
 import { ArButton } from "../ar/ArButton";
 import { RenderButton } from "../render/RenderButton";
 import { AnimatedValue, EASE } from "../motion";
@@ -176,6 +177,7 @@ export function Actions({ shown }: { shown: OkResult }) {
       <button type="button" onClick={copyLink} aria-label="Copy link" title="Copy link" className={`${btn} w-9 justify-center px-0`}>
         <Link2 size={15} aria-hidden="true" />
       </button>
+      <LineShareButton title={d.name} />
     </div>
   );
 }

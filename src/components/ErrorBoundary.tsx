@@ -1,6 +1,7 @@
 "use client";
 
 import { Component, type ReactNode } from "react";
+import { reloadOnChunkError } from "@/lib/pwa";
 import { RotateCcw, TriangleExclamationPoint } from "lucide-react";
 import { useStore } from "@/lib/store";
 
@@ -20,6 +21,8 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
   }
 
   componentDidCatch(error: Error) {
+    // A new deploy can leave this tab asking for code chunks that no longer exist: reload once instead.
+    if (reloadOnChunkError(error)) return;
     console.error("Plotline hit an error", error);
   }
 
