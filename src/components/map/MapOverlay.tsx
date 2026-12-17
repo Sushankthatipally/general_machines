@@ -6,6 +6,7 @@ import { useTheme } from "next-themes";
 import type { LngLat } from "@/lib/types";
 import { COLORS } from "./layers";
 import { useFeasibility } from "../use-feasibility";
+import { SunControls } from "./SunControls";
 import type { HoverInfo } from "./PlotMap";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AnimatePresence, motion } from "motion/react";
@@ -182,6 +183,9 @@ export function CameraControls() {
   const setOrbit = useStore((s) => s.setOrbit);
   const setPhotoreal = useStore((s) => s.setPhotoreal);
   const hasPlot = useStore((s) => s.ring.length >= 3);
+  const setSunTime = useStore((s) => s.setSunTime);
+  // The sun is worked out at the plot (its first corner is close enough), or central Bangkok without one.
+  const sunAt = useStore((s) => (s.ring.length >= 3 ? s.ring[0] : undefined));
   const [help, setHelp] = useState(false);
   const mounted = useMounted();
   const [hintSeen, setHintSeen] = useState(false);
@@ -292,6 +296,7 @@ export function CameraControls() {
         >
           <Globe size={16} aria-hidden="true" /> Real city 3D
         </button>
+        <SunControls onChange={setSunTime} at={sunAt} />
         <MoreMenu onHelp={() => setHelp(!help)} />
       </div>
     </div>

@@ -15,9 +15,10 @@ import { toast } from "sonner";
 import { COLORS, ENVELOPE_OPACITY, LYR, SRC, STYLE_URLS, TRANSIT_LAYERS, addAppLayers, applySatellite, applyTheme, swapStyle, designFeatures, edgeFeatures, envelopeFeatures, plotFeature, setData } from "./layers";
 import { centroid, remapRoads } from "./geo";
 import { NO_ISSUES, checkSite } from "./siteChecks";
-import { MAPPED_SOURCES, createBuildingsLayer, shadingSun, type BuildingLook, type BuildingsLayer } from "./buildings3d";
+import { DRAWS_DESIGN, MAPPED_SOURCES, createBuildingsLayer, shadingSun, type BuildingLook, type BuildingsLayer } from "./buildings3d";
 import { basemapRoadLines, demoRoadLines, prePickRoad, roadsNearEdges, type RoadLine } from "./roads";
 import { setRoadLineSource } from "@/lib/roadsNearby";
+import { roadEdgeOf } from "@/lib/ar/model";
 
 // The bundler breaks MapLibre's own worker lookup, so point it at the worker file directly.
 setWorkerUrl(new URL("../../../node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url).href);
@@ -156,7 +157,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
   const layers = useStore((s) => s.layers);
   const cameraRequest = useStore((s) => s.cameraRequest);
   const selectedVertex = useStore((s) => s.selectedVertex);
-  const { result, lastGood, fullRules, selectedDesign } = useFeasibility();
+  const { result, lastGood, fullRules, selectedDesign, input } = useFeasibility();
   const { resolvedTheme } = useTheme();
   const mapView = useStore((s) => s.mapView);
   const styleDarkRef = useRef<boolean | null>(null);
@@ -298,6 +299,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       if (pointers.size === 1 && e.button === 0 && onHandle(e)) {
         orbitDrag = null;
         holdCamera();
+        useStore.getState().setDraggingCorner(true);
         // A press on a corner or midpoint is a real edit (the drawing tool also reports changes the app makes).
         useStore.getState().noteUserEdit();
         return;
@@ -320,6 +322,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
         if (orbitDrag) useStore.getState().setIs3D(map.getPitch() > 5);
         orbitDrag = null;
         releaseCamera();
+        if (useStore.getState().draggingCorner) useStore.getState().setDraggingCorner(false);
         // The drawing tool turns panning back on at the end of any drag; in Orbit a drag must only orbit.
         if (useStore.getState().orbit) map.dragPan.disable();
       }
@@ -486,6 +489,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
         const { mapped, estimated } = useStore.getState().layers;
         layer.setKinds({ mapped, estimated });
         layer.setHeightTint(useStore.getState().layers.heightTint);
+        layer.setSunTime(useStore.getState().sunTime);
         map.addLayer(layer, map.getLayer(LYR.zone) ? LYR.zone : undefined);
       }
       if (zone) {
@@ -630,6 +634,12 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
     if (!ready || !map) return;
     setData(map, SRC.context, contextPoints ?? { type: "FeatureCollection", features: [] });
   }, [contextPoints, ready]);
+
+  // Sun and shadows, from the Sun control in the bottom bar (null: the fixed shading sun, no shadows).
+  const sunTime = useStore((s) => s.sunTime);
+  useEffect(() => {
+    if (ready) buildingsLayerRef.current?.setSunTime(sunTime);
+  }, [sunTime, ready]);
 
   // The pin the user marked, as a marker, and a crosshair while placing one.
   const pin = useStore((s) => s.pin);
@@ -839,6 +849,8 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
   }, [ring, roads, result, selectedVertex, ready, layers.roads]);
 
   // Envelope and design.
+  const draggingCorner = useStore((s) => s.draggingCorner);
+  const designOn = useStore((s) => s.layers.design);
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map) return;
@@ -848,11 +860,23 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
     setData(map, SRC.envelope, envelopeFeatures(shown?.envelopes[regime]));
     setData(map, SRC.envelopeFull, envelopeFeatures(fullRules?.envelopes[regime]));
     const design = result?.ok ? selectedDesign : null;
-    setData(map, SRC.design, designFeatures(design));
+    // The three.js layer draws the design with its realistic facade (and its shadows); the flat
+    // extrusion is the fallback when that layer is not there (no demo-area data yet).
+    // While a corner is dragged the flat extrusion stands in (cheap to redraw many times a second); the
+    // facade is rebuilt once when the drag ends.
+    const layer3d = buildingsLayerRef.current;
+    if (DRAWS_DESIGN && layer3d && !draggingCorner) {
+      setData(map, SRC.design, designFeatures(null));
+      layer3d.setDesign(design, input?.buildingType, input?.ring, input ? { roadEdge: roadEdgeOf(input.ring, input.roads) } : undefined);
+      layer3d.setDesignVisible(designOn);
+    } else {
+      layer3d?.setDesignVisible(false);
+      setData(map, SRC.design, designFeatures(design));
+    }
     const hideEnvelope = design?.isReference;
     const base = styleDarkRef.current ? ENVELOPE_OPACITY.dark : ENVELOPE_OPACITY.light;
     map.setPaintProperty(LYR.envelope, "fill-extrusion-opacity", hideEnvelope ? 0 : invalid ? base * 0.4 : base);
-  }, [result, lastGood, fullRules, selectedDesign, ready]);
+  }, [result, lastGood, fullRules, selectedDesign, input, ready, demoLoaded, draggingCorner, designOn]);
 
   // Buildings on the plot: hidden (or drawn as ghosts), and the site checks (roads, water, buildings).
   // Debounced so dragging a corner stays smooth.
@@ -931,6 +955,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
     if (map.getLayer(LYR.buildings3d)) map.setLayoutProperty(LYR.buildings3d, "visibility", vis(anyBuildings));
     buildingsLayerRef.current?.setKinds({ mapped: layers.mapped, estimated: layers.estimated });
     buildingsLayerRef.current?.setHeightTint(layers.heightTint);
+    buildingsLayerRef.current?.setDesignVisible(layers.design);
     map.setLayoutProperty(LYR.existingGhost, "visibility", vis(layers.existing));
     map.setLayoutProperty(LYR.existingOutline, "visibility", vis(layers.existing));
     map.fire("moveend");

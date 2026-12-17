@@ -89,6 +89,12 @@ interface State {
   /** Nearby places to draw on the map, from the Nearby tab's "show on map"; null when off. */
   contextPoints: GeoJSON.FeatureCollection | null;
   setContextPoints: (fc: GeoJSON.FeatureCollection | null) => void;
+  /** True while a corner or midpoint handle is being dragged; heavy redraws wait until it ends. */
+  draggingCorner: boolean;
+  setDraggingCorner: (on: boolean) => void;
+  /** The instant for sun and shadows on the 3D map; null when the Sun control is off. */
+  sunTime: Date | null;
+  setSunTime: (d: Date | null) => void;
   /** The next map click drops the pin. */
   pinMode: boolean;
   /** Centre of the map view, kept up to date by the map. */
@@ -155,6 +161,10 @@ export const useStore = create<State>()((set, get) => ({
   ruleRequest: null,
   pin: null,
   pinMode: false,
+  sunTime: null,
+  draggingCorner: false,
+  setDraggingCorner: (draggingCorner) => set({ draggingCorner }),
+  setSunTime: (sunTime) => set({ sunTime }),
   contextPoints: null,
   setContextPoints: (contextPoints) => set({ contextPoints }),
   editTips: "auto",
