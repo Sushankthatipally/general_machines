@@ -144,7 +144,7 @@ a checked copy of `public/data/stations.geojson`.
 top. The displayed floors are whole square metres that sum exactly to the displayed total (a unit test checks it), and
 the floor table in the app adds up to the headline number (an end-to-end test checks it).
 
-**Tests.** 552 unit tests in 45 files (engine, rules, geometry, designs, chat, permits, i18n and more) and 65
+**Tests.** 553 unit tests in 45 files (engine, rules, geometry, designs, chat, permits, i18n and more) and 65
 Playwright tests (drawing odd shapes, presets, road widths, rule switches, share links, phone layout, chat, report).
 
 ---
@@ -200,7 +200,7 @@ Optional settings in `.env.local`:
 ## Tests
 
 ```bash
-pnpm test                # 552 unit tests
+pnpm test                # 553 unit tests
 pnpm lint && pnpm typecheck
 
 # end to end: the browser goes into node_modules
@@ -240,10 +240,34 @@ GitHub secrets: `AWS_DEPLOY_ROLE_ARN`, `EC2_INSTANCE_ID`. App settings such as `
   day per visitor, 50 a day for the site.
 - **Vertex AI** is wired (`AI_PROVIDER=vertex`) and ready for when a billed Google Cloud project is attached.
 
-## Local and open-source models
+## Local and open models (tested locally, not deployed)
 
-TODO: summary of the local model tests (models, licences, results) goes here once `docs/local-ai.md` is in. They were
-tested locally and are not deployed, because the production server has 412 MB of RAM.
+These ran on an M1 Pro MacBook (16 GB) with no cloud model. Full details are in [docs/local-ai.md](docs/local-ai.md).
+
+- **Chat LLM:** `mlx-community/Qwen3-4B-Instruct-2507-4bit` (Apache 2.0), served by mlx-lm, given the app's own
+  prompt, engine context and tools, scored on the 50-case chat eval.
+- **Diffusion:** `stabilityai/sd-turbo` (Stability AI Community License, free under USD 1M revenue) plus
+  `thibaud/controlnet-sd21-canny-diffusers` (research use). It turns a Map 3D capture into a photoreal concept and
+  keeps the massing.
+
+| Chat answerer | Fact recall | Citation recall | No made-up number | Median / p90 latency |
+|---|---|---|---|---|
+| Rules only | 98% | 97% | 100% | 0.003 s / 0.011 s |
+| Qwen3 4B, local | 91% | 74% | 100% (0 of 208 ungrounded) | 6.3 s / 40.4 s |
+| Gemini 3.5 Flash Lite (Vertex) | not run: no paid billing | | | |
+
+The local model never made up a number, but it cites less (4 citations used ids that are not rules) and missed 6 of
+50 safety phrases. The rules-only answers are written for these same questions, so they are a ceiling, not a peer.
+
+Renders take about 1.8 s per image (512 px, 4 steps): condo 1.81 s, hotel 1.82 s, office 1.75 s. Left is the Plotline
+Map 3D capture, right is the local render.
+
+| Condo | Hotel | Office |
+|---|---|---|
+| ![Condo render](docs/local-ai/condo-pair.jpg) | ![Hotel render](docs/local-ai/hotel-pair.jpg) | ![Office render](docs/local-ai/office-pair.jpg) |
+
+**Why not on the server:** the production EC2 has 412 MB of RAM. The LLM needs 2.3 GB of weights plus its cache, and
+diffusion needs 4.7 GB of GPU memory. Serving them needs one 24 GB GPU box with a render queue.
 
 ---
 
