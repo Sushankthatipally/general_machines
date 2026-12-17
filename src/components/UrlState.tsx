@@ -29,7 +29,8 @@ export function UrlState() {
       // A road saved without a width comes back as "needs a width", not as 0 m.
       s.setRoads(input.roads.map((r) => ({ ...r, widthM: r.widthM > 0 ? r.widthM : null })));
     }
-    const d = q.get("d") as DesignId | null;
+    // ?ar=<design> comes from an AR QR code: select that design so its AR viewer opens. The AR button removes ?ar itself.
+    const d = (q.get("ar") ?? q.get("d")) as DesignId | null;
     if (d && DESIGNS.includes(d)) s.selectDesign(d);
     const hide = (q.get("hide") ?? "").split(",");
     if (hide.includes("envelope")) s.setLayer("envelope", false);

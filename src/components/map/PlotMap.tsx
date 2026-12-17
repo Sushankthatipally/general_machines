@@ -12,7 +12,7 @@ import { useFeasibility } from "../use-feasibility";
 import { COARSE_QUERY, MOBILE_QUERY } from "../use-media";
 import { useTheme } from "next-themes";
 import { toast } from "sonner";
-import { COLORS, LYR, SRC, STYLE_URLS, TRANSIT_LAYERS, addAppLayers, applySatellite, applyTheme, swapStyle, designFeatures, edgeFeatures, envelopeFeatures, plotFeature, setData } from "./layers";
+import { COLORS, ENVELOPE_OPACITY, LYR, SRC, STYLE_URLS, TRANSIT_LAYERS, addAppLayers, applySatellite, applyTheme, swapStyle, designFeatures, edgeFeatures, envelopeFeatures, plotFeature, setData } from "./layers";
 import { centroid, remapRoads } from "./geo";
 import { demoRoadLines, prePickRoad, roadsNearEdges, type RoadLine } from "./roads";
 
@@ -512,7 +512,8 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
     const design = result?.ok ? selectedDesign : null;
     setData(map, SRC.design, designFeatures(design));
     const hideEnvelope = design?.isReference;
-    map.setPaintProperty(LYR.envelope, "fill-extrusion-opacity", hideEnvelope ? 0 : invalid ? 0.08 : 0.22);
+    const base = styleDarkRef.current ? ENVELOPE_OPACITY.dark : ENVELOPE_OPACITY.light;
+    map.setPaintProperty(LYR.envelope, "fill-extrusion-opacity", hideEnvelope ? 0 : invalid ? base * 0.4 : base);
   }, [result, lastGood, fullRules, selectedDesign, ready]);
 
   // Hide neighbour buildings that sit on the plot.
