@@ -14,6 +14,7 @@ import { useTheme } from "next-themes";
 import { toast } from "sonner";
 import { COLORS, ENVELOPE_OPACITY, LYR, SRC, STYLE_URLS, TRANSIT_LAYERS, addAppLayers, applySatellite, applyTheme, swapStyle, designFeatures, edgeFeatures, envelopeFeatures, plotFeature, setData } from "./layers";
 import { centroid, remapRoads } from "./geo";
+import { createBuildingsLayer, shadingSun, type BuildingLook, type BuildingsLayer } from "./buildings3d";
 import { demoRoadLines, prePickRoad, roadsNearEdges, type RoadLine } from "./roads";
 
 // The bundler breaks MapLibre's own worker lookup, so point it at the worker file directly.
@@ -30,6 +31,11 @@ const BEARING_3D = -25;
 const VERTEX_PX = 14;
 /** On touch screens fingers need bigger handles and grab areas. */
 const TOUCH = { vertexPx: 26, closing: 11, selection: 10, midpoint: 7, edgeHit: 34 };
+
+/** Ease-out for every camera move: quick start, soft landing. */
+const EASE_OUT = (t: number) => 1 - Math.pow(1 - t, 3);
+
+const lookFor = (dark: boolean, satellite: boolean): BuildingLook => (satellite ? "satellite" : dark ? "dark" : "light");
 
 export interface HoverInfo {
   x: number;
@@ -90,6 +96,9 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
   const demoRoadsRef = useRef<RoadLine[]>([]);
   const demoBuildingsRef = useRef<GeoJSON.FeatureCollection | null>(null);
   const stationsRef = useRef<GeoJSON.FeatureCollection | null>(null);
+  const buildingsLayerRef = useRef<BuildingsLayer | null>(null);
+  const sunRef = useRef(shadingSun());
+  const gestureCleanupRef = useRef<(() => void) | null>(null);
   const [ready, setReady] = useState(false);
   const [transitLoaded, setTransitLoaded] = useState(false);
 
@@ -120,6 +129,8 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       zoom: 16.4,
       pitch: PITCH_3D,
       bearing: BEARING_3D,
+      minZoom: 14,
+      maxZoom: 19.5,
       maxPitch: 75,
       attributionControl: { compact: true, customAttribution: ATTRIBUTION },
       canvasContextAttributes: { antialias: true },
@@ -140,6 +151,76 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
     // Zoom, tilt and a compass; clicking the compass turns the map back to north and flat.
     map.addControl(new NavigationControl({ visualizePitch: true, showCompass: true, showZoom: true }), "top-right");
     map.on("pitchend", () => useStore.getState().setIs3D(map.getPitch() > 5));
+
+    // Touch: pinch zooms, twist turns, two fingers dragged up or down tilt.
+    map.touchZoomRotate.enable();
+    map.touchZoomRotate.enableRotation();
+    map.touchPitch.enable();
+
+    const container = map.getCanvasContainer();
+    // Mouse and trackpad: Shift + scroll turns, Alt/Option + scroll tilts (plain scroll still zooms).
+    const onWheel = (e: WheelEvent) => {
+      if (!e.shiftKey && !e.altKey) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const delta = e.deltaY || e.deltaX; // Shift turns vertical scroll into horizontal in some browsers
+      if (e.shiftKey) map.setBearing(map.getBearing() + delta * 0.25);
+      else map.setPitch(Math.max(0, Math.min(75, map.getPitch() - delta * 0.15)));
+    };
+    container.addEventListener("wheel", onWheel, { capture: true, passive: false });
+
+    // Safari trackpad: two-finger twist turns the map (pinch zoom is handled by MapLibre).
+    let gestureBearing = 0;
+    const onGestureStart = (e: Event) => {
+      e.preventDefault();
+      gestureBearing = map.getBearing();
+    };
+    const onGestureChange = (e: Event) => {
+      e.preventDefault();
+      const rotation = (e as Event & { rotation?: number }).rotation ?? 0;
+      map.setBearing(gestureBearing - rotation);
+    };
+    container.addEventListener("gesturestart", onGestureStart);
+    container.addEventListener("gesturechange", onGestureChange);
+
+    // Orbit mode: a single-pointer drag turns (left/right) and tilts (up/down) around the map centre,
+    // which the Orbit button moves onto the plot. A second finger hands over to MapLibre's pinch and twist.
+    const pointers = new Set<number>();
+    let orbitDrag: { x: number; y: number; bearing: number; pitch: number } | null = null;
+    const onPointerDown = (e: PointerEvent) => {
+      pointers.add(e.pointerId);
+      if (!useStore.getState().orbit || pointers.size > 1 || e.button !== 0) {
+        orbitDrag = null;
+        return;
+      }
+      orbitDrag = { x: e.clientX, y: e.clientY, bearing: map.getBearing(), pitch: map.getPitch() };
+    };
+    const onPointerMove = (e: PointerEvent) => {
+      if (!orbitDrag || pointers.size > 1) return;
+      const dx = e.clientX - orbitDrag.x;
+      const dy = e.clientY - orbitDrag.y;
+      map.jumpTo({ bearing: orbitDrag.bearing - dx * 0.35, pitch: Math.max(0, Math.min(75, orbitDrag.pitch - dy * 0.25)) });
+    };
+    const onPointerUp = (e: PointerEvent) => {
+      pointers.delete(e.pointerId);
+      if (pointers.size === 0) {
+        if (orbitDrag) useStore.getState().setIs3D(map.getPitch() > 5);
+        orbitDrag = null;
+      }
+    };
+    container.addEventListener("pointerdown", onPointerDown, true);
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerUp);
+    gestureCleanupRef.current = () => {
+      container.removeEventListener("wheel", onWheel, { capture: true });
+      container.removeEventListener("gesturestart", onGestureStart);
+      container.removeEventListener("gesturechange", onGestureChange);
+      container.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onPointerUp);
+    };
     // Some basemap styles reference sprite images they do not ship; stand in a blank one.
     map.setMissingStyleImageResolver((id) => {
       if (!map.hasImage(id)) map.addImage(id, { width: 1, height: 1, data: new Uint8Array(4) });
@@ -152,7 +233,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       }
       addAppLayers(map);
       if (coarse) map.setPaintProperty(LYR.edgesHit, "line-width", TOUCH.edgeHit);
-      applyTheme(map, startDark);
+      applyTheme(map, startDark, sunRef.current, view === "satellite");
       applySatellite(map, view === "satellite");
       map.addSource("gm-vertex", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       map.addLayer({
@@ -271,7 +352,19 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       syncBasemapBuildings();
       demoBuildingsRef.current = buildings;
       demoRoadsRef.current = demoRoadLines(roadsFc);
-      if (buildings) setData(map, SRC.demoBuildings, buildings);
+      if (buildings) {
+        setData(map, SRC.demoBuildings, buildings);
+        // The demo-area neighbours as lit 3D buildings (three.js); the basemap covers the rest of the city.
+        const layer = createBuildingsLayer(
+          LYR.buildings3d,
+          buildings,
+          area.center,
+          sunRef.current,
+          lookFor(styleDarkRef.current === true, useStore.getState().mapView === "satellite"),
+        );
+        buildingsLayerRef.current = layer;
+        map.addLayer(layer, LYR.zone);
+      }
       if (zone) {
         setData(map, SRC.zone, zone);
         useStore.getState().setZone(zone);
@@ -353,6 +446,9 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
     return () => {
       // A new map starts unloaded, so every effect waits for it again (matters on hot reload).
       setReady(false);
+      gestureCleanupRef.current?.();
+      buildingsLayerRef.current?.dispose();
+      buildingsLayerRef.current = null;
       drawRef.current?.stop();
       drawRef.current = null;
       map.remove();
@@ -370,6 +466,8 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
     const dark = mapView === "dark" || satellite || (mapView === "auto" && resolvedTheme === "dark");
     if (dark === styleDarkRef.current) {
       applySatellite(map, satellite);
+      applyTheme(map, dark, sunRef.current, satellite);
+      buildingsLayerRef.current?.setLook(lookFor(dark, satellite));
       return;
     }
     styleDarkRef.current = dark;
@@ -377,8 +475,14 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
     draw.stop();
     featureIdRef.current = null;
     swapStyle(map, dark, () => {
-      applyTheme(map, dark);
+      applyTheme(map, dark, sunRef.current, satellite);
       applySatellite(map, satellite);
+      // Custom layers do not survive a style swap; add the 3D buildings back.
+      const buildingsLayer = buildingsLayerRef.current;
+      if (buildingsLayer && !map.getLayer(buildingsLayer.id)) {
+        map.addLayer(buildingsLayer, LYR.zone);
+        buildingsLayer.setLook(lookFor(dark, satellite));
+      }
       draw.start();
       setReady(true);
       map.fire("moveend");
@@ -440,16 +544,40 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // Orbit mode: pan is off (a drag orbits instead), scroll zooms toward the centre, the plot sits at the centre,
+  // and corner editing pauses so a drag never moves a corner by accident.
+  const orbit = useStore((s) => s.orbit);
+  useEffect(() => {
+    const map = mapRef.current;
+    const draw = drawRef.current;
+    if (!ready || !map || !draw) return;
+    if (orbit) {
+      map.dragPan.disable();
+      map.scrollZoom.enable({ around: "center" });
+      const r = useStore.getState().ring;
+      if (r.length >= 3) map.easeTo({ center: centroid(r), duration: 500, easing: EASE_OUT });
+      if (useStore.getState().mode === "editing") draw.setMode("static");
+    } else {
+      map.dragPan.enable();
+      map.scrollZoom.enable();
+      if (useStore.getState().mode === "editing" && draw.getMode() === "static") {
+        draw.setMode("select");
+        if (featureIdRef.current !== null && draw.hasFeature(featureIdRef.current)) draw.selectFeature(featureIdRef.current);
+      }
+    }
+  }, [orbit, ready]);
+
   // Drawing mode follows the store.
   useEffect(() => {
     const draw = drawRef.current;
     const map = mapRef.current;
     if (!ready || !draw || !map) return;
     if (mode === "drawing") {
+      useStore.getState().setOrbit(false);
       draw.clear();
       featureIdRef.current = null;
       draw.setMode("polygon");
-      map.easeTo({ pitch: 0, bearing: 0, duration: 500 });
+      map.easeTo({ pitch: 0, bearing: 0, duration: 600, easing: EASE_OUT });
     } else if (mode === "editing") {
       const r = useStore.getState().ring;
       if (featureIdRef.current === null || !draw.hasFeature(featureIdRef.current)) {
@@ -465,8 +593,12 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
           if (pick) useStore.getState().setRoads([pick]);
         }
       }
-      draw.setMode("select");
-      if (featureIdRef.current !== null) draw.selectFeature(featureIdRef.current);
+      if (useStore.getState().orbit) {
+        draw.setMode("static");
+      } else {
+        draw.setMode("select");
+        if (featureIdRef.current !== null) draw.selectFeature(featureIdRef.current);
+      }
     } else {
       draw.clear();
       featureIdRef.current = null;
@@ -524,6 +656,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       if (ring.length < 3) {
         map.setFilter(LYR.baseBuildings, ["!=", ["get", "hide_3d"], true]);
         if (demoBuildingsRef.current) setData(map, SRC.demoBuildings, demoBuildingsRef.current);
+        buildingsLayerRef.current?.setHidden(new Set());
         return;
       }
       const plot = turfPolygon([[...ring, ring[0]]]);
@@ -545,10 +678,12 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       ]);
       const demo = demoBuildingsRef.current;
       if (demo) {
-        setData(map, SRC.demoBuildings, {
-          type: "FeatureCollection",
-          features: demo.features.filter((f) => !booleanIntersects(f, plot)),
+        const onPlot = new Set<number>();
+        demo.features.forEach((f, i) => {
+          if (booleanIntersects(f, plot)) onPlot.add(i);
         });
+        setData(map, SRC.demoBuildings, { type: "FeatureCollection", features: demo.features.filter((_, i) => !onPlot.has(i)) });
+        buildingsLayerRef.current?.setHidden(onPlot);
       }
     }, 120);
     return () => clearTimeout(t);
@@ -562,6 +697,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
     map.setLayoutProperty(LYR.envelope, "visibility", vis(layers.envelope));
     map.setLayoutProperty(LYR.envelopeFull, "visibility", vis(layers.envelope));
     map.setLayoutProperty(LYR.demoBuildings, "visibility", vis(layers.neighbours));
+    if (map.getLayer(LYR.buildings3d)) map.setLayoutProperty(LYR.buildings3d, "visibility", vis(layers.neighbours));
     map.fire("moveend");
   }, [layers, ready]);
 
@@ -573,7 +709,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
     const pitch = cameraRequest.kind === "top" ? 0 : PITCH_3D;
     const bearing = cameraRequest.kind === "top" ? 0 : BEARING_3D;
     if (r.length < 3) {
-      map.easeTo({ pitch, bearing, duration: 600 });
+      map.easeTo({ pitch, bearing, duration: 700, easing: EASE_OUT });
       return;
     }
     const lngs = r.map((p) => p[0]);
@@ -585,7 +721,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
         [Math.min(...lngs), Math.min(...lats)],
         [Math.max(...lngs), Math.max(...lats)],
       ],
-      { padding: pad, pitch, bearing, maxZoom: 18.6, duration: 900, essential: false },
+      { padding: pad, pitch, bearing, maxZoom: 18.6, duration: 900, easing: EASE_OUT },
     );
   }, [cameraRequest, ready]);
 

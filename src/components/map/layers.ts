@@ -2,6 +2,7 @@ import type { Map as MlMap, ExpressionSpecification, GeoJSONSource } from "mapli
 import type { Design, Envelope, LngLat, MultiPolygon } from "@/lib/types";
 import type { RoadEdgeDraft } from "@/lib/store";
 import { edges } from "./geo";
+import type { Sun } from "./buildings3d";
 
 export const COLORS = {
   envelope: "#5b6cf0",
@@ -36,7 +37,9 @@ const SATELLITE_ATTRIBUTION = "Imagery © Esri, Maxar, Earthstar Geographics, an
 
 export const LYR = {
   baseBuildings: "gm-base-buildings",
-  demoBuildings: "gm-demo-buildings-3d",
+  /** Invisible footprints of the demo-area buildings, for hover tooltips. The buildings themselves are three.js. */
+  demoBuildings: "gm-demo-buildings-pick",
+  buildings3d: "gm-buildings-3d",
   zone: "gm-zone-line",
   plotFill: "gm-plot-fill",
   edges: "gm-edges-line",
@@ -189,25 +192,17 @@ export function addAppLayers(map: MlMap) {
       "fill-extrusion-color": COLORS.estimated,
       "fill-extrusion-height": heightExpr,
       "fill-extrusion-base": baseExpr,
-      "fill-extrusion-opacity": 0.9,
+      // Opaque, with walls shading darker toward the ground, so blocks read as buildings.
+      "fill-extrusion-opacity": 1,
+      "fill-extrusion-vertical-gradient": true,
     },
   });
 
   add({
     id: LYR.demoBuildings,
-    type: "fill-extrusion",
+    type: "fill",
     source: SRC.demoBuildings,
-    paint: {
-      "fill-extrusion-color": [
-        "case",
-        ["in", ["get", "height_source"], ["literal", ["osm_height", "osm_levels"]]],
-        COLORS.mapped,
-        COLORS.estimated,
-      ],
-      "fill-extrusion-height": ["coalesce", ["get", "height"], 6],
-      "fill-extrusion-base": 0,
-      "fill-extrusion-opacity": 0.92,
-    },
+    paint: { "fill-color": "#000000", "fill-opacity": 0 },
   });
 
   add({
@@ -382,17 +377,19 @@ const THEME = {
 export const ENVELOPE_OPACITY = { light: 0.22, dark: 0.16 } as const;
 
 /** Colours that differ between the light and dark map. Safe to call after every style load. */
-export function applyTheme(map: MlMap, dark: boolean) {
+export function applyTheme(map: MlMap, dark: boolean, sun: Sun, satellite = false) {
   const t = dark ? THEME.dark : THEME.light;
   if (t.background && map.getLayer("background")) map.setPaintProperty("background", "background-color", t.background);
   if (map.getLayer("building")) map.setPaintProperty("building", "fill-opacity", 0.35);
-  map.setPaintProperty(LYR.baseBuildings, "fill-extrusion-color", t.estimated);
-  map.setPaintProperty(LYR.demoBuildings, "fill-extrusion-color", [
-    "case",
-    ["in", ["get", "height_source"], ["literal", ["osm_height", "osm_levels"]]],
-    t.mapped,
-    t.estimated,
-  ]);
+  // Over imagery, buildings take a light neutral tint so they read as solid without hiding the photo's colour.
+  map.setPaintProperty(LYR.baseBuildings, "fill-extrusion-color", satellite ? "#e7e3dc" : t.estimated);
+  // Sun-like light for every MapLibre extrusion (basemap buildings, envelope, design).
+  map.setLight({
+    anchor: "map",
+    position: [1.4, sun.azimuth, 90 - sun.altitude],
+    color: "#ffffff",
+    intensity: dark ? 0.35 : 0.45,
+  });
   map.setPaintProperty(LYR.edges, "line-color", [
     "case",
     ["==", ["get", "bad"], 1],
