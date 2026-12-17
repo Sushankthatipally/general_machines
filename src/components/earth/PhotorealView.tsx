@@ -20,6 +20,15 @@ const btn =
 const NUDGE_STEP_M = 0.5;
 /** The tiles stay centred where the view opened until the plot moves this far; small edits never reload them. */
 const REANCHOR_M = 300;
+const CORNER_HINT_KEY = "plotline.corner-hint-seen";
+
+function readHintSeen(): boolean {
+  try {
+    return localStorage.getItem(CORNER_HINT_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
 
 export interface PhotorealViewProps {
   /** Back to the normal map: the close button and Escape call it. */
@@ -167,6 +176,8 @@ function EarthCanvas({ apiKey, ring, design, buildingType, roadEdge, envelope, r
   const [ready, setReady] = useState(false);
   const [loading, setLoading] = useState(true);
   const [tiles, setTiles] = useState(0);
+  // Shown until the first corner move, then never again on this device.
+  const [hintSeen, setHintSeen] = useState(readHintSeen);
   const [credits, setCredits] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [showEnvelope, setShowEnvelope] = useState(false);
@@ -205,6 +216,14 @@ function EarthCanvas({ apiKey, ring, design, buildingType, roadEdge, envelope, r
         onTiles: setTiles,
         // Same corners in the same order, so the road edges keep their indices.
         onRingEdit: (next) => useStore.getState().setRing(next),
+        onEditStart: () => {
+          setHintSeen(true);
+          try {
+            localStorage.setItem(CORNER_HINT_KEY, "1");
+          } catch {
+            // Private mode: the hint may show again next visit.
+          }
+        },
         // Turned straight on the DOM: a React render per camera frame would be wasted work.
         onHeading: (deg) => needleRef.current?.style.setProperty("transform", `rotate(${-deg}deg)`),
       });
@@ -327,6 +346,12 @@ function EarthCanvas({ apiKey, ring, design, buildingType, roadEdge, envelope, r
             <Loader2 className="size-3.5 animate-spin" />
             Loading the real city...{tiles > 0 && <span className="tabular-nums text-muted-foreground">{tiles} tiles</span>}
           </span>
+        </div>
+      )}
+
+      {!loading && !error && !hintSeen && (
+        <div className="pointer-events-none absolute inset-x-0 top-16 z-10 flex justify-center px-3">
+          <span className="glass rounded-full border px-3 py-1.5 text-xs shadow">Drag the white dots to reshape the plot</span>
         </div>
       )}
 

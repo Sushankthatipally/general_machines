@@ -16,7 +16,7 @@ import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import type { BuildingTypeId, Design, Envelope, LngLat } from "../types";
 import { buildOverlay, disposeTree, type Tint } from "./overlay";
 import { LabelLayer } from "./label-layer";
-import { headingDeg, type SceneLabel } from "./labels";
+import { headingDeg, keyStep, type SceneLabel } from "./labels";
 import { fitView, fromScene, groundFromHits, groundPoint, plotOffset, toScene, type EarthOrigin } from "./placement";
 import { makeFrame, type Frame } from "../geometry/frame";
 
@@ -43,6 +43,8 @@ export interface EarthSceneCallbacks {
   onTiles?: (loaded: number) => void;
   /** A plot corner was dragged to a new place; the ring has the same corners in the same order. */
   onRingEdit?: (ring: LngLat[]) => void;
+  /** The user started moving a corner, by drag or by key. */
+  onEditStart?: () => void;
   /** Compass heading of the camera, degrees clockwise from north. Called when it changes by half a degree or more. */
   onHeading?: (deg: number) => void;
 }
@@ -328,16 +330,22 @@ export class EarthScene {
     this.userMoved = true;
   };
 
-  /** One round handle per plot corner, dragged across the ground to reshape the plot. */
+  /**
+   * One round handle per plot corner, dragged across the ground or moved with the arrow keys. Kept
+   * while the corner count holds, so a keyboard user keeps focus after each committed move.
+   */
   private makeHandles(): void {
-    if (this.drag) return;
+    if (this.drag || this.handles.length === this.footprint.length) return;
     for (const h of this.handles) h.remove();
     this.handles = this.footprint.map((_, index) => {
       const h = document.createElement("div");
       h.dataset.corner = String(index);
+      h.tabIndex = 0;
+      h.setAttribute("role", "button");
+      h.setAttribute("aria-label", `Plot corner ${index + 1}. Arrow keys move it, Shift for bigger steps, Enter keeps, Escape cancels.`);
       h.title = "Drag to move this corner";
       h.style.cssText =
-        "position:absolute;left:0;top:0;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:999px;background:#fff;border:3px solid #2f45d8;box-shadow:0 1px 6px rgba(0,0,0,.45);cursor:grab;pointer-events:auto;touch-action:none;display:none;";
+        "position:absolute;left:0;top:0;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:999px;background:#fff;border:3px solid #2f45d8;box-shadow:0 1px 6px rgba(0,0,0,.45);cursor:grab;pointer-events:auto;touch-action:none;display:none;outline-offset:3px;";
       // A bigger invisible ring around the dot for fingers.
       const hit = document.createElement("div");
       hit.style.cssText = "position:absolute;inset:-12px;border-radius:999px;";
@@ -346,6 +354,9 @@ export class EarthScene {
       h.addEventListener("pointermove", this.onDragMove);
       h.addEventListener("pointerup", () => this.endDrag(true));
       h.addEventListener("pointercancel", () => this.endDrag(false));
+      h.addEventListener("keydown", (e) => this.onCornerKey(e, index));
+      // Leaving the corner keeps a move made with the keys, as Enter would.
+      h.addEventListener("blur", () => this.endDrag(true));
       this.corners.appendChild(h);
       return h;
     });
@@ -370,14 +381,10 @@ export class EarthScene {
     });
   }
 
-  private startDrag(e: PointerEvent, index: number): void {
-    if (this.ground === null || this.drag) return;
-    // Editing the plot holds the camera: the next overlay must not re-frame the view under the user's hand.
+  /** Opens an edit of one corner with its live outline. Editing holds the camera, so the next overlay does not re-frame the view. */
+  private beginEdit(index: number): boolean {
+    if (this.ground === null || this.drag) return false;
     this.userMoved = true;
-    e.preventDefault();
-    e.stopPropagation();
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    (e.currentTarget as HTMLElement).style.cursor = "grabbing";
     const preview = new THREE.LineLoop(
       new THREE.BufferGeometry(),
       new THREE.LineBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true }),
@@ -386,6 +393,16 @@ export class EarthScene {
     this.scene.add(preview);
     this.drag = { index, moved: false, rect: this.container.getBoundingClientRect(), preview };
     this.drawPreview();
+    this.cb.onEditStart?.();
+    return true;
+  }
+
+  private startDrag(e: PointerEvent, index: number): void {
+    if (!this.beginEdit(index)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    (e.currentTarget as HTMLElement).style.cursor = "grabbing";
   }
 
   private onDragMove = (e: PointerEvent): void => {
@@ -400,6 +417,30 @@ export class EarthScene {
     this.drawPreview();
   };
 
+  /** Arrow keys step the corner relative to the view; Enter keeps the move and Escape drops it. */
+  private onCornerKey(e: KeyboardEvent, index: number): void {
+    const editing = this.drag?.index === index;
+    if (e.key === "Enter" && editing) {
+      e.preventDefault();
+      this.endDrag(true);
+      return;
+    }
+    if (e.key === "Escape" && editing) {
+      // Stops here, so Escape cancels the move instead of closing the view.
+      e.preventDefault();
+      e.stopPropagation();
+      this.endDrag(false);
+      return;
+    }
+    const step = keyStep(e.key, this.heading || 0, e.shiftKey);
+    if (!step || (!editing && !this.beginEdit(index))) return;
+    e.preventDefault();
+    this.footprint[index].x += step.x;
+    this.footprint[index].y += step.z;
+    this.drag!.moved = true;
+    this.drawPreview();
+  }
+
   private drawPreview(): void {
     const d = this.drag;
     if (!d) return;
@@ -407,7 +448,7 @@ export class EarthScene {
     d.preview.geometry.setFromPoints(this.footprint.map((p) => new THREE.Vector3(p.x, y, p.y)));
   }
 
-  /** Ends a drag; a committed drag hands the new ring to the app, which re-runs the rules and redraws. */
+  /** Ends an edit; a kept move hands the new ring to the app, which re-runs the rules and redraws. */
   private endDrag(commit: boolean): void {
     const d = this.drag;
     if (!d) return;
