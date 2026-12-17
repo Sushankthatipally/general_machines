@@ -1,0 +1,31 @@
+{
+  "base": "stabilityai/sd-turbo",
+  "controlnet": "thibaud/controlnet-sd21-canny-diffusers",
+  "device": "mps",
+  "dtype": "float16",
+  "machine": "arm64 27.2.1",
+  "size": 512,
+  "steps": 4,
+  "strength": 0.75,
+  "controlnetScale": 1.0,
+  "seed": 7,
+  "loadSeconds": 5.0,
+  "mpsMemoryMB": 4744,
+  "runs": [
+    {
+      "type": "condo",
+      "seconds": 1.81,
+      "prompt": "photo of a modern residential condominium tower in Bangkok, white concrete and glass balconies, street level shops, surrounded by low rise shophouses, daylight, aerial photo, realistic"
+    },
+    {
+      "type": "hotel",
+      "seconds": 1.82,
+      "prompt": "photo of a small modern boutique hotel building in Bangkok, warm facade, vertical fins, glass lobby at street level, among low rise shophouses, daylight, aerial photo, realistic"
+    },
+    {
+      "type": "office",
+      "seconds": 1.75,
+      "prompt": "photo of a modern office building in Bangkok, glass curtain wall, aluminium fins, among low rise shophouses, daylight, aerial photo, realistic"
+    }
+  ]
+}
