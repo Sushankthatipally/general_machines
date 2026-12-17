@@ -15,16 +15,19 @@ import type { HoverInfo } from "./map/PlotMap";
 import { InputsPanel } from "./panels/InputsPanel";
 import { TypeAdvisor } from "./panels/TypePicker";
 import { ResultsPanel } from "./panels/ResultsPanel";
+import { useI18n } from "@/lib/i18n/useI18n";
 
 /** The chat assistant is off unless NEXT_PUBLIC_CHAT is "1". */
 const CHAT_ENABLED = process.env.NEXT_PUBLIC_CHAT === "1";
 
 const PhotorealView = dynamic(() => import("./earth/PhotorealView").then((m) => m.PhotorealView), { ssr: false });
 
-const PlotMap = dynamic(() => import("./map/PlotMap"), {
-  ssr: false,
-  loading: () => <div className="absolute inset-0 animate-pulse bg-muted" aria-label="Loading map" />,
-});
+function LoadingMap() {
+  const { t } = useI18n();
+  return <div className="absolute inset-0 animate-pulse bg-muted" aria-label={t("ui.loadingMap")} />;
+}
+
+const PlotMap = dynamic(() => import("./map/PlotMap"), { ssr: false, loading: () => <LoadingMap /> });
 
 export function App() {
   const [hover, setHover] = useState<HoverInfo | null>(null);

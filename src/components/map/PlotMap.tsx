@@ -22,6 +22,8 @@ import { roadEdgeOf } from "@/lib/ar/model";
 import { useLandSearch } from "@/lib/landsearch/state";
 import { openLandGeoJSON } from "@/lib/landsearch/search";
 import { useMapGoto } from "@/lib/geocode/state";
+import { formatMetres, getLocale, translate, type MessageKey, type Vars } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n/useI18n";
 
 // The bundler breaks MapLibre's own worker lookup, so point it at the worker file directly.
 setWorkerUrl(new URL("../../../node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url).href);
@@ -96,19 +98,22 @@ function ringFromFeature(geom: GeoJSON.Geometry | undefined): LngLat[] | null {
   return outer.slice(0, -1).map((p) => [p[0], p[1]] as LngLat);
 }
 
+/** Map event handlers are set up once, so they read the language when they run. */
+const tr = (key: MessageKey, vars?: Vars) => translate(getLocale(), key, vars);
+
 function heightSourceLabel(src: unknown): string {
   switch (src) {
     case "osm_height":
-      return "Mapped height (OpenStreetMap)";
+      return tr("plotmap.src.osm_height");
     case "osm_levels":
-      return "From the floor count in OpenStreetMap";
+      return tr("plotmap.src.osm_levels");
     case "default_class":
-      return "Estimated from building type";
+      return tr("plotmap.src.default_class");
     case "open-buildings-2.5d":
     case "open_buildings":
-      return "Estimated from satellite (Open Buildings)";
+      return tr("plotmap.src.open_buildings");
     default:
-      return typeof src === "string" && src ? "Estimated" : "Basemap height, often estimated";
+      return tr(typeof src === "string" && src ? "plotmap.src.estimated" : "plotmap.src.basemap");
   }
 }
 
@@ -164,6 +169,7 @@ function ensurePlotInView(map: MlMap) {
 }
 
 export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) => void }) {
+  const { t } = useI18n();
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MlMap | null>(null);
   const drawRef = useRef<TerraDraw | null>(null);
@@ -509,10 +515,8 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
         s.setRoads(pick ? [pick] : []);
         s.setMode("editing");
         s.requestCamera("reset");
-        toast.success("Plot drawn", {
-          description: pick
-            ? `Facing ${pick.roadName ?? "the nearest road"}. Click another edge to change it.`
-            : "Now click the edge that faces the road.",
+        toast.success(tr("plotmap.drawn"), {
+          description: pick ? tr("plotmap.facing", { road: pick.roadName ?? tr("plotmap.nearestRoad") }) : tr("plotmap.nowPickRoad"),
         });
       });
 
@@ -686,7 +690,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       onHover({
         x: e.point.x,
         y: e.point.y,
-        title: heightM ? `${Math.round(heightM)} m tall` : "Height unknown",
+        title: heightM ? tr("plotmap.tall", { height: formatMetres(heightM, getLocale()) }) : tr("plotmap.heightUnknown"),
         detail: heightSourceLabel(fromDemo ? p.height_source : null),
       });
     };
@@ -697,9 +701,10 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
     // Station names on hover.
     map.on("mousemove", LYR.stations, (e: MapLayerMouseEvent) => {
       const p = e.features?.[0]?.properties ?? {};
-      const name = String(p.name_en || p.name || p.name_th || "Station");
+      const th = getLocale() === "th";
+      const name = String((th && p.name_th) || p.name_en || p.name || p.name_th || tr("plotmap.station"));
       const line = String(p.line || p.network || "");
-      onHover({ x: e.point.x, y: e.point.y, title: name, detail: line ? `${line}, 500 m ring shown near your plot` : "Rail station" });
+      onHover({ x: e.point.x, y: e.point.y, title: name, detail: line ? tr("plotmap.ring", { line }) : tr("plotmap.railStation") });
     });
     map.on("mouseleave", LYR.stations, () => onHover(null));
 
@@ -776,7 +781,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
     if (!ready || !styleOkRef.current || !map || !pin) return;
     const el = document.createElement("div");
     el.className = "plot-pin";
-    el.setAttribute("aria-label", "Marked location");
+    el.setAttribute("aria-label", tr("plotmap.pin"));
     el.innerHTML =
       '<svg width="30" height="38" viewBox="0 0 30 38" aria-hidden="true"><path d="M15 37c6-9 13-16 13-23A13 13 0 0 0 2 14c0 7 7 14 13 23z" fill="var(--primary)" stroke="white" stroke-width="2"/><circle cx="15" cy="14" r="5" fill="white"/></svg>';
     const marker = new Marker({ element: el, anchor: "bottom" }).setLngLat(pin).addTo(map);
@@ -850,7 +855,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
     if (!ready || !styleOkRef.current || !map || finishRequest === 0 || useStore.getState().mode !== "drawing") return;
     map.getCanvas().dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", bubbles: true }));
     const t = setTimeout(() => {
-      if (useStore.getState().mode === "drawing") toast.error("Add at least 3 corners first");
+      if (useStore.getState().mode === "drawing") toast.error(tr("plotmap.min3"));
     }, 150);
     return () => clearTimeout(t);
   }, [finishRequest, ready]);
@@ -863,7 +868,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       const s = useStore.getState();
       if ((e.key === "Delete" || e.key === "Backspace") && s.mode === "editing" && s.selectedVertex !== null) {
         if (s.ring.length <= 3) {
-          toast.error("A plot needs at least 3 corners");
+          toast.error(tr("plotmap.need3"));
           return;
         }
         const next = s.ring.filter((_, i) => i !== s.selectedVertex);
@@ -1101,7 +1106,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
   }, [cameraRequest, ready]);
 
   return (
-    <div className="absolute inset-0" aria-label="Map of the plot and its neighbours" role="region">
+    <div className="absolute inset-0" aria-label={t("ui.mapRegion")} role="region">
       <div ref={containerRef} className="h-full w-full" />
     </div>
   );
