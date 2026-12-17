@@ -128,7 +128,7 @@ test.describe("phone width 390x844", () => {
     const errors = watchErrors(page);
     await page.goto("/");
     await mapHandle(page);
-    await page.getByRole("button", { name: "Try a sample plot" }).click();
+    await page.getByRole("button", { name: "Try a sample plot" }).first().click();
     await expect(page.getByRole("region", { name: "Results" })).toContainText("sqm");
     await page.getByRole("button", { name: "Open the results" }).first().click();
     await expect(page.getByRole("button", { name: "Lower the results" })).toBeVisible();

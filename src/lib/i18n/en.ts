@@ -189,6 +189,7 @@ export const en = {
   "street.noneBody": "Google has no street photos close to this plot's road. You can still see the design among the real buildings in Real city 3D.",
   "street.errorTitle": "Street View did not load",
   "street.errorBody": "Check the connection and try again, or see the design in Real city 3D.",
+  "street.makeReal": "Make it real (AI)",
   "street.tryCity": "Try Real city 3D",
 
   // AR viewer

@@ -87,7 +87,7 @@ test.describe("chat dock", () => {
   test("with no plot: 'Make a 1 rai plot here' proposes a plot and Make it draws it", async ({ page }) => {
     const errors = watchErrors(page);
     await page.goto("/");
-    await expect(page.getByRole("button", { name: "Try a sample plot" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Try a sample plot" }).first()).toBeVisible();
     test.skip((await launcher(page).count()) === 0, SKIP_NO_CHAT);
     await page.waitForTimeout(2500); // the map has to be ready: "here" is the middle of the map
     await launcher(page).click();

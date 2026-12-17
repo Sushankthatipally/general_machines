@@ -180,6 +180,7 @@ export const th: Record<MessageKey, Msg> = {
   "street.noneBody": "Google ไม่มีภาพถนนใกล้ถนนหน้าที่ดินแปลงนี้ ยังดูอาคารท่ามกลางอาคารจริงได้ในโหมดเมืองจริง 3D",
   "street.errorTitle": "โหลด Street View ไม่สำเร็จ",
   "street.errorBody": "ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง หรือดูอาคารในโหมดเมืองจริง 3D",
+  "street.makeReal": "สร้างภาพเสมือนจริง (AI)",
   "street.tryCity": "ลองโหมดเมืองจริง 3D",
 
   "ar.button": "ดูแบบ AR",

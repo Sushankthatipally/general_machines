@@ -38,7 +38,7 @@ export async function openPreset(page: Page, id: string) {
 export async function openSample(page: Page) {
   await page.goto("/");
   await mapHandle(page);
-  await page.getByRole("button", { name: "Try a sample plot" }).click();
+  await page.getByRole("button", { name: "Try a sample plot" }).first().click();
   await expect(page.getByRole("region", { name: "Concept designs" })).toBeVisible({ timeout: 20_000 });
 }
 

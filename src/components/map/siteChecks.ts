@@ -2,7 +2,7 @@
  * Quick checks that the drawn plot is a plausible development site, from data already on the map:
  * does a public road run through it, does it include water, and which existing buildings stand on it.
  */
-import type { Map as MlMap, MapGeoJSONFeature } from "maplibre-gl";
+import type { Map as MlMap } from "maplibre-gl";
 import { area as turfArea, booleanIntersects, featureCollection, intersect, polygon as turfPolygon } from "@turf/turf";
 import type { LngLat } from "@/lib/types";
 import type { RoadEdgeDraft, SiteIssues } from "@/lib/store";
@@ -93,7 +93,7 @@ export interface SiteInputs {
   /** Demo-area buildings that intersect the plot. */
   demoOnPlot: GeoJSON.Feature[];
   /** Basemap buildings that intersect the plot. */
-  baseOnPlot: MapGeoJSONFeature[];
+  baseOnPlot: GeoJSON.Feature[];
 }
 
 export function checkSite({ map, ring, demoRoads, demoOnPlot, baseOnPlot }: SiteInputs): SiteIssues {

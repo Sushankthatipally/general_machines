@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Eye, EyeOff, Globe, Loader2, RotateCcw } from "lucide-react";
+import { ChevronLeft, ChevronRight, Eye, EyeOff, Globe, Loader2, RotateCcw, Sparkles } from "lucide-react";
 import { googleMapsKey } from "@/lib/earth/key";
 import { useI18n } from "@/lib/i18n/useI18n";
 import { StreetViewError, createSession, findPano, loadPanorama, panoMetadata } from "@/lib/street/api";
@@ -18,6 +18,7 @@ import {
   type PanoMeta,
 } from "@/lib/street/pano";
 import { StreetScene, buildStreetDesign, type View } from "@/lib/street/scene";
+import { composeStreetCapture, type StreetCapture } from "@/lib/render/capture";
 import type { BuildingTypeId, Design, LngLat, RoadEdge } from "@/lib/types";
 import { roadEdgeOf } from "@/lib/ar/model";
 
@@ -28,6 +29,10 @@ interface Props {
   buildingType: BuildingTypeId;
   /** Opens the Real city 3D view instead (when there is no Street View here). */
   onOpenCity: () => void;
+  /** Set while a panorama is on screen: reads the view as it is now, for an AI render. */
+  captureRef?: React.RefObject<(() => StreetCapture) | null>;
+  /** Shows a "Make it real (AI)" button that calls this. */
+  onMakeReal?: () => void;
 }
 
 type Status =
@@ -51,7 +56,7 @@ const btn =
  * real place and size. One Street View session per open; panoramas are kept in memory only
  * while this view is open.
  */
-export function StreetView({ ring: ringProp, roads: roadsProp, design, buildingType, onOpenCity }: Props) {
+export function StreetView({ ring: ringProp, roads: roadsProp, design, buildingType, onOpenCity, captureRef, onMakeReal }: Props) {
   const { t, distance: dist } = useI18n();
   const apiKey = googleMapsKey();
   // Off the hosts the key allows, Google refuses every call, so make none and say so calmly.
@@ -178,6 +183,22 @@ export function StreetView({ ring: ringProp, roads: roadsProp, design, buildingT
 
   useEffect(() => sceneRef.current?.setDesignVisible(showDesign), [showDesign, pano]);
 
+  // Readable once the photo has loaded; throws when the building is off screen.
+  const canCapture = status.kind === "ready" && !tilesLoading;
+  useEffect(() => {
+    if (!captureRef) return;
+    captureRef.current = canCapture
+      ? () => {
+          const frames = sceneRef.current?.captureFrames();
+          if (!frames) throw new Error("not-ready");
+          return composeStreetCapture(frames.photo, frames.mask);
+        }
+      : null;
+    return () => {
+      captureRef.current = null;
+    };
+  }, [captureRef, canCapture]);
+
   const steps = pano ? stepLinks(pano.links, headingToPlot([pano.lng, pano.lat], ring)) : { left: null, right: null };
   const offset = pano ? plotOffset([pano.lng, pano.lat], ring) : null;
   const distance = offset ? Math.hypot(offset.east, offset.north) : 0;
@@ -222,6 +243,12 @@ export function StreetView({ ring: ringProp, roads: roadsProp, design, buildingT
                 <RotateCcw className="size-4" aria-hidden="true" />
                 <span className="max-sm:sr-only">{t("street.resetView")}</span>
               </button>
+              {onMakeReal && (
+                <button type="button" className={`${btn} bg-primary/90 hover:bg-primary`} onClick={onMakeReal} disabled={!canCapture}>
+                  <Sparkles className="size-4" aria-hidden="true" />
+                  {t("street.makeReal")}
+                </button>
+              )}
             </div>
           </div>
 
