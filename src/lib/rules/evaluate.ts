@@ -52,10 +52,38 @@ export function isOn(ctx: Context, id: RuleId): boolean {
   return !(toggleable.has(id) && ctx.disabled.has(id));
 }
 
+export interface CornerRelief {
+  applies: boolean;
+  reason?: string;
+  /** Index of the wider road's frontage. */
+  wide?: number;
+  /** Frontages whose height plane is replaced near the wider road. */
+  relaxed: Set<number>;
+}
+
+/** Two roads of different widths (MR55 clauses 45 and 46). */
+export function cornerRelief(ctx: Context): CornerRelief {
+  const none = (reason: string): CornerRelief => ({ applies: false, reason, relaxed: new Set() });
+  const fs = ctx.frontages;
+  if (fs.length < 2) return none(fs.length ? "Only one road edge." : "No road edge.");
+  const c = Y8.corner;
+  let wide = 0;
+  fs.forEach((f, i) => {
+    if (f.widthM > fs[wide].widthM) wide = i;
+  });
+  const narrower = fs.map((f, i) => i).filter((i) => fs[i].widthM < fs[wide].widthM);
+  if (!narrower.length) return none("The roads are the same width.");
+  if (fs[wide].lengthM > c.maxWideFrontageM + 1e-6) return none(`The frontage on the wider road is over ${c.maxWideFrontageM} m.`);
+  const relaxed = narrower.filter((i) => fs[i].lengthM <= c.maxNarrowSideM + 1e-6);
+  if (!relaxed.length) return none(`The side along the narrower road is over ${c.maxNarrowSideM} m.`);
+  return { applies: true, wide, relaxed: new Set(relaxed) };
+}
+
 /** Setback depths at height h, for one regime. Whole-building rules use the building's top. */
 export function depthsFor(ctx: Context, regime: Regime) {
   const n = ctx.plot.originalRing.length;
   const f = ctx.assumptions.floorToFloorM;
+  const relief = isOn(ctx, "corner-plot") ? cornerRelief(ctx) : null;
   return (h: number, opts: { buildingTopM?: number }): Depths => {
     const top = Math.max(h, opts.buildingTopM ?? h);
     const clear = isOn(ctx, "clear-space") ? clearSpaceM(top) : 0;
@@ -63,12 +91,18 @@ export function depthsFor(ctx: Context, regime: Regime) {
     const side = regime === "low-rise" && isOn(ctx, "side-setback") ? sideSetbackM(top, f) : 0;
     const sideDepth = Math.max(clear, ring, side);
     const edges = Array.from({ length: n }, (_, i) => (ctx.roadEdges.has(i) ? 0 : sideDepth));
-    const frontages = ctx.frontages.map((fr) => {
+    const partial: NonNullable<Depths["partial"]> = [];
+    const frontages = ctx.frontages.map((fr, i) => {
       const front = isOn(ctx, "front-setback") ? frontSetbackM(fr.widthM) : 0;
       const height = isOn(ctx, "road-height") ? h / 2 - fr.widthM : 0;
+      if (relief?.relaxed.has(i)) {
+        // Near the wider road its plane governs; this road's own plane only applies beyond 60 m.
+        if (height > 0) partial.push({ frontage: i, depth: height, beyond: relief.wide!, beyondM: Y8.corner.reachM });
+        return Math.max(clear, ring, front);
+      }
       return Math.max(clear, ring, front, height);
     });
-    return { edges, frontages };
+    return { edges, frontages, partial };
   };
 }
 
@@ -165,7 +199,10 @@ export function zoneCapSqm(ctx: Context, plotAreaSqm: number): number {
 function envelopeTop(ctx: Context, regime: Regime): number {
   let top = regime === "low-rise" ? LOW_RISE_TOP_M : ENVELOPE_CAP_M;
   if (isOn(ctx, "road-height")) {
-    for (const f of ctx.frontages) top = Math.min(top, 2 * (f.widthM + f.depthM));
+    const relaxed = isOn(ctx, "corner-plot") ? cornerRelief(ctx).relaxed : new Set<number>();
+    ctx.frontages.forEach((f, i) => {
+      if (!relaxed.has(i)) top = Math.min(top, 2 * (f.widthM + f.depthM));
+    });
   }
   return top;
 }
@@ -261,6 +298,17 @@ export function evaluateRules(ctx: Context, plotAreaSqm: number, status: Frontag
             .join("; "),
           detail: "Rises 2 m for every metre further back from the road.",
         },
+    "corner-plot": (() => {
+      const relief = cornerRelief(ctx);
+      if (!relief.applies) return { ruleId: "corner-plot", status: "info" as const, valueText: `Does not apply: ${relief.reason}` };
+      const wide = ctx.frontages[relief.wide!];
+      return {
+        ruleId: "corner-plot",
+        status: "info" as const,
+        valueText: `Applies: height follows the ${fmt1(wide.widthM)} m road within 60 m of it`,
+        detail: "Both front setbacks still apply.",
+      };
+    })(),
     "side-setback": { ruleId: "side-setback", status: "info", valueText: "3 m (2 m for 2 storeys and up to 9 m)" },
     "clear-space": { ruleId: "clear-space", status: "info", valueText: "2 m (1 m up to 15 m)" },
     "high-rise-definition": { ruleId: "high-rise-definition", status: "info", valueText: "23 m or 10,000 sqm" },
