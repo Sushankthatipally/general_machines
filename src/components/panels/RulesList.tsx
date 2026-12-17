@@ -19,10 +19,10 @@ const CATEGORY: { icon: LucideIcon; label: string; ids: string[] }[] = [
     label: "Open space",
     ids: ["osr", "permeable", "open-space-land", "open-space-floor", "open-space-land-office", "open-space-floor-office"],
   },
-  { icon: Layers, label: "Floor area", ids: ["far", "office-floor-area"] },
-  { icon: Car, label: "Parking", ids: ["parking", "parking-large", "parking-office"] },
-  { icon: ClipboardCheck, label: "Approvals", ids: ["eia", "road-link"] },
-  { icon: LandPlot, label: "Land use", ids: ["land-use", "office-station"] },
+  { icon: Layers, label: "Floor area", ids: ["far", "office-floor-area", "commerce-floor-area"] },
+  { icon: Car, label: "Parking", ids: ["parking", "parking-large", "parking-office", "hotel-parking"] },
+  { icon: ClipboardCheck, label: "Approvals", ids: ["eia", "road-link", "hotel-eia", "serviced-licence"] },
+  { icon: LandPlot, label: "Land use", ids: ["land-use", "office-station", "hotel-rooms"] },
 ];
 
 function categoryOf(id: string) {
@@ -64,10 +64,17 @@ function RuleRow({ record, res, designLimit }: { record: RuleRecord; res?: RuleR
   const share = /^\d+% of/.test(value) && designLimit && isAmount(headline(designLimit));
   const short = share ? headline(designLimit) : own;
   const amount = isAmount(short);
+  // The engine says when a switched-off rule changes nothing here (e.g. the 6 m high-rise ring is wider).
+  const ignoreNote = disabled && res?.detail?.startsWith("Switched off") ? res.detail : null;
+  const noEffectShort = !ignoreNote
+    ? null
+    : /no effect here/i.test(ignoreNote)
+      ? "No effect here"
+      : (ignoreNote.match(/no effect on the [a-z-]+ envelope/i)?.[0].replace(/^no/, "No") ?? null);
   const extras = [
     !sameText(short, value) ? `This plot: ${value}` : null,
     !sameText(record.valueText, value) ? `Rule: ${record.valueText}` : null,
-    res?.detail && !sameText(res.detail, record.whatItDoes) && !sameText(res.detail, value) ? res.detail : null,
+    res?.detail && !ignoreNote && !sameText(res.detail, record.whatItDoes) && !sameText(res.detail, value) ? res.detail : null,
   ].filter((x): x is string => !!x);
 
   return (
@@ -83,8 +90,9 @@ function RuleRow({ record, res, designLimit }: { record: RuleRecord; res?: RuleR
           <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground" title={cat.label} aria-hidden="true">
             <Icon size={15} />
           </span>
-          <span className={`line-clamp-2 min-w-0 flex-1 text-sm font-medium max-sm:basis-[calc(100%-2.5rem)] ${ignored ? "line-through" : ""}`}>
-            {record.nameEn}
+          <span className="min-w-0 flex-1 max-sm:basis-[calc(100%-2.5rem)]">
+            <span className={`line-clamp-2 text-sm font-medium ${ignored ? "line-through" : ""}`}>{record.nameEn}</span>
+            {noEffectShort && <span className="block text-xs text-muted-foreground">{noEffectShort}</span>}
           </span>
           <span
             className={`flex min-w-0 shrink-0 items-center justify-end gap-2 max-sm:w-full max-sm:justify-start max-sm:pl-9.5 ${amount ? "" : "max-w-[50%] max-sm:max-w-none"}`}
@@ -152,8 +160,9 @@ function RuleRow({ record, res, designLimit }: { record: RuleRecord; res?: RuleR
                   )}
                 </span>
                 <ConfidenceBadge confidence={record.confidence} />
-                {disabled && <span className="text-muted-foreground">Ignored by you</span>}
+                {disabled && !ignoreNote && <span className="text-muted-foreground">Ignored by you</span>}
               </div>
+              {ignoreNote && <p className="mt-2 rounded-lg bg-muted px-2.5 py-1.5 text-xs text-muted-foreground">{ignoreNote}</p>}
             </div>
           </motion.div>
         )}
@@ -162,7 +171,14 @@ function RuleRow({ record, res, designLimit }: { record: RuleRecord; res?: RuleR
   );
 }
 
-function Group({ title, records, byId, limits }: { title: string; records: RuleRecord[]; byId: Map<string, RuleResult>; limits: Map<string, string> }) {
+interface GroupProps {
+  title: string;
+  records: RuleRecord[];
+  byId: Map<string, RuleResult>;
+  limits: Map<string, string>;
+}
+
+function Group({ title, records, byId, limits }: GroupProps) {
   const disabled = useStore((s) => s.disabledRules);
   if (records.length === 0) return null;
   const statusOf = (r: RuleRecord) => (disabled.includes(r.id) ? "ignored" : (byId.get(r.id)?.status ?? "info"));
