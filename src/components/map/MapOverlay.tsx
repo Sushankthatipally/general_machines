@@ -9,7 +9,7 @@ import { useFeasibility } from "../use-feasibility";
 import type { HoverInfo } from "./PlotMap";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, Eye, EyeOff, Focus, Globe, Keyboard, Layers as LayersLucide, Link2, Orbit, X } from "lucide-react";
+import { Check, Eye, EyeOff, Focus, Globe, Keyboard, Layers as LayersLucide, Link2, MapPin, MapPinOff, Orbit, X } from "lucide-react";
 import { EASE, rise } from "../motion";
 import { CubeIcon, LayersIcon, PenIcon, SparkIcon, TopViewIcon, TrashIcon } from "../icons";
 
@@ -107,6 +107,15 @@ export function EditHint() {
   const mode = useStore((s) => s.mode);
   const hasRoad = useStore((s) => s.roads.length > 0);
   const selectedVertex = useStore((s) => s.selectedVertex);
+  const pinMode = useStore((s) => s.pinMode);
+  if (pinMode) {
+    return (
+      <p className="pointer-events-none glass max-w-full rounded-2xl border px-3.5 py-1.5 text-center text-xs text-muted-foreground shadow-sm" role="status">
+        <span className="max-sm:hidden">Click the map to drop a pin. Esc cancels.</span>
+        <span className="sm:hidden">Tap the map to drop a pin.</span>
+      </p>
+    );
+  }
   if (mode !== "editing") return null;
   const text =
     selectedVertex !== null
@@ -120,6 +129,34 @@ export function EditHint() {
       <span className="max-sm:hidden">{text}</span>
       <span className="sm:hidden">{short}</span>
     </p>
+  );
+}
+
+/**
+ * Marks a spot on the map ("make a plot here"). Press, then click the map; right-click or a long
+ * press on the map drops one directly. With a pin down, the same button removes it.
+ */
+export function PinButton() {
+  const pin = useStore((s) => s.pin);
+  const pinMode = useStore((s) => s.pinMode);
+  const drawing = useStore((s) => s.mode === "drawing");
+  const setPin = useStore((s) => s.setPin);
+  const setPinMode = useStore((s) => s.setPinMode);
+  const label = pin ? "Remove the pin" : pinMode ? "Cancel dropping a pin" : "Mark a location";
+  return (
+    <button
+      type="button"
+      disabled={drawing}
+      onClick={() => (pin ? setPin(null) : setPinMode(!pinMode))}
+      aria-pressed={pinMode || !!pin}
+      aria-label={label}
+      title={pin ? "Remove the pin" : "Mark a location: click here, then the map. Right-click or long-press the map works too."}
+      className={`pointer-events-auto grid size-10 shrink-0 place-items-center rounded-full border shadow-sm transition-colors disabled:opacity-40 ${
+        pinMode || pin ? "border-primary bg-primary text-primary-foreground" : "glass hover:bg-muted"
+      }`}
+    >
+      {pin ? <MapPinOff size={18} aria-hidden="true" /> : <MapPin size={18} aria-hidden="true" />}
+    </button>
   );
 }
 
