@@ -125,7 +125,7 @@ jobs:
               "dir=$(mktemp -d)",
               ("for f in compose.yml nginx.conf maintenance.html remote-deploy.sh; do curl -fsSL \"" + $base + "/$f\" -o \"$dir/$f\"; done"),
               "chown -R ec2-user \"$dir\"",
-              ("sudo -H -u ec2-user bash \"$dir/remote-deploy.sh\" " + $sha + " \"$dir\"")
+              ("sudo -H -u ec2-user env PRUNE_IMAGES=1 bash \"$dir/remote-deploy.sh\" " + $sha + " \"$dir\"")
             ]
           }' > "$RUNNER_TEMP/ssm-params.json"
 
