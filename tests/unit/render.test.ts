@@ -1,0 +1,193 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { APICallError, NoImageGeneratedError } from "ai";
+import { computeFeasibility } from "@/lib/engine";
+import { buildRenderPrompt, massingParts } from "@/lib/render/prompt";
+import { MAX_BODY_BYTES, MAX_IMAGE_BYTES, nearestAspectRatio, parseSnapshot, renderErrorCode } from "@/lib/render/request";
+import { encodeInput } from "@/lib/share";
+import type { Design } from "@/lib/types";
+import { input, road, SQ40 } from "./helpers";
+
+// The route must never reach the network in tests: the image call is replaced here.
+const generateImage = vi.hoisted(() => vi.fn());
+vi.mock("ai", async (importOriginal) => ({ ...(await importOriginal<typeof import("ai")>()), generateImage }));
+
+const plot = input(SQ40, [{ ...road(0, 30), roadName: "Sukhumvit Soi 31" }]);
+const result = computeFeasibility(plot);
+if (!result.ok) throw new Error("fixture plot should compute");
+const designs = [...result.designs, result.reference];
+
+function png(width: number, height: number, padTo = 32): Uint8Array {
+  const b = new Uint8Array(Math.max(padTo, 33));
+  b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+  const v = new DataView(b.buffer);
+  v.setUint32(16, width);
+  v.setUint32(20, height);
+  return b;
+}
+
+function jpeg(width: number, height: number): Uint8Array {
+  // SOI, an APP0 segment to skip, then SOF0 with the size.
+  const app0 = [0xff, 0xe0, 0, 16, ...new Array(14).fill(0)];
+  const sof0 = [0xff, 0xc0, 0, 17, 8, height >> 8, height & 255, width >> 8, width & 255, 3, ...new Array(9).fill(0)];
+  return new Uint8Array([0xff, 0xd8, ...app0, ...sof0, 0xff, 0xd9]);
+}
+
+const dataUrl = (type: string, bytes: Uint8Array) => `data:${type};base64,${Buffer.from(bytes).toString("base64")}`;
+
+describe("render prompt", () => {
+  it("states the floor count, height and footprint of the design it was given", () => {
+    for (const d of designs) {
+      const text = buildRenderPrompt({ design: d, input: plot, view: "aerial" });
+      expect(text).toContain(`${d.floors.length} floors in total`);
+      expect(text).toContain(`about ${Math.round(d.heightM)} m tall`);
+      expect(text).toContain(Math.round(d.footprintSqm).toLocaleString("en-US"));
+    }
+  });
+
+  it("asks to keep the massing and setbacks, Bangkok context, daylight, no text, and says it is a concept", () => {
+    const text = buildRenderPrompt({ design: designs[0], input: plot, view: "aerial" });
+    expect(text).toMatch(/setbacks/);
+    expect(text).toMatch(/Do not add, remove, stretch or move/);
+    expect(text).toMatch(/Bangkok/);
+    expect(text).toMatch(/daylight/);
+    expect(text).toMatch(/Do not include any text, letters, numbers, logos/);
+    expect(text).toMatch(/concept render/);
+    expect(text).toContain("Sukhumvit Soi 31 (about 30 m wide");
+  });
+
+  it("uses condo balconies for a condo and a curtain wall for an office", () => {
+    expect(buildRenderPrompt({ design: designs[0], input: plot, view: "aerial" })).toMatch(/balcony on every residential floor/);
+    const office = { ...plot, buildingType: "office" as const };
+    expect(buildRenderPrompt({ design: designs[0], input: office, view: "aerial" })).toMatch(/curtain wall/);
+  });
+
+  it("keeps the snapshot camera for aerial and moves to eye level for street", () => {
+    expect(buildRenderPrompt({ design: designs[0], input: plot, view: "aerial" })).toMatch(/Keep the camera exactly as in the snapshot/);
+    expect(buildRenderPrompt({ design: designs[0], input: plot, view: "street" })).toMatch(/eye-level photo/);
+  });
+
+  it("groups floors into a podium and a tower", () => {
+    const floor = (index: number, areaSqm: number) => ({ index, baseM: index * 3, topM: index * 3 + 3, polygons: [], areaSqm });
+    const d = { ...designs[0], floors: [floor(0, 900), floor(1, 900), floor(2, 400), floor(3, 405), floor(4, 400)] } as Design;
+    expect(massingParts(d)).toEqual([
+      { floors: 2, areaSqm: 900 },
+      { floors: 3, areaSqm: 400 },
+    ]);
+    expect(buildRenderPrompt({ design: d, input: plot, view: "aerial" })).toMatch(/2-floor podium .* 3-floor tower/);
+  });
+
+  it("uses no en or em dashes", () => {
+    const text = buildRenderPrompt({ design: designs[0], input: plot, view: "street" });
+    expect(text).not.toMatch(/[\u2013\u2014]/);
+  });
+});
+
+describe("snapshot parsing", () => {
+  it("reads PNG and JPEG sizes", () => {
+    expect(parseSnapshot(dataUrl("image/png", png(1024, 640)))).toMatchObject({ mediaType: "image/png", width: 1024, height: 640 });
+    expect(parseSnapshot(dataUrl("image/jpeg", jpeg(1024, 768)))).toMatchObject({ mediaType: "image/jpeg", width: 1024, height: 768 });
+  });
+
+  it("refuses other types, mismatched bytes, odd sizes and anything over 1 MB", () => {
+    expect(parseSnapshot("not a data url")).toBeNull();
+    expect(parseSnapshot(dataUrl("image/gif", png(800, 600)))).toBeNull();
+    expect(parseSnapshot(dataUrl("image/png", jpeg(800, 600)))).toBeNull();
+    expect(parseSnapshot(dataUrl("image/jpeg", png(800, 600)))).toBeNull();
+    expect(parseSnapshot(dataUrl("image/png", png(10, 10)))).toBeNull();
+    expect(parseSnapshot(dataUrl("image/png", png(9000, 600)))).toBeNull();
+    expect(parseSnapshot(dataUrl("image/png", png(1024, 640, MAX_IMAGE_BYTES + 10)))).toBeNull();
+  });
+
+  it("picks the nearest aspect ratio Gemini accepts", () => {
+    expect(nearestAspectRatio(1024, 576)).toBe("16:9");
+    expect(nearestAspectRatio(1024, 768)).toBe("4:3");
+    expect(nearestAspectRatio(700, 1000)).toBe("2:3");
+    expect(nearestAspectRatio(512, 512)).toBe("1:1");
+  });
+});
+
+describe("model errors", () => {
+  const apiError = (statusCode: number) =>
+    new APICallError({ message: "x", url: "https://example.test", requestBodyValues: {}, statusCode, isRetryable: false });
+
+  it("maps billing, quota and empty results to codes, never the message", () => {
+    expect(renderErrorCode(apiError(402))).toBe("billing");
+    expect(renderErrorCode(apiError(429))).toBe("quota");
+    expect(renderErrorCode(apiError(500))).toBe("ai-unavailable");
+    expect(renderErrorCode(new NoImageGeneratedError({ responses: [] }))).toBe("no-image");
+    expect(renderErrorCode(new Error("boom"))).toBe("ai-unavailable");
+  });
+});
+
+describe("POST /api/render", () => {
+  const code = encodeInput(plot);
+  const image = dataUrl("image/png", png(1024, 640));
+  let ipSeq = 0;
+  const post = (body: unknown, ip = `10.0.0.${++ipSeq}`) =>
+    import("@/app/api/render/route").then(({ POST }) =>
+      POST(
+        new Request("http://localhost/api/render", {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-real-ip": ip },
+          body: typeof body === "string" ? body : JSON.stringify(body),
+        }),
+      ),
+    );
+
+  beforeEach(() => {
+    vi.stubEnv("GEMINI_API_KEY", "test-key-not-real");
+    generateImage.mockReset();
+    generateImage.mockResolvedValue({ image: { mediaType: "image/png", base64: "aGVsbG8=" } });
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("says unavailable without a key", async () => {
+    vi.stubEnv("GEMINI_API_KEY", "");
+    const res = await post({ code, designId: designs[0].id, view: "aerial", image });
+    expect(res.status).toBe(503);
+    expect(generateImage).not.toHaveBeenCalled();
+  });
+
+  it("rejects bad bodies before any model call", async () => {
+    expect((await post("{nope")).status).toBe(400);
+    expect((await post({ code, designId: "castle", view: "aerial", image })).status).toBe(400);
+    expect((await post({ code, designId: designs[0].id, view: "side", image })).status).toBe(400);
+    expect((await post({ code, designId: designs[0].id, view: "aerial", image: "data:text/plain;base64,aGk=" })).status).toBe(400);
+    expect((await post({ code: "garbage", designId: designs[0].id, view: "aerial", image })).status).toBe(400);
+    expect((await post("x".repeat(MAX_BODY_BYTES + 1))).status).toBe(413);
+    expect(generateImage).not.toHaveBeenCalled();
+  });
+
+  it("sends the snapshot, the server-built prompt and a matching aspect ratio, once, with no retries", async () => {
+    const res = await post({ code, designId: designs[0].id, view: "aerial", image });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ image: "data:image/png;base64,aGVsbG8=" });
+    expect(generateImage).toHaveBeenCalledTimes(1);
+    const args = generateImage.mock.calls[0][0];
+    expect(args.maxRetries).toBe(0);
+    expect(args.aspectRatio).toBe("3:2");
+    expect(args.prompt.text).toBe(buildRenderPrompt({ design: designs[0], input: plot, view: "aerial" }));
+    expect(Buffer.from(args.prompt.images[0]).equals(Buffer.from(png(1024, 640)))).toBe(true);
+  });
+
+  it("allows 3 renders per IP per 10 minutes", async () => {
+    const body = { code, designId: designs[0].id, view: "aerial", image };
+    for (let i = 0; i < 3; i++) expect((await post(body, "10.9.9.9")).status).toBe(200);
+    const res = await post(body, "10.9.9.9");
+    expect(res.status).toBe(429);
+    expect(Number(res.headers.get("Retry-After"))).toBeGreaterThan(0);
+    expect(generateImage).toHaveBeenCalledTimes(3);
+  });
+
+  it("reports billing and quota failures as a code only", async () => {
+    generateImage.mockRejectedValueOnce(
+      new APICallError({ message: "secret detail", url: "https://x.test", requestBodyValues: {}, statusCode: 402, isRetryable: false }),
+    );
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await post({ code, designId: designs[0].id, view: "street", image });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "billing" });
+    expect(JSON.stringify(spy.mock.calls)).not.toContain("secret detail");
+    spy.mockRestore();
+  });
+});
