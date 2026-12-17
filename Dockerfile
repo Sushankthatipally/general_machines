@@ -10,6 +10,11 @@ RUN --mount=type=cache,id=pnpm-store,target=/root/.cache/pnpm-store \
     pnpm config set store-dir /root/.cache/pnpm-store && \
     pnpm install --frozen-lockfile
 COPY . .
+# Public build-time settings (inlined into the browser bundle; never put server secrets here).
+ARG NEXT_PUBLIC_CHAT=1
+ARG NEXT_PUBLIC_GOOGLE_MAPS_KEY=
+ENV NEXT_PUBLIC_CHAT=$NEXT_PUBLIC_CHAT \
+    NEXT_PUBLIC_GOOGLE_MAPS_KEY=$NEXT_PUBLIC_GOOGLE_MAPS_KEY
 RUN pnpm build
 
 # Run stage: only the standalone server, static assets and public files.
