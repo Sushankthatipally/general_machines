@@ -10,10 +10,22 @@ import { RULES, USES, Y8 } from "../rules/y8";
 import type { Design, EngineResult, PlotInput, RuleId } from "../types";
 import { m, n0 } from "./format";
 import { nearbyAnswer, valueAnswer, type SiteFacts, type ValueFacts } from "./extras";
-import { parsePlotSize, plotAnswer, type PlotProposal } from "./plot-request";
+import { landAnswer, landIntent, type LandQuery } from "./land-request";
+import { plotAnswer, type PlotProposal } from "./plot-request";
+
+export { landIntent };
 import { whatIf, type InputChange } from "./what-if";
 
-export type ChipId = "why-height" | "floor-area" | "road-what-if" | "more-units" | "permits" | "nearby" | "value" | "make-plot";
+export type ChipId =
+  | "why-height"
+  | "floor-area"
+  | "road-what-if"
+  | "more-units"
+  | "permits"
+  | "nearby"
+  | "value"
+  | "make-plot"
+  | "find-land";
 
 export interface Chip {
   id: ChipId;
@@ -26,6 +38,8 @@ export interface Answer {
   proposal?: InputChange;
   /** A new plot the user can make with one click. */
   plot?: PlotProposal;
+  /** Open land to search for, shown as a results card. */
+  land?: LandQuery;
 }
 
 const RULE_IDS = new Set(RULES.map((r) => r.id));
@@ -59,6 +73,7 @@ export function suggestionChips(input: PlotInput | null, opts: { hasPin?: boolea
       { id: "make-plot", label: `Make a 1 rai plot ${here}` },
       { id: "make-plot", label: `Make a 40 x 30 m plot ${here}` },
       { id: "make-plot", label: `What can I build on 2 rai ${here}?` },
+      { id: "find-land", label: "Find open land of about 1,000 sqm" },
     ];
   }
   return [
@@ -69,13 +84,15 @@ export function suggestionChips(input: PlotInput | null, opts: { hasPin?: boolea
     { id: "permits", label: "What permits do I need?" },
     { id: "nearby", label: "What's nearby?" },
     { id: "value", label: "What is this plot worth?" },
+    { id: "find-land", label: "Find other open land like this" },
   ];
 }
 
 /** Maps a typed question to the closest chip, for when the AI is unavailable. */
 export function matchChip(text: string): ChipId | null {
   const t = text.toLowerCase();
-  if (/\b(make|draw|create|add|give me|start)\b.*\bplot\b/.test(t) || (parsePlotSize(t) && /\b(rai|plot)\b|ไร่/.test(t))) return "make-plot";
+  const land = landIntent(t);
+  if (land) return land.kind === "find" ? "find-land" : "make-plot";
   if (/worth|\bvalue\b|price|apprais|land cost/.test(t)) return "value";
   if (/nearby|\bnear\b|station|\bbts\b|\bmrt\b|school|hospital|\bmalls?\b|\bparks?\b|\bwalk|flood/.test(t)) return "nearby";
   if (/permit|approv|licen[cs]e|\beia\b|register|registration|agenc/.test(t)) return "permits";
@@ -216,5 +233,7 @@ export function fallbackAnswer(
       return { text: extras.value ? valueAnswer(extras.value) : "Land value is still loading. Try again in a moment." };
     case "make-plot":
       return plotAnswer(question ?? "", false);
+    case "find-land":
+      return landAnswer(question ?? "", { hasPin: false, plotAreaSqm: result.metrics.plotAreaSqm });
   }
 }
