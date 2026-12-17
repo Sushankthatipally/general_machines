@@ -13,12 +13,16 @@ import { buildContext } from "@/lib/chat/context";
 import { systemPrompt } from "@/lib/chat/prompt";
 import { createRateLimiter } from "@/lib/chat/rate-limit";
 import {
+  DEFAULT_MODEL,
   MAX_BODY_BYTES,
   MAX_HISTORY_MESSAGES,
   MAX_OUTPUT_TOKENS,
   RATE_LIMIT,
+  REASONING,
+  abortAsError,
   chatRequestSchema,
   clientIp,
+  streamErrorCode,
   tooLong,
 } from "@/lib/chat/request";
 import { chatTools } from "@/lib/chat/tools";
@@ -28,8 +32,6 @@ import type { PlotInput } from "@/lib/types";
 export const runtime = "nodejs";
 export const maxDuration = 30;
 
-/** Newest stable Flash listed in the installed @ai-sdk/google docs. */
-const DEFAULT_MODEL = "gemini-3.8-flash";
 const limiter = createRateLimiter(RATE_LIMIT);
 
 function fail(status: number, error: string, headers?: Record<string, string>) {
@@ -84,20 +86,27 @@ export async function POST(req: Request) {
     tools: toolSet,
     stopWhen: isStepCount(3),
     maxOutputTokens: MAX_OUTPUT_TOKENS,
-    reasoning: "low",
+    reasoning: REASONING,
     timeout: { totalMs: 25_000 },
     abortSignal: req.signal,
+    // Token counts only, never content, so a cut-off answer can be traced.
+    onEnd: ({ finishReason, totalUsage: u }) => {
+      if (finishReason === "stop" || finishReason === "tool-calls") return;
+      console.warn("chat: ended", finishReason, "out", u.outputTokens, "reasoning", u.outputTokenDetails?.reasoningTokens);
+    },
   });
 
   return createUIMessageStreamResponse({
-    stream: toUIMessageStream({
-      stream: result.stream,
-      onError: (error) => {
-        // Log the kind of failure only. Never the request, headers or key.
-        const status = APICallError.isInstance(error) ? error.statusCode : undefined;
-        console.error("chat: model error", error instanceof Error ? error.name : typeof error, status ?? "");
-        return status === 429 ? "quota" : "ai-unavailable";
-      },
-    }),
+    stream: abortAsError(
+      toUIMessageStream({
+        stream: result.stream,
+        onError: (error) => {
+          // Log the kind of failure only. Never the request, headers or key.
+          const status = APICallError.isInstance(error) ? error.statusCode : undefined;
+          console.error("chat: model error", error instanceof Error ? error.name : typeof error, status ?? "");
+          return streamErrorCode(error);
+        },
+      }),
+    ),
   });
 }

@@ -1,10 +1,15 @@
 /** Validation and limits for chat requests. The client is not trusted for any of this. */
+import { APICallError } from "ai";
 import { z } from "zod";
 
 export const MAX_INPUT_CHARS = 400;
 /** Eight turns: a user message and a reply each. */
 export const MAX_HISTORY_MESSAGES = 16;
-export const MAX_OUTPUT_TOKENS = 500;
+/** Gemini counts thinking inside this budget, so keep thinking minimal and leave room for the answer. */
+export const MAX_OUTPUT_TOKENS = 1000;
+export const REASONING = "minimal";
+/** Answers in about a second on the free tier. Override with GEMINI_MODEL. */
+export const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 export const MAX_BODY_BYTES = 64_000;
 export const RATE_LIMIT = { limit: 10, windowMs: 10 * 60_000 };
 
@@ -61,4 +66,23 @@ export function tooLong(messages: ChatRequest["messages"]): string | null {
 /** Client IP for the rate limit. nginx sets x-real-ip; the forwarded list is a fallback. */
 export function clientIp(headers: Headers): string {
   return headers.get("x-real-ip") || headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
+}
+
+/** What the client is told when the model fails. Never the error itself. */
+export function streamErrorCode(error: unknown): "quota" | "ai-unavailable" {
+  return APICallError.isInstance(error) && error.statusCode === 429 ? "quota" : "ai-unavailable";
+}
+
+/**
+ * A timed-out answer ends with an "abort" chunk, which the chat client does not treat as a
+ * failure, so it would keep a half answer. Send an error instead so it falls back.
+ */
+export function abortAsError<T extends { type: string }>(stream: ReadableStream<T>): ReadableStream<T> {
+  return stream.pipeThrough(
+    new TransformStream<T, T>({
+      transform(chunk, out) {
+        out.enqueue(chunk.type === "abort" ? ({ type: "error", errorText: "ai-unavailable" } as unknown as T) : chunk);
+      },
+    }),
+  );
 }

@@ -1,7 +1,10 @@
+import { APICallError, streamText, toUIMessageStream } from "ai";
+import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, it } from "vitest";
 import { buildContext } from "@/lib/chat/context";
 import { citedRuleIds, fallbackAnswer, matchChip, suggestionChips } from "@/lib/chat/fallback";
 import { createRateLimiter } from "@/lib/chat/rate-limit";
+import { DEFAULT_MODEL, MAX_OUTPUT_TOKENS, REASONING, abortAsError, streamErrorCode } from "@/lib/chat/request";
 import { changeToPartial, whatIf } from "@/lib/chat/what-if";
 import { computeFeasibility } from "@/lib/engine";
 import { systemPrompt } from "@/lib/chat/prompt";
@@ -183,6 +186,55 @@ describe("context for the model", () => {
     const p = systemPrompt(buildContext(wide, run(wide)));
     expect(p).toMatch(/permit questions/i);
     expect(p).toMatch(/permits\.note/);
+    // Live answers listed a step whose applies was "no" as needed.
+    expect(p).toMatch(/applies is "no"/);
+    // Live answers dropped half the steps to stay under the length limit.
+    expect(p).toMatch(/list every one/);
+  });
+
+  it("tells the model to cite the ruleId of a whyThisLimit entry, not the entry", () => {
+    // Live answers cited [whyThisLimit], which is not a rule.
+    expect(systemPrompt({})).toMatch(/cite its ruleId/);
+  });
+});
+
+describe("model settings", () => {
+  // Gemini counts thinking inside the output budget: at "low" and 500 tokens a two-part
+  // question spent 481 tokens thinking and the answer stopped mid-sentence.
+  it("leaves room for the answer after thinking", () => {
+    expect(REASONING).toBe("minimal");
+    expect(MAX_OUTPUT_TOKENS).toBeGreaterThanOrEqual(1000);
+    expect(DEFAULT_MODEL).toBe("gemini-3.5-flash-lite");
+  });
+});
+
+describe("model failures", () => {
+  it("maps a provider 429 to quota and anything else to ai-unavailable", () => {
+    const err = (statusCode: number) =>
+      new APICallError({ message: "x", url: "https://example.invalid", requestBodyValues: {}, statusCode });
+    expect(streamErrorCode(err(429))).toBe("quota");
+    expect(streamErrorCode(err(500))).toBe("ai-unavailable");
+    expect(streamErrorCode(new Error("boom"))).toBe("ai-unavailable");
+  });
+
+  it("ends a stalled answer at the timeout with an error the client falls back on", async () => {
+    const stalled = new MockLanguageModelV4({
+      doStream: async ({ abortSignal }) => ({
+        stream: new ReadableStream({
+          start(c) {
+            c.enqueue({ type: "text-start", id: "t" });
+            c.enqueue({ type: "text-delta", id: "t", delta: "Height is limited by " });
+            abortSignal?.addEventListener("abort", () => c.error(abortSignal.reason));
+          },
+        }),
+      }),
+    });
+    const result = streamText({ model: stalled, prompt: "q", timeout: { totalMs: 50 } });
+    const chunks: { type: string; errorText?: string }[] = [];
+    // The SDK ends a timed-out stream with an "abort" chunk, which the client does not treat as an error.
+    const reader = abortAsError(toUIMessageStream({ stream: result.stream, onError: streamErrorCode })).getReader();
+    for (let r = await reader.read(); !r.done; r = await reader.read()) chunks.push(r.value);
+    expect(chunks.at(-1)).toEqual({ type: "error", errorText: "ai-unavailable" });
   });
 });
 
