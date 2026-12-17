@@ -150,3 +150,13 @@ describe("LINE share", () => {
     expect(decodeURIComponent(u.split("?")[1])).toBe("ผลศึกษาที่ดิน\nhttps://plotline.sushank.dev/?p=abc");
   });
 });
+
+describe("Thai address", () => {
+  it("joins road, แขวง, เขต, city and postcode from Nominatim parts", async () => {
+    const { formatThaiAddress } = await import("@/lib/i18n/address");
+    expect(
+      formatThaiAddress({ road: "ถนนนครไชยศรี", quarter: "แขวงถนนนครไชยศรี", suburb: "เขตดุสิต", city: "กรุงเทพมหานคร", postcode: "10300" }),
+    ).toBe("ถนนนครไชยศรี แขวงถนนนครไชยศรี เขตดุสิต กรุงเทพมหานคร 10300");
+    expect(formatThaiAddress({ city: "กรุงเทพมหานคร" })).toBeNull();
+  });
+});

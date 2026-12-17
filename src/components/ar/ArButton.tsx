@@ -6,6 +6,8 @@ import { Box, MapPin, Smartphone, X } from "lucide-react";
 import type { ModelViewerElement } from "@google/model-viewer";
 import { encodeInput } from "@/lib/share";
 import type { Design, Envelope, LngLat, PlotInput } from "@/lib/types";
+import { useI18n } from "@/lib/i18n/useI18n";
+import { designName, type MessageKey } from "@/lib/i18n";
 
 declare module "react" {
   namespace JSX {
@@ -50,6 +52,7 @@ const noSubscribe = () => () => {};
 
 /** "View in AR": a 3D viewer on desktop, and a launch into AR on phones. */
 export function ArButton({ design, plotRing, envelope, input, className }: Props) {
+  const { t } = useI18n();
   // A phone that scanned the QR code lands with ?ar=<design id>: open straight into the viewer.
   // The server snapshot is empty, so hydration matches and the viewer opens right after.
   const search = useSyncExternalStore(noSubscribe, () => window.location.search, () => "");
@@ -79,7 +82,7 @@ export function ArButton({ design, plotRing, envelope, input, className }: Props
         }
       >
         <Box className="size-4" aria-hidden="true" />
-        View in AR
+        {t("ar.button")}
       </button>
       <AnimatePresence>
         {open && (
@@ -92,11 +95,13 @@ export function ArButton({ design, plotRing, envelope, input, className }: Props
 
 function ArModal({ design, plotRing, envelope, input, onClose }: Omit<Props, "className"> & { onClose: () => void }) {
   const reduce = useReducedMotion();
+  const { t, locale, metres } = useI18n();
+  const name = designName(design.name, locale);
   const [size, setSize] = useState<Size>("tabletop");
   const [showEnvelope, setShowEnvelope] = useState(false);
   const [viewerReady, setViewerReady] = useState(false);
   const [blobSrc, setBlobSrc] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<MessageKey | null>(null);
   const [canAr, setCanAr] = useState<boolean | null>(null);
   const [qr, setQr] = useState<string | null>(null);
   // Set when the served model fails to load; the model is then built in the browser instead.
@@ -117,7 +122,7 @@ function ArModal({ design, plotRing, envelope, input, onClose }: Omit<Props, "cl
     let live = true;
     import("@google/model-viewer")
       .then(() => live && setViewerReady(true))
-      .catch(() => live && setError("The 3D viewer did not load."));
+      .catch(() => live && setError("ar.viewerFailed"));
     return () => {
       live = false;
     };
@@ -141,7 +146,7 @@ function ArModal({ design, plotRing, envelope, input, onClose }: Omit<Props, "cl
         }
         else URL.revokeObjectURL(url);
       })
-      .catch(() => live && setError("Could not build the 3D model."));
+      .catch(() => live && setError("ar.modelFailed"));
     return () => {
       live = false;
       if (url) URL.revokeObjectURL(url);
@@ -192,11 +197,8 @@ function ArModal({ design, plotRing, envelope, input, onClose }: Omit<Props, "cl
     return () => window.removeEventListener("keydown", onKey);
   }, [onSite]);
 
-  const heightLabel = size === "real" ? `${Math.round(design.heightM)} m tall` : `${Math.round(design.heightM * 5)} mm tall`;
-  const sizeHelp =
-    size === "real"
-      ? "Real size places the building at full scale wherever you point. Best in an open space."
-      : "Tabletop puts a 1:200 model on a table or the floor. Tap View in your space on a phone.";
+  const heightLabel = size === "real" ? metres(design.heightM) : t("ar.mmTall", { mm: Math.round(design.heightM * 5) });
+  const sizeHelp = t(size === "real" ? "ar.realHelp" : "ar.tabletopHelp");
 
   return (
     <>
@@ -211,7 +213,7 @@ function ArModal({ design, plotRing, envelope, input, onClose }: Omit<Props, "cl
       <motion.div
         role="dialog"
         aria-modal="true"
-        aria-label={`${design.name} in 3D and AR`}
+        aria-label={t("ar.dialog", { name })}
         className="flex h-[85dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border border-border bg-card text-card-foreground shadow-xl sm:h-[min(80dvh,640px)] sm:rounded-2xl"
         initial={reduce ? false : { y: 24, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
@@ -221,16 +223,14 @@ function ArModal({ design, plotRing, envelope, input, onClose }: Omit<Props, "cl
       >
         <header className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
           <div className="min-w-0">
-            <h2 className="truncate font-heading text-base font-semibold">{design.name}</h2>
-            <p className="text-xs text-muted-foreground">
-              {design.floors.length} floors, {heightLabel}
-            </p>
+            <h2 className="truncate font-heading text-base font-semibold">{name}</h2>
+            <p className="text-xs text-muted-foreground">{t("ar.floorsTall", { floors: design.floors.length, height: heightLabel })}</p>
           </div>
           <button
             ref={closeRef}
             type="button"
             onClick={onClose}
-            aria-label="Close"
+            aria-label={t("common.close")}
             className="rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           >
             <X className="size-4" aria-hidden="true" />
@@ -239,12 +239,12 @@ function ArModal({ design, plotRing, envelope, input, onClose }: Omit<Props, "cl
 
         <div className="relative min-h-0 flex-1 bg-muted">
           {error ? (
-            <p className="p-6 text-sm text-destructive">{error}</p>
+            <p className="p-6 text-sm text-destructive">{t(error)}</p>
           ) : viewerReady && src ? (
             <model-viewer
               ref={onViewer as unknown as React.Ref<HTMLElement>}
               src={src}
-              alt={`3D model of ${design.name}`}
+              alt={t("ar.modelAlt", { name })}
               ar
               ar-modes="webxr scene-viewer quick-look"
               ar-scale="fixed"
@@ -260,11 +260,11 @@ function ArModal({ design, plotRing, envelope, input, onClose }: Omit<Props, "cl
                 className="absolute bottom-4 left-1/2 inline-flex -translate-x-1/2 items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-lg"
               >
                 <Box className="size-4" aria-hidden="true" />
-                View in your space
+                {t("ar.inSpace")}
               </button>
             </model-viewer>
           ) : (
-            <p className="p-6 text-sm text-muted-foreground">Building the model…</p>
+            <p className="p-6 text-sm text-muted-foreground">{t("ar.building")}</p>
           )}
         </div>
 
@@ -278,17 +278,15 @@ function ArModal({ design, plotRing, envelope, input, onClose }: Omit<Props, "cl
               <MapPin className="size-4" aria-hidden="true" />
             </span>
             <span className="min-w-0">
-              <span className="block text-sm font-semibold">See it on site</span>
-              <span className="block text-xs text-muted-foreground">
-                At the plot, point your phone camera at it to see the building where it would stand.
-              </span>
+              <span className="block text-sm font-semibold">{t("ar.onSite")}</span>
+              <span className="block text-xs text-muted-foreground">{t("ar.onSiteLead")}</span>
             </span>
           </button>
-          <div role="radiogroup" aria-label="Model size" className="inline-flex rounded-full bg-muted p-0.5 text-sm">
+          <div role="radiogroup" aria-label={t("ar.size")} className="inline-flex rounded-full bg-muted p-0.5 text-sm">
             {(
               [
-                ["tabletop", "Tabletop 1:200"],
-                ["real", "Real size"],
+                ["tabletop", t("ar.tabletop")],
+                ["real", t("ar.real")],
               ] as const
             ).map(([value, label]) => (
               <button
@@ -314,20 +312,20 @@ function ArModal({ design, plotRing, envelope, input, onClose }: Omit<Props, "cl
                 onChange={(e) => setShowEnvelope(e.target.checked)}
                 className="accent-primary"
               />
-              Show envelope
+              {t("ar.showEnvelope")}
             </label>
           )}
           {canAr === false &&
             (qr ? (
               <div className="flex w-full items-center gap-3 text-xs text-muted-foreground">
                 {/* eslint-disable-next-line @next/next/no-img-element -- a generated data URL, not an asset */}
-                <img src={qr} alt="QR code that opens this design in AR on a phone" width={128} height={128} className="rounded-md" />
-                <p>Scan with your phone to place this building on a table or on the site in AR.</p>
+                <img src={qr} alt={t("ar.qrAlt")} width={128} height={128} className="rounded-md" />
+                <p>{t("ar.qrHelp")}</p>
               </div>
             ) : (
               <p className="flex w-full items-center gap-2 text-xs text-muted-foreground">
                 <Smartphone className="size-4 shrink-0" aria-hidden="true" />
-                AR works on phones. Open this page on your phone to place the building on a table or on the site.
+                {t("ar.phoneOnly")}
               </p>
             ))}
         </footer>

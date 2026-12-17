@@ -9,11 +9,9 @@ import {
   bearingDeg,
   cameraFovDeg,
   compassAlpha,
-  compassPoint,
   deviceQuaternion,
   distanceM,
   EYE_HEIGHT_M,
-  formatDistance,
   modelPosition,
   NEAR_M,
   offsetMetres,
@@ -23,6 +21,8 @@ import {
 } from "@/lib/ar/geo";
 import { makeFrame } from "@/lib/geometry/frame";
 import type { Design, Envelope, LngLat, PlotInput } from "@/lib/types";
+import { useI18n } from "@/lib/i18n/useI18n";
+import { designName, type MessageKey, type T } from "@/lib/i18n";
 
 interface Props {
   design: Design;
@@ -52,20 +52,20 @@ const DRAG_LOCK_PX = 8;
 
 const ZERO: Offset = { east: 0, north: 0 };
 
-const TEST_STEPS = [
-  "Stand near the plot, on the road in front or at a corner, with a clear view of it.",
-  "Hold the phone upright with the camera facing the plot.",
-  "Turn slowly in a full circle once so the compass settles.",
-  "Pick a plot corner you know. Drag sideways and up or down until the building's corner sits on it.",
-];
+const TEST_STEPS: MessageKey[] = ["onsite.step1", "onsite.step2", "onsite.step3", "onsite.step4"];
+
+/** "north-east" and the like, in the language. */
+const direction = (t: T, bearing: number) => t(`dir.${Math.round((((bearing % 360) + 360) % 360) / 45) % 8}` as MessageKey);
 
 /** "See it on site": the design at its real spot, through the phone camera. */
 export default function OnSiteAr({ design, plotRing, envelope, input, onClose }: Props) {
   const reduce = useReducedMotion();
+  const { t, locale, distance } = useI18n();
+  const name = designName(design.name, locale);
   const [phase, setPhase] = useState<Phase>("intro");
-  const [cameraError, setCameraError] = useState<string | null>(null);
-  const [locationError, setLocationError] = useState<string | null>(null);
-  const [compassError, setCompassError] = useState<string | null>(null);
+  const [cameraError, setCameraError] = useState<MessageKey | null>(null);
+  const [locationError, setLocationError] = useState<MessageKey | null>(null);
+  const [compassError, setCompassError] = useState<MessageKey | null>(null);
   const [fix, setFix] = useState<Fix | null>(null);
   const [nudged, setNudged] = useState(false);
 
@@ -80,7 +80,10 @@ export default function OnSiteAr({ design, plotRing, envelope, input, onClose }:
 
   const plotOrigin = useMemo(() => makeFrame(plotRing).origin, [plotRing]);
   const toPlot = fix ? offsetMetres(fix.at, plotOrigin) : null;
-  const hint = toPlot ? siteHint(toPlot) : null;
+  // siteHint decides when and which hint; the words come from the dictionary.
+  const english = toPlot ? siteHint(toPlot) : null;
+  const where = toPlot ? { dist: distance(distanceM(toPlot)), dir: direction(t, bearingDeg(toPlot)) } : null;
+  const hint = english && where ? t(english.startsWith("The plot is") ? "onsite.far" : "onsite.walk", where) : null;
 
   const stopCamera = useCallback(() => {
     streamRef.current?.getTracks().forEach((t) => t.stop());
@@ -104,7 +107,7 @@ export default function OnSiteAr({ design, plotRing, envelope, input, onClose }:
         : Promise.resolve("granted" as const);
 
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
-      setCameraError("The camera only works on a secure (https) page.");
+      setCameraError("onsite.err.https");
       setPhase("intro");
       return;
     }
@@ -117,15 +120,15 @@ export default function OnSiteAr({ design, plotRing, envelope, input, onClose }:
       const name = e instanceof DOMException ? e.name : "";
       setCameraError(
         name === "NotAllowedError"
-          ? "Camera access was blocked. Allow the camera for this site in your browser settings, then try again."
-          : "No camera was found. Open this page on your phone, at the site.",
+          ? "onsite.err.blocked"
+          : "onsite.err.noCamera",
       );
       setPhase("intro");
       return;
     }
-    if (!navigator.geolocation) setLocationError("This browser cannot share your location.");
+    if (!navigator.geolocation) setLocationError("onsite.err.noGeo");
     if ((await motionAccess) !== "granted") {
-      setCompassError("Motion and compass access was blocked, so the building cannot follow the phone. Allow it and try again.");
+      setCompassError("onsite.err.motion");
     }
     setPhase("running");
   }, []);
@@ -152,8 +155,8 @@ export default function OnSiteAr({ design, plotRing, envelope, input, onClose }:
       (err) =>
         setLocationError(
           err.code === err.PERMISSION_DENIED
-            ? "Location access was blocked. Allow location for this site, then try again."
-            : "Still looking for your location. Step outside or near a window.",
+            ? "onsite.err.geoBlocked"
+            : "onsite.err.geoWait",
         ),
       { enableHighAccuracy: true, maximumAge: 0, timeout: 20_000 },
     );
@@ -183,7 +186,7 @@ export default function OnSiteAr({ design, plotRing, envelope, input, onClose }:
     window.addEventListener("deviceorientationabsolute", onReading as EventListener);
     window.addEventListener("deviceorientation", onReading);
     const timer = window.setTimeout(() => {
-      if (!gotCompass) setCompassError("No compass reading yet. On-site AR needs a phone with a compass; drag sideways to line the building up by hand.");
+      if (!gotCompass) setCompassError("onsite.err.noCompass");
     }, COMPASS_WAIT_MS);
     return () => {
       window.removeEventListener("deviceorientationabsolute", onReading as EventListener);
@@ -331,7 +334,7 @@ export default function OnSiteAr({ design, plotRing, envelope, input, onClose }:
     <motion.div
       role="dialog"
       aria-modal="true"
-      aria-label={`${design.name} on site`}
+      aria-label={t("onsite.dialog", { name })}
       className="fixed inset-0 z-[60] overflow-hidden bg-neutral-950 text-white"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
@@ -348,7 +351,7 @@ export default function OnSiteAr({ design, plotRing, envelope, input, onClose }:
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
             onPointerCancel={onPointerUp}
-            aria-label="Drag sideways to turn the building, up or down to move it"
+            aria-label={t("onsite.drag")}
           />
         </>
       )}
@@ -361,11 +364,11 @@ export default function OnSiteAr({ design, plotRing, envelope, input, onClose }:
             className="inline-flex items-center gap-1.5 rounded-full bg-black/55 px-3 py-2 text-sm font-medium backdrop-blur-md"
           >
             <ArrowLeft className="size-4" aria-hidden="true" />
-            Back
+            {t("onsite.back")}
           </button>
           {phase === "running" && (
             <p className="min-w-0 truncate rounded-full bg-black/55 px-3 py-2 text-xs backdrop-blur-md" aria-live="polite">
-              {fix ? `${design.name}, GPS ±${Math.round(fix.accuracyM)} m` : "Finding your location…"}
+              {fix ? t("onsite.gps", { name, m: Math.round(fix.accuracyM) }) : t("onsite.finding")}
             </p>
           )}
         </header>
@@ -392,14 +395,14 @@ export default function OnSiteAr({ design, plotRing, envelope, input, onClose }:
             </AnimatePresence>
             {notice && (
               <p className="max-w-sm rounded-xl bg-amber-500/90 px-3 py-2 text-center text-xs font-medium text-black" role="status">
-                {notice}
+                {t(notice)}
               </p>
             )}
             <div className="pointer-events-auto flex w-full max-w-sm items-center justify-between gap-2 rounded-2xl bg-black/55 px-3 py-2 text-xs backdrop-blur-md">
               <p>
                 {near && toPlot
-                  ? `Plot centre ${formatDistance(distanceM(toPlot))} ${compassPoint(bearingDeg(toPlot))}. Drag to line it up.`
-                  : "Hold the phone upright. Drag sideways to turn, up or down to move."}
+                  ? t("onsite.centre", { dist: distance(distanceM(toPlot)), dir: direction(t, bearingDeg(toPlot)) })
+                  : t("onsite.hold")}
               </p>
               {nudged && (
                 <button
@@ -408,7 +411,7 @@ export default function OnSiteAr({ design, plotRing, envelope, input, onClose }:
                   className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/15 px-2.5 py-1 font-medium"
                 >
                   <RotateCcw className="size-3.5" aria-hidden="true" />
-                  Reset
+                  {t("common.reset")}
                 </button>
               )}
             </div>
@@ -431,15 +434,16 @@ function Intro({
 }: {
   design: Design;
   starting: boolean;
-  error: string | null;
+  error: MessageKey | null;
   onStart: () => void;
   onCancel: () => void;
   reduce: boolean;
 }) {
+  const { t, locale, metres } = useI18n();
   const steps = [
-    { icon: Camera, title: "Camera", text: "shows the street, with the building drawn on top." },
-    { icon: LocateFixed, title: "Location", text: "tells where you stand compared with the plot." },
-    { icon: Compass, title: "Motion and compass", text: "tell which way the phone is pointing." },
+    { icon: Camera, title: t("onsite.camera"), text: t("onsite.cameraText") },
+    { icon: LocateFixed, title: t("onsite.location"), text: t("onsite.locationText") },
+    { icon: Compass, title: t("onsite.compass"), text: t("onsite.compassText") },
   ];
   return (
     <motion.section
@@ -451,13 +455,12 @@ function Intro({
     >
       <div className="min-h-0 overflow-y-auto px-5 pt-5 pb-4">
         <h2 id="onsite-h" className="font-heading text-xl font-semibold">
-          See it on site
+          {t("onsite.title")}
         </h2>
         <p className="mt-1.5 text-sm text-white/75">
-          Stand at the plot or close by and point your phone at it. {design.name} appears where it would stand, at full
-          size ({Math.round(design.heightM)} m tall).
+          {t("onsite.lead", { name: designName(design.name, locale), height: metres(design.heightM) })}
         </p>
-        <p className="mt-4 text-xs font-semibold tracking-wide text-white/60 uppercase">Your phone will ask for</p>
+        <p className="mt-4 text-xs font-semibold tracking-wide text-white/60 uppercase">{t("onsite.asks")}</p>
         <ul className="mt-2 space-y-2.5">
           {steps.map(({ icon: Icon, title, text }) => (
             <li key={title} className="flex gap-3 text-sm">
@@ -470,21 +473,20 @@ function Intro({
             </li>
           ))}
         </ul>
-        <p className="mt-4 text-xs font-semibold tracking-wide text-white/60 uppercase">How to test on site</p>
+        <p className="mt-4 text-xs font-semibold tracking-wide text-white/60 uppercase">{t("onsite.howTo")}</p>
         <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-sm text-white/80 marker:text-white/50">
           {TEST_STEPS.map((step) => (
-            <li key={step}>{step}</li>
+            <li key={step}>{t(step)}</li>
           ))}
         </ol>
         <p className="mt-4 text-xs text-white/60">
-          Nothing is recorded or sent. GPS is good to about 5 to 10 m and phone compasses drift, so expect to line the
-          building up by hand.
+          {t("onsite.privacy")}
         </p>
       </div>
       <div className="flex flex-col gap-3 border-t border-white/10 px-5 py-4">
         {error && (
           <p className="rounded-xl bg-red-500/20 px-3 py-2 text-sm text-red-100" role="alert">
-            {error}
+            {t(error)}
           </p>
         )}
         <div className="flex gap-2">
@@ -495,10 +497,10 @@ function Intro({
             className="inline-flex flex-1 items-center justify-center gap-2 rounded-full bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-60"
           >
             <Camera className="size-4" aria-hidden="true" />
-            {starting ? "Starting…" : error ? "Try again" : "Start camera"}
+            {starting ? t("onsite.starting") : error ? t("common.tryAgain") : t("onsite.start")}
           </button>
           <button type="button" onClick={onCancel} className="rounded-full px-4 py-2.5 text-sm font-medium text-white/80 ring-1 ring-white/20">
-            Cancel
+            {t("onsite.cancel")}
           </button>
         </div>
       </div>
