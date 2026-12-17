@@ -124,8 +124,58 @@
   -webkit-backdrop-filter: blur(18px) saturate(1.2);
 }
 
+/* Map credits: a small round "i" (like the other map controls) that opens into a rounded panel. */
 .maplibregl-ctrl-attrib {
-  font-size: 10px;
+  font-size: 11px;
+}
+.maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib.maplibregl-compact {
+  margin: 0 0.75rem 0.75rem 0;
+  min-height: 28px;
+  padding: 0 28px 0 0;
+  border: 1px solid var(--border);
+  border-radius: 9999px;
+  background: color-mix(in oklch, var(--card) 86%, transparent);
+  backdrop-filter: blur(18px);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
+  color: var(--muted-foreground);
+}
+/* Desktop: the credits sit just above the camera bar, so they open upward into clear map. */
+main:not([data-mobile]) .maplibregl-ctrl-bottom-right {
+  bottom: 7rem;
+}
+.maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-button {
+  width: 28px;
+  height: 28px;
+  border-radius: 9999px;
+  background-color: transparent;
+}
+.maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib.maplibregl-compact-show {
+  max-width: min(340px, calc(100vw - 2rem));
+  padding: 6px 32px 6px 12px;
+  border-radius: 1rem;
+  line-height: 1.45;
+}
+/* While open, the credits sit above the other map controls; they fold on any outside tap. */
+.maplibregl-ctrl-bottom-right:has(.maplibregl-compact-show) {
+  z-index: 20;
+}
+/* Phones: open full width just above the chat button, so nothing covers the text. */
+main[data-mobile] .maplibregl-ctrl-bottom-right:has(.maplibregl-compact-show) {
+  bottom: calc(var(--map-bottom-inset) + 108px);
+}
+main[data-mobile] .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib.maplibregl-compact-show {
+  box-sizing: border-box;
+  width: calc(100vw - 1.5rem);
+  max-width: none;
+}
+.maplibregl-ctrl-attrib a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--border);
+  text-underline-offset: 2px;
+}
+.dark .maplibregl-ctrl-attrib-button {
+  filter: invert(1) brightness(1.4);
 }
 
 /* Zoom, tilt and compass buttons, styled like the other map controls. */

@@ -347,11 +347,19 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       if (!map.hasImage(id)) map.addImage(id, { width: 1, height: 1, data: new Uint8Array(4) });
     });
 
+    const credits = () => containerRef.current?.querySelector(".maplibregl-ctrl-attrib");
+    const foldCredits = () => credits()?.classList.remove("maplibregl-compact-show");
+    const onDocDown = (e: PointerEvent) => {
+      const el = credits();
+      if (el?.classList.contains("maplibregl-compact-show") && !el.contains(e.target as Node)) foldCredits();
+    };
+    document.addEventListener("pointerdown", onDocDown);
+    // A style swap rebuilds the credits; keep them folded.
+    map.on("style.load", foldCredits);
+
     map.on("load", async () => {
-      // On phones the credits start folded behind the "i" button so they do not cover the controls.
-      if (window.matchMedia(MOBILE_QUERY).matches) {
-        containerRef.current?.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
-      }
+      // The credits start folded behind a small "i" button; a click opens them, a click elsewhere folds them.
+      foldCredits();
       addAppLayers(map);
       if (coarse) map.setPaintProperty(LYR.edgesHit, "line-width", TOUCH.edgeHit);
       applyTheme(map, startDark, sunRef.current, view === "satellite");
@@ -618,6 +626,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
     return () => {
       // A new map starts unloaded, so every effect waits for it again (matters on hot reload).
       setReady(false);
+      document.removeEventListener("pointerdown", onDocDown);
       setRoadLineSource(() => []);
       cancelPress();
       gestureCleanupRef.current?.();
