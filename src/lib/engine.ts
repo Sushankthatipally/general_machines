@@ -6,6 +6,7 @@ import { makeFrame, type Frame } from "./geometry/frame";
 import { buildFrontages } from "./geometry/frontage";
 import { preparePlot } from "./geometry/plot";
 import { generateDesigns } from "./design/generate";
+import { DEFAULT_UNIT_MIX, cleanMix } from "./design/units";
 import { toMulti, type Shape } from "./geometry/shape";
 import {
   defaultAssumptions,
@@ -64,6 +65,16 @@ export function computeFeasibility(input: PlotInput): EngineResult {
     disabled: new Set(input.disabledRules),
     assumptions: { ...defaultAssumptions(input.buildingType), ...input.assumptions },
   };
+  // Unit mix: the user's if usable, else one average size if that is all they set, else the default mix.
+  let mixWarning: string | undefined;
+  if (input.buildingType === "condo") {
+    if (input.unitMix) {
+      ctx.unitMix = cleanMix(input.unitMix) ?? DEFAULT_UNIT_MIX;
+      if (ctx.unitMix === DEFAULT_UNIT_MIX) mixWarning = "The unit mix has no usable entries, so the default mix is used.";
+    } else if (input.assumptions?.avgUnitSqm === undefined) {
+      ctx.unitMix = DEFAULT_UNIT_MIX;
+    }
+  }
 
   const plotAreaSqm = Math.round(plot.areaSqm);
   const status = frontageStatus(ctx);
@@ -79,6 +90,7 @@ export function computeFeasibility(input: PlotInput): EngineResult {
   );
 
   const warnings: string[] = [];
+  if (mixWarning) warnings.push(mixWarning);
   if (!ctx.frontages.length) warnings.push("Pick the road your plot faces. Road rules are not applied yet.");
   if (status.ok) warnings.push("Check by hand that the frontage road runs to another public road of 10 m or more.");
 

@@ -173,7 +173,8 @@ describe("verified corrections", () => {
   });
 
   it("parking: the unit rule says why it does not apply, the large-building rule is computed", () => {
-    const r = run(SQ40, [road(0, 30)]);
+    // one average unit size of 35 sqm (no mix): no unit is 60 sqm or more
+    const r = run(SQ40, [road(0, 30)], { assumptions: { avgUnitSqm: 35 } });
     expect(rule(r, "parking").valueText).toMatch(/under 60 sqm/);
     expect(r.ruleRecords.find((x) => x.id === "parking-large")!.confidence).toBe("secondary");
     const tower = r.designs.find((d) => d.id === "tower-podium")!;
