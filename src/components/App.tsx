@@ -7,7 +7,7 @@ import { UrlState } from "./UrlState";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { useStore } from "@/lib/store";
 import { ChatDock } from "./chat/ChatDock";
-import { BuildingTooltip, CameraControls, DrawToolbar, EditHint, LayersButton } from "./map/MapOverlay";
+import { BuildingTooltip, CameraControls, DrawToolbar, EditHint, LayersButton, PinButton } from "./map/MapOverlay";
 import { MOBILE_QUERY, useMedia } from "./use-media";
 import { MobileSheet, SHEET_PEEK_PX } from "./MobileSheet";
 import type { HoverInfo } from "./map/PlotMap";
@@ -53,6 +53,12 @@ export function App() {
               <DrawToolbar />
               <EditHint />
             </div>
+            {/* On phones the bottom corners hold the chat button and zoom, so the pin button sits top right, under the toolbar. */}
+            {mobile && (
+              <div className="pointer-events-none absolute top-[70px] right-3 z-10">
+                <PinButton />
+              </div>
+            )}
             {mobile ? (
               <div className="pointer-events-none absolute left-3 z-10 flex items-end gap-2" style={{ bottom: `${SHEET_PEEK_PX + 12}px` }}>
                 <LayersButton />
@@ -60,8 +66,9 @@ export function App() {
               </div>
             ) : (
               <>
-                <div className="pointer-events-none absolute bottom-14 left-3 z-10">
+                <div className="pointer-events-none absolute bottom-14 left-3 z-10 flex items-center gap-2">
                   <LayersButton withViews />
+                  <PinButton />
                 </div>
                 <div className="pointer-events-none absolute right-3 bottom-14 z-10">
                   <CameraControls />

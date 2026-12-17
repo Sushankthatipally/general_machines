@@ -2,6 +2,20 @@
 
 import { create } from "zustand";
 import type { Assumptions, BuildingTypeId, DesignId, LngLat, PlotInput, RoadEdge, RuleId, WidthSource } from "./types";
+import { plotAt } from "./geometry/plotAt";
+import { nearestRoad } from "./roadsNearby";
+
+export interface MakePlotOptions {
+  center: LngLat;
+  widthM?: number;
+  depthM?: number;
+  areaSqm?: number;
+  buildingType?: BuildingTypeId;
+}
+
+const round7 = (v: number) => Math.round(v * 1e7) / 1e7;
+
+export type MakePlotResult = { ok: true; roadName?: string; roadWidthM?: number } | { ok: false; reason: string };
 
 /** A road edge as the user is editing it. Width stays empty until known or typed. */
 export interface RoadEdgeDraft {
@@ -63,6 +77,12 @@ interface State {
   site: SiteIssues;
   /** Bumped to ask the map to move the camera. */
   cameraRequest: { kind: "top" | "reset"; at: number } | null;
+  /** A spot the user marked on the map, for "make a plot here". Cleared once a plot is made. */
+  pin: LngLat | null;
+  /** The next map click drops the pin. */
+  pinMode: boolean;
+  /** Centre of the map view, kept up to date by the map. */
+  mapCenter: LngLat | null;
   /** Asks the rules list to open and show one rule (and the phone sheet to switch to Rules). */
   ruleRequest: { id: string; at: number } | null;
 
@@ -81,6 +101,14 @@ interface State {
   setLayer: (key: keyof Layers, on: boolean) => void;
   requestCamera: (kind: "top" | "reset") => void;
   showRule: (id: string) => void;
+  setPin: (pin: LngLat | null) => void;
+  setPinMode: (on: boolean) => void;
+  setMapCenter: (c: LngLat) => void;
+  /**
+   * Makes a rectangular plot at a point, facing the nearest mapped road when there is one,
+   * and loads it like a drawn plot. Never throws: a bad size comes back as a reason.
+   */
+  makePlot: (opts: MakePlotOptions) => MakePlotResult;
   setZone: (zone: GeoJSON.FeatureCollection | null) => void;
   setIs3D: (is3D: boolean) => void;
   setOrbit: (orbit: boolean) => void;
@@ -95,7 +123,7 @@ interface State {
   applyInputs: (partial: Partial<PlotInput>) => void;
 }
 
-export const useStore = create<State>()((set) => ({
+export const useStore = create<State>()((set, get) => ({
   ring: [],
   roads: [],
   buildingType: "condo",
@@ -110,6 +138,9 @@ export const useStore = create<State>()((set) => ({
   finishRequest: 0,
   cameraRequest: null,
   ruleRequest: null,
+  pin: null,
+  pinMode: false,
+  mapCenter: null,
   zone: null,
   is3D: true,
   orbit: false,
@@ -144,6 +175,23 @@ export const useStore = create<State>()((set) => ({
   setLayer: (key, on) => set((s) => ({ layers: { ...s.layers, [key]: on } })),
   requestCamera: (kind) => set({ cameraRequest: { kind, at: Date.now() } }),
   showRule: (id) => set({ ruleRequest: { id, at: Date.now() } }),
+  setPin: (pin) => set({ pin, pinMode: false }),
+  setPinMode: (pinMode) => set({ pinMode }),
+  setMapCenter: (mapCenter) => set({ mapCenter }),
+  makePlot: ({ center, widthM, depthM, areaSqm, buildingType }) => {
+    const road = nearestRoad(center);
+    let made: ReturnType<typeof plotAt>;
+    try {
+      made = plotAt({ center, widthM, depthM, areaSqm, ...(road ? { road } : {}) });
+    } catch (err) {
+      return { ok: false, reason: err instanceof Error ? err.message : "That plot could not be made." };
+    }
+    // About 1 cm: the drawing tool rejects coordinates with more decimals than this, and share links keep 7.
+    const ring = made.ring.map(([x, y]) => [round7(x), round7(y)] as LngLat);
+    get().applyInputs({ ring, roads: made.roads, ...(buildingType ? { buildingType } : {}) });
+    set({ pin: null, selectedDesignId: null });
+    return { ok: true, ...(road?.roadName ? { roadName: road.roadName } : {}), ...(road ? { roadWidthM: road.widthM } : {}) };
+  },
   setZone: (zone) => set({ zone }),
   setIs3D: (is3D) => set({ is3D }),
   setOrbit: (orbit) => set({ orbit }),
