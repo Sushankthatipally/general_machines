@@ -38,7 +38,14 @@ type Shot =
   | { status: "error"; message: string };
 
 /** What a source gives: the image to send (and for Street View its mask), or why there is none. */
-type Capture = { status: "ok"; photo: CapturedView; mask?: CapturedView } | { status: "busy" } | { status: "none"; message: string };
+type Capture =
+  /** credit: who the source image belongs to, kept on screen with it and with the AI preview. */
+  | { status: "ok"; photo: CapturedView; mask?: CapturedView; credit: string }
+  | { status: "busy" }
+  | { status: "none"; message: string };
+
+/** Credits for the views read from canvases; Street View brings its own with the photo. */
+const CREDITS = { city: "Google Maps 3D", map: "Map data © OpenStreetMap contributors" } as const;
 
 type Tab = "street" | "ai";
 
@@ -109,7 +116,7 @@ function RenderModal({ design, input, onClose }: { design: Design; input: PlotIn
   const [shots, setShots] = useState<Partial<Record<RenderSource, Shot>>>({});
   const code = useMemo(() => encodeInput(input), [input]);
   const closeRef = useRef<HTMLButtonElement | null>(null);
-  const streetCapture = useRef<(() => StreetCapture) | null>(null);
+  const streetCapture = useRef<(() => StreetCapture & { credit: string }) | null>(null);
 
   const setCapture = useCallback((s: RenderSource, c: Capture) => setCaptures((all) => ({ ...all, [s]: c })), []);
 
@@ -118,8 +125,8 @@ function RenderModal({ design, input, onClose }: { design: Design; input: PlotIn
     let c: Capture;
     try {
       if (!streetCapture.current) throw new Error("not-ready");
-      const { photo, mask } = streetCapture.current();
-      c = { status: "ok", photo, mask };
+      const { photo, mask, credit } = streetCapture.current();
+      c = { status: "ok", photo, mask, credit };
     } catch (e) {
       c = { status: "none", message: streetCaptureMessage(e) };
     }
@@ -139,7 +146,7 @@ function RenderModal({ design, input, onClose }: { design: Design; input: PlotIn
       try {
         if (!canvas) throw new Error("no-canvas");
         const photo = s === "city" ? await captureNextFrame(canvas) : captureSnapshot(canvas);
-        setCapture(s, { status: "ok", photo });
+        setCapture(s, { status: "ok", photo, credit: CREDITS[s] });
       } catch {
         setCapture(s, {
           status: "none",
@@ -311,6 +318,7 @@ function RenderModal({ design, input, onClose }: { design: Design; input: PlotIn
               key={source}
               before={capture.photo}
               after={shot.image}
+              credit={capture.credit}
               label={design.name}
               onError={() => setShots((s) => ({ ...s, [source]: { status: "error", message: "The image did not load. Try again." } }))}
             />
@@ -318,6 +326,7 @@ function RenderModal({ design, input, onClose }: { design: Design; input: PlotIn
             <div className="relative">
               {/* eslint-disable-next-line @next/next/no-img-element -- a captured data URL, not an asset */}
               <img src={capture.photo.dataUrl} alt="The view that will be made real" className={`block max-h-[56dvh] w-full bg-black object-contain ${shot ? "opacity-70" : ""}`} />
+              <Credit text={capture.credit} className="left-2 top-2" />
               {!shot ? (
                 <p className="absolute inset-x-0 bottom-0 bg-card/95 px-4 py-3 text-xs text-muted-foreground">
                   {source === "street"
@@ -350,7 +359,7 @@ function RenderModal({ design, input, onClose }: { design: Design; input: PlotIn
           <p className="text-xs text-muted-foreground">
             {tab === "street"
               ? "Google Street View with your design drawn in. Position is approximate (about 1 to 3 m)."
-              : `AI concept image of ${design.name}, not an exact rendering.`}
+              : `AI preview, concept only: an imagined look for ${design.name}, not an exact design.`}
           </p>
           {tab === "ai" && shot?.status === "done" && (
             <a
@@ -366,6 +375,11 @@ function RenderModal({ design, input, onClose }: { design: Design; input: PlotIn
       </motion.div>
     </motion.div>
   );
+}
+
+/** The source image's credit, always on screen with it. */
+function Credit({ text, className }: { text: string; className: string }) {
+  return <span className={`pointer-events-none absolute max-w-[70%] truncate rounded bg-black/55 px-2 py-0.5 text-[11px] text-white ${className}`}>{text}</span>;
 }
 
 /** The live plot figures beside the picture: below it on phones, to its right on wide screens. */
@@ -462,12 +476,24 @@ function Rendering({ reduce }: { reduce: boolean }) {
  * Drag to compare: the captured view on the left of the handle, the render on the right.
  * The frame takes the snapshot's proportions, so it keeps its size even if the render fails to load.
  */
-function Compare({ before, after, label, onError }: { before: CapturedView; after: string; label: string; onError: () => void }) {
+function Compare({
+  before,
+  after,
+  label,
+  credit,
+  onError,
+}: {
+  before: CapturedView;
+  after: string;
+  label: string;
+  credit: string;
+  onError: () => void;
+}) {
   const [pos, setPos] = useState(50);
   return (
     <div className="relative w-full select-none" style={{ aspectRatio: `${before.width} / ${before.height}` }}>
       {/* eslint-disable-next-line @next/next/no-img-element -- a generated data URL, not an asset */}
-      <img src={after} alt={`AI concept image of ${label} on its site`} onError={onError} className="absolute inset-0 h-full w-full object-cover" />
+      <img src={after} alt={`AI preview, concept only, of ${label} on its site`} onError={onError} className="absolute inset-0 h-full w-full object-cover" />
       {/* eslint-disable-next-line @next/next/no-img-element -- a captured data URL, not an asset */}
       <img
         src={before.dataUrl}
@@ -478,7 +504,8 @@ function Compare({ before, after, label, onError }: { before: CapturedView; afte
       />
       <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-0.5 bg-white shadow" style={{ left: `${pos}%` }} />
       <span className="pointer-events-none absolute left-2 top-2 rounded-full bg-black/55 px-2 py-0.5 text-xs text-white">Before</span>
-      <span className="pointer-events-none absolute right-2 top-2 rounded-full bg-black/55 px-2 py-0.5 text-xs text-white">AI render</span>
+      <span className="pointer-events-none absolute right-2 top-2 rounded-full bg-black/55 px-2 py-0.5 text-xs text-white">AI preview, concept only</span>
+      <Credit text={credit} className="left-2 top-9" />
       <input
         type="range"
         min={0}
