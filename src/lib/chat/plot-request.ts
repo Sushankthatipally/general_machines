@@ -3,11 +3,11 @@
  * and the proposal both return. Nothing here draws a plot; the user taps Make on the card.
  */
 import { z } from "zod";
+import { RAI_SQM } from "../geometry/plotAt";
 import { BUILDING_TYPES } from "../rules/y8";
 import type { BuildingTypeId } from "../types";
 import { n0 } from "./format";
 
-export const RAI_SQM = 1600;
 export const PLOT_MIN_SQM = 100;
 export const PLOT_MAX_SQM = 100_000;
 
