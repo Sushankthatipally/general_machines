@@ -1,13 +1,15 @@
 "use client";
 
-import { createContext, useContext, useMemo, useState } from "react";
+import { createContext, useContext, useDeferredValue, useMemo, useState } from "react";
 import { computeFeasibility } from "@/lib/engine";
 import { completeRoads, useStore } from "@/lib/store";
-import type { Design, EngineResult, PlotInput } from "@/lib/types";
+import type { Design, EngineResult, LngLat, PlotInput } from "@/lib/types";
 
 export type OkResult = Extract<EngineResult, { ok: true }>;
 
 export interface Feasibility {
+  /** The plot the result belongs to. It trails the live ring while a corner is dragged. */
+  ring: LngLat[];
   input: PlotInput | null;
   result: EngineResult | null;
   /** Last result that computed without a validation error, kept to show dimmed. */
@@ -28,14 +30,23 @@ function run(input: PlotInput): EngineResult | null {
   }
 }
 
-/** Runs the engine once per input change and shares the result with every panel and the map. */
+/**
+ * Runs the engine once per input change and shares the result with every panel and the map.
+ * The inputs are deferred: React renders the engine and the panels at low priority and drops a render
+ * that a newer input overtakes, so dragging a corner stays smooth and the result lands when it can.
+ */
 export function FeasibilityProvider({ children }: { children: React.ReactNode }) {
-  const ring = useStore((s) => s.ring);
-  const roads = useStore((s) => s.roads);
-  const buildingType = useStore((s) => s.buildingType);
-  const disabledRules = useStore((s) => s.disabledRules);
-  const assumptions = useStore((s) => s.assumptions);
+  const liveRing = useStore((s) => s.ring);
+  const liveRoads = useStore((s) => s.roads);
+  const liveType = useStore((s) => s.buildingType);
+  const liveDisabled = useStore((s) => s.disabledRules);
+  const liveAssumptions = useStore((s) => s.assumptions);
   const selectedDesignId = useStore((s) => s.selectedDesignId);
+  const live = useMemo(
+    () => ({ ring: liveRing, roads: liveRoads, buildingType: liveType, disabledRules: liveDisabled, assumptions: liveAssumptions }),
+    [liveRing, liveRoads, liveType, liveDisabled, liveAssumptions],
+  );
+  const { ring, roads, buildingType, disabledRules, assumptions } = useDeferredValue(live);
 
   const computed = useMemo(() => {
     if (ring.length < 3) return { input: null, result: null, fullRules: null };
@@ -62,8 +73,8 @@ export function FeasibilityProvider({ children }: { children: React.ReactNode })
       const all = [...result.designs, result.reference];
       selectedDesign = all.find((d) => d.id === selectedDesignId) ?? result.designs[0] ?? null;
     }
-    return { ...computed, lastGood: nextGood, selectedDesign };
-  }, [computed, nextGood, selectedDesignId]);
+    return { ...computed, ring, lastGood: nextGood, selectedDesign };
+  }, [computed, ring, nextGood, selectedDesignId]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

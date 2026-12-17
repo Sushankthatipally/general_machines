@@ -33,9 +33,11 @@ function ThemeToggle() {
 }
 
 function PlotSummary() {
-  const ring = useStore((s) => s.ring);
   const zone = useStore((s) => s.zone);
-  const { result } = useFeasibility();
+  const site = useStore((s) => s.site);
+  const showExisting = useStore((s) => s.layers.existing);
+  const setLayer = useStore((s) => s.setLayer);
+  const { ring, result } = useFeasibility();
   if (ring.length < 3) {
     return (
       <p className="rounded-2xl border border-dashed p-3 text-sm text-muted-foreground">
@@ -59,6 +61,22 @@ function PlotSummary() {
       {result && !result.ok && (
         <Notice tone="red" title={result.error.message}>
           Move or redraw the corners to make a usable plot.
+        </Notice>
+      )}
+      {site.buildingsOnPlot > 0 && (
+        <Notice
+          tone="amber"
+          title={`${site.buildingsOnPlot} existing ${site.buildingsOnPlot === 1 ? "building stands" : "buildings stand"} on this plot; the designs assume ${site.buildingsOnPlot === 1 ? "it is" : "they are"} cleared.`}
+        >
+          <label className="mt-1 flex cursor-pointer items-center gap-2 text-foreground">
+            <input
+              type="checkbox"
+              checked={showExisting}
+              onChange={(e) => setLayer("existing", e.target.checked)}
+              className="size-4 accent-[color:var(--primary)]"
+            />
+            Show existing as outlines
+          </label>
         </Notice>
       )}
       {z === "outside" && (

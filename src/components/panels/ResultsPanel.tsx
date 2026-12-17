@@ -125,9 +125,41 @@ function StateNotices({ shown }: { shown: OkResult | null }) {
   const roads = useStore((s) => s.roads);
   const disabled = useStore((s) => s.disabledRules);
   const enableAllRules = useStore((s) => s.enableAllRules);
+  const site = useStore((s) => s.site);
+  const toggleRoadEdge = useStore((s) => s.toggleRoadEdge);
   const missingWidth = roads.some((r) => r.widthM === null || r.widthM <= 0);
   const noBuildable = shown && Object.values(shown.envelopes).every((e) => !e.available || e.slices.every((sl) => sl.areaSqm <= 0));
   const items: { key: string; node: React.ReactNode }[] = [];
+  for (const c of site.roadsCrossing) {
+    const frontage = c.frontage;
+    const alreadyFrontage = frontage && roads.some((r) => r.edgeIndex === frontage.edgeIndex);
+    items.push({
+      key: `road-${c.name}`,
+      node: (
+        <Notice tone="red" title={`This plot crosses ${c.name}. A plot cannot include a public road; draw within one block.`}>
+          {frontage && !alreadyFrontage && (
+            <button
+              type="button"
+              onClick={() => toggleRoadEdge(frontage.edgeIndex, frontage)}
+              className="font-medium text-foreground underline underline-offset-2"
+            >
+              Use {c.name} as the frontage on edge {frontage.edgeIndex + 1}
+            </button>
+          )}
+        </Notice>
+      ),
+    });
+  }
+  if (site.water) {
+    items.push({
+      key: "water",
+      node: (
+        <Notice tone="red" title="This plot includes water (river or canal).">
+          Move the corners onto dry land; water cannot be built on.
+        </Notice>
+      ),
+    });
+  }
   if (result && !result.ok) {
     items.push({
       key: "invalid",
@@ -203,12 +235,13 @@ function StateNotices({ shown }: { shown: OkResult | null }) {
 
 /** Notices, design cards, the selected design's checklist and floor table. */
 export function DesignsTab({ withRules = false }: { withRules?: boolean }) {
-  const { input, result, lastGood, selectedDesign } = useFeasibility();
-  const ring = useStore((s) => s.ring);
-  const hasPlot = ring.length >= 3;
+  const { ring, input, result, lastGood, selectedDesign } = useFeasibility();
+  const hasPlot = useStore((s) => s.ring.length >= 3);
   const selectDesign = useStore((s) => s.selectDesign);
   const shown = result?.ok ? result : lastGood;
-  const invalid = !!result && !result.ok;
+  const siteBlocked = useStore((s) => s.site.roadsCrossing.length > 0 || s.site.water);
+  // A shape the engine rejects, or a site that is not a real plot (road or water inside), dims the designs.
+  const invalid = (!!result && !result.ok) || siteBlocked;
 
   return (
     <AnimatePresence mode="wait" initial={false}>

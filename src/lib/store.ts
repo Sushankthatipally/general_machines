@@ -17,6 +17,15 @@ export interface Layers {
   envelope: boolean;
   neighbours: boolean;
   transit: boolean;
+  /** Draw the buildings standing on the plot as ghosts instead of hiding them. */
+  existing: boolean;
+}
+
+export interface SiteIssues {
+  /** Public roads running through the plot, each with an edge it could front instead. */
+  roadsCrossing: { name: string; frontage?: RoadEdgeDraft }[];
+  water: boolean;
+  buildingsOnPlot: number;
 }
 
 /** Basemap look. "auto" follows the light or dark theme. */
@@ -44,6 +53,8 @@ interface State {
   orbit: boolean;
   /** Full-screen photoreal 3D view (Google 3D tiles) is open. */
   photoreal: boolean;
+  /** Site checks for the current plot, filled in by the map. */
+  site: SiteIssues;
   /** Bumped to ask the map to move the camera. */
   cameraRequest: { kind: "top" | "reset"; at: number } | null;
 
@@ -65,6 +76,7 @@ interface State {
   setIs3D: (is3D: boolean) => void;
   setOrbit: (orbit: boolean) => void;
   setPhotoreal: (photoreal: boolean) => void;
+  setSite: (site: SiteIssues) => void;
   setMapView: (v: MapView) => void;
   requestFinish: () => void;
   /**
@@ -84,7 +96,7 @@ export const useStore = create<State>()((set) => ({
   mode: "idle",
   selectedDesignId: null,
   selectedVertex: null,
-  layers: { envelope: true, neighbours: true, transit: false },
+  layers: { envelope: true, neighbours: true, transit: false, existing: false },
   mapView: "auto",
   finishRequest: 0,
   cameraRequest: null,
@@ -92,10 +104,12 @@ export const useStore = create<State>()((set) => ({
   is3D: true,
   orbit: false,
   photoreal: false,
+  site: { roadsCrossing: [], water: false, buildingsOnPlot: 0 },
 
   setRing: (ring) => set({ ring }),
   setMode: (mode) => set({ mode }),
-  clearPlot: () => set({ ring: [], roads: [], mode: "idle", selectedVertex: null }),
+  clearPlot: () =>
+    set({ ring: [], roads: [], mode: "idle", selectedVertex: null, site: { roadsCrossing: [], water: false, buildingsOnPlot: 0 } }),
   toggleRoadEdge: (edgeIndex, prefill) =>
     set((s) => {
       const on = s.roads.some((r) => r.edgeIndex === edgeIndex);
@@ -123,6 +137,7 @@ export const useStore = create<State>()((set) => ({
   setIs3D: (is3D) => set({ is3D }),
   setOrbit: (orbit) => set({ orbit }),
   setPhotoreal: (photoreal) => set({ photoreal }),
+  setSite: (site) => set({ site }),
   setMapView: (mapView) => set({ mapView }),
   requestFinish: () => set((s) => ({ finishRequest: s.finishRequest + 1 })),
   applyInputs: (partial) =>

@@ -4,6 +4,7 @@ import { useStore, type RoadEdgeDraft } from "@/lib/store";
 import type { WidthSource } from "@/lib/types";
 import { edgeLengthM } from "../map/geo";
 import { RoadIcon, XIcon } from "../icons";
+import { useFeasibility } from "../use-feasibility";
 
 const SOURCE_LABEL: Record<WidthSource, string> = {
   "osm-width": "From OpenStreetMap width, plus footpaths",
@@ -64,7 +65,8 @@ function RoadRow({ road, lengthM }: { road: RoadEdgeDraft; lengthM: number }) {
 }
 
 export function RoadEdges() {
-  const ring = useStore((s) => s.ring);
+  // The ring the result belongs to, so frontages update with the result, not on every drag frame.
+  const { ring } = useFeasibility();
   const roads = useStore((s) => s.roads);
   if (ring.length < 3) return null;
   return (

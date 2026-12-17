@@ -197,6 +197,46 @@ export function zoneCapSqm(ctx: Context, plotAreaSqm: number): number {
   return ctx.buildingType === "office" ? Math.min(far, officeCapSqm(widestRoadM(ctx))) : far;
 }
 
+export interface FloorAreaCap {
+  /** The binding total floor area: the lowest of FAR, the office road tier and the frontage size limit. */
+  sqm: number;
+  /** FAR alone, for reference. */
+  farSqm: number;
+  ruleId: RuleId;
+  reason: string;
+}
+
+/** The total floor area any design can reach on this plot, and the rule that sets it. */
+export function floorAreaCap(ctx: Context, plotAreaSqm: number, status: FrontageStatus): FloorAreaCap {
+  const farSqm = Y8.far * plotAreaSqm;
+  const { minLengthM, minRoadM, bigRoadM, bigAreaSqm } = Y8.frontage;
+  const w = widestRoadM(ctx);
+  const size: Omit<FloorAreaCap, "farSqm"> = !status.ok
+    ? {
+        sqm: sizeCapSqm(status, "low-rise"),
+        ruleId: "high-rise-frontage",
+        reason: !ctx.frontages.length
+          ? "Kept under 10,000 sqm until you pick the road your plot faces."
+          : w < minRoadM
+            ? `Kept under 10,000 sqm: the road is ${fmt1(w)} m wide, and 10,000 sqm or more needs ${minLengthM} m of frontage on a road of ${minRoadM} m or more.`
+            : `Kept under 10,000 sqm: no plot side of ${minLengthM} m faces a road of ${minRoadM} m or more.`,
+      }
+    : {
+        sqm: sizeCapSqm(status, "high-rise"),
+        ruleId: "high-rise-frontage",
+        reason: `Up to ${fmt0(bigAreaSqm)} sqm: more needs ${minLengthM} m of frontage on a road of ${bigRoadM} m or more.`,
+      };
+  const options: Omit<FloorAreaCap, "farSqm">[] = [
+    { sqm: farSqm, ruleId: "far", reason: `FAR ${Y8.far} on ${fmt0(plotAreaSqm)} sqm of land.` },
+    ...(ctx.buildingType === "office"
+      ? [{ sqm: officeCapSqm(w), ruleId: "office-floor-area", reason: `Office limit on a ${fmt1(w)} m road.` }]
+      : []),
+    size,
+  ];
+  const best = options.reduce((a, b) => (b.sqm < a.sqm ? b : a));
+  return { ...best, farSqm };
+}
+
 /** Height where the road rule leaves nothing, or the display cap. */
 function envelopeTop(ctx: Context, regime: Regime): number {
   let top = regime === "low-rise" ? LOW_RISE_TOP_M : ENVELOPE_CAP_M;
@@ -268,7 +308,7 @@ function frontText(w: number): string {
 export function evaluateRules(ctx: Context, plotAreaSqm: number, status: FrontageStatus): RuleResult[] {
   const maxFloor = Y8.far * plotAreaSqm;
   const type = ctx.buildingType;
-  const cap = zoneCapSqm(ctx, plotAreaSqm);
+  const cap = floorAreaCap(ctx, plotAreaSqm, status).sqm;
   const needs = openSpaceNeeds(plotAreaSqm, cap, 0, type);
   const noRoad = ctx.frontages.length === 0;
   const roads = ctx.frontages.map((f) => `${fmt1(f.widthM)} m road`);
@@ -362,7 +402,32 @@ export function evaluateRules(ctx: Context, plotAreaSqm: number, status: Frontag
   };
   return RULES.filter((r) => r.appliesTo.includes(type)).map((r) => {
     const res = out[r.id];
-    if (r.toggleable && ctx.disabled.has(r.id)) return { ...res, status: "ignored" as const, detail: "Ignored by you" };
+    if (r.toggleable && ctx.disabled.has(r.id)) return { ...res, status: "ignored" as const, detail: ignoredDetail(ctx, r.id, status) };
     return res;
   });
+}
+
+const sameEnvelope = (a: LocalEnvelope, b: LocalEnvelope) =>
+  a.maxHeightM === b.maxHeightM &&
+  a.slices.length === b.slices.length &&
+  a.slices.every((s, i) => s.heightM === b.slices[i].heightM && Math.abs(s.areaSqm - b.slices[i].areaSqm) < 0.5);
+
+/** Says whether a switched-off rule changes the envelope on this plot, by building it with the rule back on. */
+function ignoredDetail(ctx: Context, id: RuleId, status: FrontageStatus): string {
+  const withRule: Context = { ...ctx, disabled: new Set([...ctx.disabled].filter((d) => d !== id)) };
+  const off = makeSlicers(ctx);
+  const on = makeSlicers(withRule);
+  const regimes: Regime[] = status.ok ? ["low-rise", "high-rise"] : ["low-rise"];
+  const idle = regimes.filter((g) => sameEnvelope(buildEnvelope(ctx, g, off[g], status), buildEnvelope(withRule, g, on[g], status)));
+  if (!idle.length) return "Ignored by you";
+  if (idle.length === regimes.length) {
+    return id === "corner-plot"
+      ? "Switched off, but no effect here: the two-roads rule does not apply to this plot."
+      : "Switched off, but no effect here: other rules are stricter on every edge.";
+  }
+  const [g] = idle;
+  const other = g === "high-rise" ? "low-rise" : "high-rise";
+  const ringWins = g === "high-rise" && (id === "front-setback" || id === "side-setback" || id === "clear-space");
+  const why = ringWins ? "the 6 m high-rise clearance is stricter" : "other rules are stricter on every edge";
+  return `Switched off, but no effect on the ${g} envelope: ${why}. The ${other} envelope still changes.`;
 }
