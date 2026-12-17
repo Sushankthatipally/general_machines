@@ -8,7 +8,7 @@ import { COLORS } from "./layers";
 import type { HoverInfo } from "./PlotMap";
 import { useState, useSyncExternalStore } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, Focus, Keyboard, Layers as LayersLucide, Link2, Orbit } from "lucide-react";
+import { Check, Focus, Globe, Keyboard, Layers as LayersLucide, Link2, Orbit } from "lucide-react";
 import { EASE, rise } from "../motion";
 import { CubeIcon, LayersIcon, PenIcon, SparkIcon, TopViewIcon, TrashIcon } from "../icons";
 
@@ -285,9 +285,17 @@ export function Legend() {
   const layers = useStore((s) => s.layers);
   const setLayer = useStore((s) => s.setLayer);
   const disabled = useStore((s) => s.disabledRules.length > 0);
+  const setPhotoreal = useStore((s) => s.setPhotoreal);
   return (
     <div className="pointer-events-auto glass w-60 rounded-2xl border p-3 text-xs shadow-sm">
       <ViewSwitcher />
+      <button
+        type="button"
+        onClick={() => setPhotoreal(true)}
+        className="mb-3 -mt-1 inline-flex w-full items-center justify-center gap-1.5 rounded-full border bg-card px-3 py-1.5 text-xs font-medium transition-colors hover:bg-muted"
+      >
+        <Globe size={14} aria-hidden="true" /> Photoreal 3D
+      </button>
       <p className="mb-2 flex items-center gap-1.5 font-medium text-foreground">
         <LayersIcon /> On the map
       </p>
