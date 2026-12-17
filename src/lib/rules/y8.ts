@@ -40,6 +40,8 @@ export const Y8 = {
   side: { lowM: 2, highM: 3, stepHeightM: 9, stepStorey: 3 },
   clearSpace: { lowM: 1, highM: 2, stepHeightM: 15 },
   parking: { minUnitSqm: 60, perUnit: 1 },
+  /** Large building: 2,000 sqm or more in total or on one floor, or 15 m or taller with over 1,000 sqm. */
+  largeBuilding: { areaSqm: 2_000, heightM: 15, tallAreaSqm: 1_000, sqmPerSpace: 120 },
   eia: { units: 80, floorAreaSqm: 4_000 },
 } as const;
 
@@ -55,6 +57,12 @@ export function sideSetbackM(buildingTopM: number, floorToFloorM: number): numbe
   const s = Y8.side;
   const storeys = Math.ceil(buildingTopM / floorToFloorM - 1e-9);
   return buildingTopM > s.stepHeightM || storeys >= s.stepStorey ? s.highM : s.lowM;
+}
+
+/** True for a "large building" under the Bangkok parking rules (definition not yet confirmed). */
+export function isLargeBuilding(totalSqm: number, largestFloorSqm: number, heightM: number): boolean {
+  const l = Y8.largeBuilding;
+  return totalSqm >= l.areaSqm || largestFloorSqm >= l.areaSqm || (heightM >= l.heightM && totalSqm > l.tallAreaSqm);
 }
 
 /** Clear space all round the building (Bangkok ordinance clause 55). */
@@ -121,7 +129,7 @@ export const RULES: RuleRecord[] = [
     toggleable: false,
     appliesTo: ["condo"],
     source: src(`${BKK}; ${MR33}`, "Bangkok clause 52 (1); MR33 clause 6 (1)", BKK_URL),
-    confidence: "verified",
+    confidence: "secondary",
   },
   {
     id: "open-space-floor",
@@ -133,7 +141,7 @@ export const RULES: RuleRecord[] = [
     toggleable: false,
     appliesTo: ["condo"],
     source: src(MR55, "clause 33 (1)", MR55_URL),
-    confidence: "verified",
+    confidence: "secondary",
   },
   {
     id: "front-setback",
@@ -145,7 +153,7 @@ export const RULES: RuleRecord[] = [
     toggleable: true,
     appliesTo: ["condo", "office"],
     source: src(`${MR55}; ${BKK}`, "MR55 clause 41; Bangkok clause 50", MR55_URL),
-    confidence: "verified",
+    confidence: "secondary",
   },
   {
     id: "road-height",
@@ -157,7 +165,7 @@ export const RULES: RuleRecord[] = [
     toggleable: true,
     appliesTo: ["condo", "office"],
     source: src(`${MR55}; ${BKK}`, "MR55 clause 44; Bangkok clause 49", MR55_URL),
-    confidence: "verified",
+    confidence: "secondary",
   },
   {
     id: "side-setback",
@@ -169,7 +177,7 @@ export const RULES: RuleRecord[] = [
     toggleable: true,
     appliesTo: ["condo", "office"],
     source: src(`${MR55}; ${BKK}`, "MR55 clause 50; Bangkok clause 54", MR55_URL),
-    confidence: "verified",
+    confidence: "secondary",
   },
   {
     id: "clear-space",
@@ -181,7 +189,7 @@ export const RULES: RuleRecord[] = [
     toggleable: true,
     appliesTo: ["condo", "office"],
     source: src(BKK, "clause 55", BKK_URL),
-    confidence: "verified",
+    confidence: "secondary",
   },
   {
     id: "high-rise-definition",
@@ -193,7 +201,7 @@ export const RULES: RuleRecord[] = [
     toggleable: false,
     appliesTo: ["condo", "office"],
     source: src(MR33, "clause 1", MR33_URL),
-    confidence: "verified",
+    confidence: "secondary",
   },
   {
     id: "high-rise-clearance",
@@ -205,7 +213,7 @@ export const RULES: RuleRecord[] = [
     toggleable: true,
     appliesTo: ["condo", "office"],
     source: src(MR33, "clause 4", MR33_URL),
-    confidence: "verified",
+    confidence: "secondary",
   },
   {
     id: "high-rise-frontage",
@@ -217,19 +225,19 @@ export const RULES: RuleRecord[] = [
     toggleable: false,
     appliesTo: ["condo", "office"],
     source: src(MR33, "clause 2", MR33_URL),
-    confidence: "verified",
+    confidence: "secondary",
   },
   {
     id: "road-link",
     nameEn: "Road links to another 10 m road",
     nameTh: "ถนนเชื่อมต่อถนนสาธารณะอื่นกว้างไม่น้อยกว่า 10 เมตร",
     valueText: "The frontage road must run, at least 10 m wide, to another public road of 10 m or more",
-    whatItDoes: "Cannot be read from map data. Check it by hand for a high-rise or very large building.",
+    whatItDoes: "Not checked from map data. Check it by hand for a high-rise or very large building.",
     kind: "check",
     toggleable: false,
     appliesTo: ["condo", "office"],
     source: src(MR33, "clause 2", MR33_URL),
-    confidence: "verified",
+    confidence: "secondary",
   },
   {
     id: "parking",
@@ -241,14 +249,27 @@ export const RULES: RuleRecord[] = [
     toggleable: false,
     appliesTo: ["condo"],
     source: src(BKK, "clause 83 (3) and 84 (3)", BKK_URL),
-    confidence: "verified",
+    confidence: "secondary",
+  },
+  {
+    id: "parking-large",
+    nameEn: "Parking for a large building",
+    nameTh: "ที่จอดรถยนต์สำหรับอาคารขนาดใหญ่",
+    valueText: "1 space per 120 sqm of floor area",
+    whatItDoes:
+      "Applies to a large building (2,000 sqm or more, or 15 m or taller with over 1,000 sqm). The larger of this and the unit rule counts. Unconfirmed against the ordinance text.",
+    kind: "check",
+    toggleable: false,
+    appliesTo: ["condo"],
+    source: src(BKK, "parking clauses for large buildings (clause number unconfirmed)", BKK_URL),
+    confidence: "secondary",
   },
   {
     id: "eia",
     nameEn: "Environmental impact report",
     nameTh: "รายงานการวิเคราะห์ผลกระทบสิ่งแวดล้อม (EIA)",
     valueText: "80 units or more, or 4,000 sqm or more",
-    whatItDoes: "Flags when an EIA report is likely needed. The threshold is not yet confirmed against the notice itself.",
+    whatItDoes: "Likely needed, check. The threshold is not yet confirmed against the notice itself.",
     kind: "check",
     toggleable: false,
     appliesTo: ["condo"],

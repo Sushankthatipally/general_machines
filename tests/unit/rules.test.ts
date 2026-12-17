@@ -149,3 +149,45 @@ describe("ya-8 rules for a condo", () => {
     for (const rec of RULES) expect(rec.toggleable).toBe(rec.kind === "envelope");
   });
 });
+
+describe("verified corrections", () => {
+  it("only city plan clause 15 records are verified; building-law records are secondary", () => {
+    const verified = RULES.filter((r) => r.confidence === "verified").map((r) => r.id).sort();
+    expect(verified).toEqual(["far", "land-use", "osr", "permeable"]);
+    for (const r of RULES) if (!verified.includes(r.id)) expect(r.confidence).toBe("secondary");
+  });
+
+  it("road link to another 10 m road is a manual check, never a pass", () => {
+    const r = run(SQ40, [road(0, 30)]);
+    expect(rule(r, "road-link").valueText).toMatch(/not checked from map data/i);
+    const tower = r.designs.find((d) => d.heightM >= 23)!;
+    expect(tower.checks.find((c) => c.ruleId === "road-link")!.status).toBe("not-checked");
+  });
+
+  it("EIA reads likely needed, check", () => {
+    const r = run(SQ40, [road(0, 30)]);
+    expect(rule(r, "eia").valueText).toMatch(/^Likely needed, check/);
+    const c = r.designs[0].checks.find((x) => x.ruleId === "eia")!;
+    expect(c.status).toBe("not-checked");
+    expect(c.note).toMatch(/Likely needed, check/);
+  });
+
+  it("parking: the unit rule says why it does not apply, the large-building rule is computed", () => {
+    const r = run(SQ40, [road(0, 30)]);
+    expect(rule(r, "parking").valueText).toMatch(/under 60 sqm/);
+    expect(r.ruleRecords.find((x) => x.id === "parking-large")!.confidence).toBe("secondary");
+    const tower = r.designs.find((d) => d.id === "tower-podium")!;
+    // 15 m or taller with over 1,000 sqm is a large building: 1 space per 120 sqm
+    expect(tower.parkingSpaces).toBe(Math.ceil(tower.totalFloorAreaSqm / 120));
+    const row = tower.checks.find((c) => c.ruleId === "parking-large")!;
+    expect(row.status).toBe("not-checked");
+    expect(row.note).toMatch(/unconfirmed/i);
+    expect(tower.checks.find((c) => c.ruleId === "parking")!.status).toBe("pass");
+  });
+
+  it("parking: units of 60 sqm or more need 1 space per unit, taking the larger count", () => {
+    const r = run(SQ40, [road(0, 30)], { assumptions: { avgUnitSqm: 80 } });
+    const tower = r.designs.find((d) => d.id === "tower-podium")!;
+    expect(tower.parkingSpaces).toBe(Math.max(tower.units, Math.ceil(tower.totalFloorAreaSqm / 120)));
+  });
+});

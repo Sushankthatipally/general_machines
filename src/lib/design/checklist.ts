@@ -3,7 +3,7 @@
  */
 import { shapeArea, subtractShapes } from "../geometry/shape";
 import { isOn, openSpaceNeeds, type Context } from "../rules/evaluate";
-import { RULES, Y8, clearSpaceM, frontSetbackM, sideSetbackM } from "../rules/y8";
+import { RULES, Y8, clearSpaceM, frontSetbackM, isLargeBuilding, sideSetbackM } from "../rules/y8";
 import type { Check, CheckStatus, RuleId } from "../types";
 import type { DesignInputs, LocalDesign } from "./generate";
 
@@ -32,7 +32,10 @@ export function checkDesign(ctx: Context, inp: DesignInputs, d: LocalDesign): De
   const largest = Math.max(0, ...d.floors.map((f) => f.areaSqm));
   const needs = openSpaceNeeds(plot, gfa, largest);
   const units = Math.floor((gfa * ctx.assumptions.netToGross) / ctx.assumptions.avgUnitSqm);
-  const parking = ctx.assumptions.avgUnitSqm >= Y8.parking.minUnitSqm ? units * Y8.parking.perUnit : 0;
+  const unitParking = ctx.assumptions.avgUnitSqm >= Y8.parking.minUnitSqm ? units * Y8.parking.perUnit : 0;
+  const large = isLargeBuilding(gfa, largest, d.heightM);
+  const largeParking = large ? Math.ceil(gfa / Y8.largeBuilding.sqmPerSpace) : 0;
+  const parking = Math.max(unitParking, largeParking);
   const highRise = d.heightM >= Y8.highRiseM;
   const veryLarge = gfa >= Y8.veryLargeSqm;
   const needsMr33 = highRise || veryLarge;
@@ -117,23 +120,34 @@ export function checkDesign(ctx: Context, inp: DesignInputs, d: LocalDesign): De
     "road-link": needsMr33
       ? { status: "not-checked", actual: "Check by hand", limit: "Links to another public road of 10 m or more" }
       : { status: "pass", actual: "Not needed", limit: "Applies from 23 m or 10,000 sqm" },
-    parking: {
-      status: "pass",
-      actual: `${n0(parking)} spaces for ${n0(units)} units`,
-      limit:
-        parking > 0 ? "1 per unit" : `Not required for units under ${Y8.parking.minUnitSqm} sqm`,
-      note:
-        parking > 0
-          ? `About ${n0(parking * PARKING_SQM_PER_SPACE)} sqm of the floor area goes to parking (estimate, 30 sqm per space).`
-          : undefined,
-    },
+    parking:
+      unitParking > 0
+        ? {
+            status: "not-checked",
+            actual: `${n0(unitParking)} spaces for ${n0(units)} units`,
+            limit: "1 per unit",
+            note: `Counted, not laid out. About ${n0(parking * PARKING_SQM_PER_SPACE)} sqm of the floor area goes to parking (estimate, 30 sqm per space).`,
+          }
+        : {
+            status: "pass",
+            actual: `0 spaces for ${n0(units)} units`,
+            limit: `Not required: units under ${Y8.parking.minUnitSqm} sqm`,
+          },
+    "parking-large": large
+      ? {
+          status: "not-checked",
+          actual: `${n0(largeParking)} spaces`,
+          limit: "1 per 120 sqm",
+          note: `Unconfirmed rule. Counted, not laid out. About ${n0(parking * PARKING_SQM_PER_SPACE)} sqm of the floor area goes to parking (estimate, 30 sqm per space).`,
+        }
+      : { status: "pass", actual: "Not a large building", limit: "Applies from 2,000 sqm, or 15 m with over 1,000 sqm" },
     eia:
       units >= Y8.eia.units || gfa >= Y8.eia.floorAreaSqm
         ? {
             status: "not-checked",
             actual: `${n0(units)} units, ${n0(gfa)} sqm`,
             limit: "80 units or 4,000 sqm",
-            note: "Likely needs an EIA report. The threshold is not yet confirmed against the notice.",
+            note: "Likely needed, check. The threshold is not yet confirmed against the notice.",
           }
         : { status: "pass", actual: `${n0(units)} units, ${n0(gfa)} sqm`, limit: "Under 80 units and 4,000 sqm" },
   };

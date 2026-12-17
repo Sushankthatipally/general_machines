@@ -240,7 +240,7 @@ export function evaluateRules(ctx: Context, plotAreaSqm: number, status: Frontag
             detail: status.okLarge ? undefined : "Up to 30,000 sqm; more needs an 18 m road.",
           }
         : { ruleId: "high-rise-frontage", status: "fail", valueText: "High-rise not allowed", detail: status.reason },
-    "road-link": { ruleId: "road-link", status: "info", valueText: "Check by hand" },
+    "road-link": { ruleId: "road-link", status: "info", valueText: "Not checked from map data: check by hand" },
     parking: {
       ruleId: "parking",
       status: "info",
@@ -250,7 +250,13 @@ export function evaluateRules(ctx: Context, plotAreaSqm: number, status: Frontag
           : `Not required for units under ${Y8.parking.minUnitSqm} sqm`,
       detail: `Average unit ${fmt0(ctx.assumptions.avgUnitSqm)} sqm (an assumption you can change).`,
     },
-    eia: { ruleId: "eia", status: "info", valueText: "Likely needed from 80 units or 4,000 sqm" },
+    "parking-large": {
+      ruleId: "parking-large",
+      status: "info",
+      valueText: "1 space per 120 sqm for a large building",
+      detail: "Unconfirmed rule. The larger of this and the unit rule counts.",
+    },
+    eia: { ruleId: "eia", status: "info", valueText: "Likely needed, check: from 80 units or 4,000 sqm" },
   };
   const type = ctx.buildingType === "office" ? "condo" : ctx.buildingType;
   return RULES.filter((r) => r.appliesTo.includes(type)).map((r) => {
