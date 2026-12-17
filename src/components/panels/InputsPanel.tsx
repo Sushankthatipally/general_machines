@@ -1,19 +1,17 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { motion } from "motion/react";
+import { useState } from "react";
 import { useTheme } from "next-themes";
-import { Moon, Sun } from "lucide-react";
+import { Building, Moon, Sun } from "lucide-react";
 import { useStore } from "@/lib/store";
-import type { Assumptions, BuildingTypeId } from "@/lib/types";
+import type { Assumptions } from "@/lib/types";
 import { ChevronIcon, LogoMark } from "../icons";
 import { ringAreaSqm, zoneStatus } from "../map/geo";
 import { useFeasibility } from "../use-feasibility";
 import { RoadEdges } from "./RoadEdges";
 import { TypePicker } from "./TypePicker";
-import { Notice, StatusPill, fmt } from "./ui";
-import { AnimatedValue, EASE } from "../motion";
-import { suggestUses } from "@/lib/suggest";
+import { Notice, fmt } from "./ui";
+import { AnimatedValue } from "../motion";
 
 function ThemeToggle() {
   const { resolvedTheme, setTheme } = useTheme();
@@ -30,6 +28,22 @@ function ThemeToggle() {
   );
 }
 
+/** A numbered step: the left panel reads top to bottom as plot, building type, assumptions. */
+function Step({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
+  const id = `step-${n}-h`;
+  return (
+    <section aria-labelledby={id} className="space-y-2.5">
+      <h2 id={id} className="flex items-center gap-2 text-sm font-semibold">
+        <span aria-hidden="true" className="grid size-5 place-items-center rounded-full bg-primary/12 text-[11px] font-bold text-primary tabular-nums">
+          {n}
+        </span>
+        {title}
+      </h2>
+      {children}
+    </section>
+  );
+}
+
 function PlotSummary() {
   const zone = useStore((s) => s.zone);
   const site = useStore((s) => s.site);
@@ -37,23 +51,20 @@ function PlotSummary() {
   const setLayer = useStore((s) => s.setLayer);
   const { ring, result } = useFeasibility();
   if (ring.length < 3) {
-    return (
-      <p className="rounded-2xl border border-dashed p-3 text-sm text-muted-foreground">
-        Draw your plot on the map, or try the sample plot.
-      </p>
-    );
+    return <p className="text-sm text-muted-foreground">Draw your plot on the map, or try a sample plot.</p>;
   }
   const area = result?.ok ? result.metrics.plotAreaSqm : ringAreaSqm(ring);
   const z = zoneStatus(ring, zone);
+  const n = site.buildingsOnPlot;
   return (
-    <div className="space-y-2">
-      <div className="rounded-2xl border bg-card p-3">
-        <p className="font-heading text-2xl font-extrabold tabular-nums">
-          <AnimatedValue value={fmt(area)} /> <span className="text-sm font-semibold text-muted-foreground">sqm</span>
+    <div className="space-y-2.5">
+      <div>
+        <p className="font-heading text-lg font-bold tabular-nums">
+          <AnimatedValue value={fmt(area)} /> sqm <span className="font-sans text-sm font-normal text-muted-foreground">({(area / 1600).toFixed(2)} rai)</span>
         </p>
         <p className="text-xs text-muted-foreground">
-          {(area / 1600).toFixed(2)} rai, {ring.length} corners,{" "}
-          {z === "outside" ? "checked with ย.8 rules" : "zone ย.8 high-density residential"}
+          {z === "outside" ? "Outside the ย.8 zone we know; checked with ย.8 rules" : "Zone ย.8, high-density residential"}
+          {z === "partly" ? ", partly outside its outline" : ""}
         </p>
       </div>
       {result && !result.ok && (
@@ -61,94 +72,24 @@ function PlotSummary() {
           Move or redraw the corners to make a usable plot.
         </Notice>
       )}
-      {site.buildingsOnPlot > 0 && (
-        <Notice
-          tone="amber"
-          title={`${site.buildingsOnPlot} existing ${site.buildingsOnPlot === 1 ? "building stands" : "buildings stand"} on this plot; the designs assume ${site.buildingsOnPlot === 1 ? "it is" : "they are"} cleared.`}
-        >
-          <label className="mt-1 flex cursor-pointer items-center gap-2 text-foreground">
-            <input
-              type="checkbox"
-              checked={showExisting}
-              onChange={(e) => setLayer("existing", e.target.checked)}
-              className="size-4 accent-[color:var(--primary)]"
-            />
-            Show existing as outlines
-          </label>
-        </Notice>
-      )}
-      {z === "outside" && (
-        <Notice tone="amber" title="This plot is outside the ย.8 zone we know">
-          Results still use ย.8 rules. Check the plot&apos;s real zone before relying on them.
-        </Notice>
-      )}
-      {z === "partly" && (
-        <Notice tone="grey" title="Part of this plot is outside the ย.8 outline">
-          The tool uses ย.8 rules for the whole plot.
-        </Notice>
+      <RoadEdges />
+      {n > 0 && (
+        <label className="flex cursor-pointer items-center gap-2 rounded-xl bg-muted/60 px-2.5 py-1.5 text-xs text-muted-foreground">
+          <Building size={14} aria-hidden="true" className="shrink-0" />
+          <span className="min-w-0 flex-1">
+            {n} existing {n === 1 ? "building" : "buildings"} on the plot, assumed cleared
+          </span>
+          <span className="shrink-0 text-foreground">Show</span>
+          <input
+            type="checkbox"
+            checked={showExisting}
+            onChange={(e) => setLayer("existing", e.target.checked)}
+            aria-label="Show existing buildings as outlines"
+            className="size-4 shrink-0 accent-[color:var(--primary)]"
+          />
+        </label>
       )}
     </div>
-  );
-}
-
-
-function Stat({ label, value, unit, note }: { label: string; value: string; unit?: string; note?: React.ReactNode }) {
-  return (
-    <div className="min-w-0 rounded-2xl border bg-card p-3">
-      <p className="font-heading text-xl leading-tight font-extrabold tabular-nums">
-        <AnimatedValue value={value} />
-        {unit && <span className="ml-1 text-xs font-semibold text-muted-foreground">{unit}</span>}
-      </p>
-      <p className="mt-0.5 text-xs text-muted-foreground">{label}</p>
-      {note && <div className="mt-1 text-[11px] leading-snug text-muted-foreground">{note}</div>}
-    </div>
-  );
-}
-
-function Headline() {
-  const { result, lastGood } = useFeasibility();
-  const shown = result?.ok ? result : lastGood;
-  if (!shown) return null;
-  const m = shown.metrics;
-  const high = m.regimeAvailable["high-rise"];
-  const reason = shown.envelopes["high-rise"].unavailableReason;
-  const showRule = useStore.getState().showRule;
-  // When something other than FAR sets the cap, say what, and what FAR alone would allow.
-  const capRule = m.maxFloorAreaRuleId && m.maxFloorAreaRuleId !== "far" ? m.maxFloorAreaRuleId : null;
-  const capNote = capRule && m.maxFloorAreaReason && (
-    <button
-      type="button"
-      onClick={() => showRule(capRule)}
-      className="col-span-2 rounded-xl bg-muted/60 px-3 py-2 text-left text-xs leading-snug text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-    >
-      <span className="font-medium text-foreground">Why {fmt(m.maxFloorAreaSqm)} sqm: </span>
-      {m.maxFloorAreaReason}
-      {m.farCapSqm && m.farCapSqm > m.maxFloorAreaSqm ? ` FAR alone would allow ${fmt(m.farCapSqm)} sqm.` : ""}
-      <span className="ml-1 underline decoration-border underline-offset-2">See the rule</span>
-    </button>
-  );
-  return (
-    <section aria-labelledby="headline-h" className={result && !result.ok ? "opacity-45" : ""}>
-      <h2 id="headline-h" className="mb-2 text-sm font-semibold">
-        What the rules allow
-      </h2>
-      <div className="grid grid-cols-2 gap-2">
-        <Stat label="Max floor area" value={fmt(m.maxFloorAreaSqm)} unit="sqm" />
-        <Stat label="Max height" value={fmt(m.maxHeightM, 1)} unit="m" />
-        {capNote}
-        <Stat
-          label="Open space needed"
-          value={fmt(m.requiredOpenSpaceSqm)}
-          unit="sqm"
-          note={`${fmt(m.requiredPermeableSqm)} sqm of it permeable`}
-        />
-        <Stat
-          label="Building size"
-          value={high ? "High-rise" : "Low-rise"}
-          note={high ? "23 m and up is allowed" : (reason ?? "Must stay under 23 m")}
-        />
-      </div>
-    </section>
   );
 }
 
@@ -163,18 +104,24 @@ function AssumptionsBox() {
   const assumptions = useStore((s) => s.assumptions);
   const setAssumption = useStore((s) => s.setAssumption);
   return (
-    <section className="rounded-2xl border bg-card">
+    <section aria-labelledby="step-3-h">
       <button
         type="button"
         onClick={() => setOpen(!open)}
         aria-expanded={open}
-        className="flex w-full items-center justify-between gap-2 p-3 text-left text-sm font-semibold"
+        className="flex w-full items-center gap-2 text-left text-sm font-semibold"
       >
-        Assumptions
+        <span aria-hidden="true" className="grid size-5 place-items-center rounded-full bg-primary/12 text-[11px] font-bold text-primary">
+          3
+        </span>
+        <span id="step-3-h" className="flex-1">
+          Assumptions
+        </span>
+        <span className="text-xs font-normal text-muted-foreground">Unit size, floor height</span>
         <ChevronIcon className={`text-muted-foreground transition-transform ${open ? "rotate-90" : ""}`} />
       </button>
       {open && (
-        <div className="space-y-3 border-t p-3">
+        <div className="mt-3 space-y-3 rounded-2xl border bg-card p-3">
           <p className="text-xs text-muted-foreground">Used for unit count, parking and the environmental review flag.</p>
           {ASSUMPTIONS.map((a) => {
             const scale = a.scale ?? 1;
@@ -227,20 +174,16 @@ export function Brand() {
   );
 }
 
-/** Plot, building type, roads, headline numbers and assumptions. Shared by the desktop panel and the mobile sheet. */
+/** The inputs, as three steps: plot (with its road), building type, assumptions. Shared by the desktop panel and the mobile sheet. */
 export function PlotTab() {
   return (
     <>
-      <section aria-labelledby="plot-h">
-        <h2 id="plot-h" className="mb-2 text-sm font-semibold">
-          Your plot
-        </h2>
+      <Step n={1} title="Your plot">
         <PlotSummary />
-      </section>
-
-      <TypePicker />
-      <RoadEdges />
-      <Headline />
+      </Step>
+      <Step n={2} title="Building type">
+        <TypePicker />
+      </Step>
       <AssumptionsBox />
     </>
   );
@@ -256,7 +199,7 @@ export function Disclaimer() {
 
 export function InputsPanel() {
   return (
-    <aside className="flex w-full shrink-0 flex-col gap-5 overflow-y-auto border-b bg-background/80 p-5 min-[1280px]:w-[340px] min-[1280px]:border-r min-[1280px]:border-b-0">
+    <aside className="flex w-full shrink-0 flex-col gap-6 overflow-y-auto border-b bg-background/80 p-5 min-[1280px]:w-[340px] min-[1280px]:border-r min-[1280px]:border-b-0">
       <Brand />
       <PlotTab />
       <Disclaimer />
