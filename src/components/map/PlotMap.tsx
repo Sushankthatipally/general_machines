@@ -247,13 +247,58 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
     container.addEventListener("gesturestart", onGestureStart);
     container.addEventListener("gesturechange", onGestureChange);
 
+    // A press on a corner or midpoint handle belongs to the drawing tool: while that drag lasts the
+    // camera holds still (no pan, turn, tilt, pinch or orbit), then every control goes back as it was.
+    const onHandle = (e: PointerEvent): boolean => {
+      const s = useStore.getState();
+      if (s.mode !== "editing" || s.ring.length < 3) return false;
+      const box = container.getBoundingClientRect();
+      const x = e.clientX - box.left;
+      const y = e.clientY - box.top;
+      const r = s.ring;
+      return r.some((p, i) => {
+        const a = map.project(p);
+        const b = map.project(r[(i + 1) % r.length]);
+        return Math.hypot(a.x - x, a.y - y) <= vertexPx || Math.hypot((a.x + b.x) / 2 - x, (a.y + b.y) / 2 - y) <= vertexPx;
+      });
+    };
+    let held: { dragPan: boolean; dragRotate: boolean; touchZoomRotate: boolean; touchPitch: boolean } | null = null;
+    const holdCamera = () => {
+      if (held) return;
+      held = {
+        dragPan: map.dragPan.isEnabled(),
+        dragRotate: map.dragRotate.isEnabled(),
+        touchZoomRotate: map.touchZoomRotate.isEnabled(),
+        touchPitch: map.touchPitch.isEnabled(),
+      };
+      map.dragPan.disable();
+      map.dragRotate.disable();
+      map.touchZoomRotate.disable();
+      map.touchPitch.disable();
+    };
+    const releaseCamera = () => {
+      if (!held) return;
+      // The drawing tool turns panning back on when its drag ends; this runs after it and restores Orbit's state too.
+      if (held.dragPan) map.dragPan.enable();
+      else map.dragPan.disable();
+      if (held.dragRotate) map.dragRotate.enable();
+      if (held.touchZoomRotate) map.touchZoomRotate.enable();
+      if (held.touchPitch) map.touchPitch.enable();
+      held = null;
+    };
+
     // Orbit mode: a single-pointer drag turns (left/right) and tilts (up/down) around the map centre,
     // which the Orbit button moves onto the plot. A second finger hands over to MapLibre's pinch and twist.
     const pointers = new Set<number>();
     let orbitDrag: { x: number; y: number; bearing: number; pitch: number } | null = null;
     const onPointerDown = (e: PointerEvent) => {
       pointers.add(e.pointerId);
-      if (!useStore.getState().orbit || pointers.size > 1 || e.button !== 0) {
+      if (pointers.size === 1 && e.button === 0 && onHandle(e)) {
+        orbitDrag = null;
+        holdCamera();
+        return;
+      }
+      if (held || !useStore.getState().orbit || pointers.size > 1 || e.button !== 0) {
         orbitDrag = null;
         return;
       }
@@ -270,6 +315,9 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       if (pointers.size === 0) {
         if (orbitDrag) useStore.getState().setIs3D(map.getPitch() > 5);
         orbitDrag = null;
+        releaseCamera();
+        // The drawing tool turns panning back on at the end of any drag; in Orbit a drag must only orbit.
+        if (useStore.getState().orbit) map.dragPan.disable();
       }
     };
     container.addEventListener("pointerdown", onPointerDown, true);
@@ -683,8 +731,8 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // Orbit mode: pan is off (a drag orbits instead), scroll zooms toward the centre, the plot sits at the centre,
-  // and corner editing pauses so a drag never moves a corner by accident.
+  // Orbit mode: pan is off (a drag orbits instead), scroll zooms toward the centre and the plot sits at the
+  // centre. Corners stay editable: a drag that starts on a handle moves the corner, any other drag orbits.
   const orbit = useStore((s) => s.orbit);
   useEffect(() => {
     const map = mapRef.current;
@@ -695,7 +743,6 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       map.scrollZoom.enable({ around: "center" });
       const r = useStore.getState().ring;
       if (r.length >= 3) map.easeTo({ center: centroid(r), duration: 500, easing: EASE_OUT });
-      if (useStore.getState().mode === "editing") draw.setMode("static");
     } else {
       map.dragPan.enable();
       map.scrollZoom.enable();
@@ -734,12 +781,8 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
           if (pick) useStore.getState().setRoads([pick]);
         }
       }
-      if (useStore.getState().orbit) {
-        draw.setMode("static");
-      } else {
-        draw.setMode("select");
-        if (featureIdRef.current !== null && draw.hasFeature(featureIdRef.current)) draw.selectFeature(featureIdRef.current);
-      }
+      draw.setMode("select");
+      if (featureIdRef.current !== null && draw.hasFeature(featureIdRef.current)) draw.selectFeature(featureIdRef.current);
     } else {
       draw.clear();
       featureIdRef.current = null;
