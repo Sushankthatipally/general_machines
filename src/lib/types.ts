@@ -122,6 +122,8 @@ export interface Floor {
   polygons: MultiPolygon;
   /** Whole square metres, as displayed. */
   areaSqm: number;
+  /** Set on mixed-use podium floors. */
+  use?: "retail";
 }
 
 export type CheckStatus = "pass" | "fail" | "ignored" | "not-checked";
@@ -160,6 +162,10 @@ export interface Design {
   sellableSqm?: number;
   /** Unit mix with counts for this design (residential). */
   unitMix?: (UnitMixEntry & { count: number })[];
+  /** Hotel rooms (hotel only). */
+  rooms?: number;
+  /** Retail floor area in square metres (mixed-use only). */
+  retailSqm?: number;
   checks: Check[];
   passes: boolean;
   failReason?: string;
