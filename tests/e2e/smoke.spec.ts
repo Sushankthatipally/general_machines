@@ -17,7 +17,7 @@ test("sample plot shows two concept designs with no console errors", async ({ pa
   page.on("pageerror", (err) => errors.push(err.message));
 
   await page.goto("/");
-  await page.getByRole("button", { name: "Try a sample plot" }).click();
+  await page.getByRole("button", { name: "Try a sample plot" }).first().click();
 
   const designs = page.getByRole("region", { name: "Concept designs" });
   await expect(designs).toBeVisible();

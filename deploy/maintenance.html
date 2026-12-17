@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="15">
+<meta name="color-scheme" content="light dark">
+<title>Plotline is updating</title>
+<style>
+  :root { --bg: #f9f8f5; --card: #ffffff; --ink: #1c1f2a; --muted: #5f6472; --line: #e6e3dc; --accent: #2f45d8; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #141826; --card: #1c2133; --ink: #eef0f6; --muted: #a3a9ba; --line: #2b3146; --accent: #8b9bff; }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: grid; place-items: center; padding: 24px;
+    background: var(--bg); color: var(--ink);
+    font: 16px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main {
+    width: 100%; max-width: 380px; padding: 28px;
+    background: var(--card); border: 1px solid var(--line); border-radius: 24px;
+  }
+  .dot {
+    width: 12px; height: 12px; border-radius: 50%; background: var(--accent);
+    animation: pulse 1.6s ease-in-out infinite;
+  }
+  h1 { margin: 16px 0 6px; font-size: 22px; letter-spacing: -0.01em; }
+  p { margin: 0; color: var(--muted); }
+  a { color: var(--accent); }
+  @keyframes pulse { 50% { opacity: 0.35; } }
+  @media (prefers-reduced-motion: reduce) { .dot { animation: none; } }
+</style>
+</head>
+<body>
+<main role="status">
+  <div class="dot" aria-hidden="true"></div>
+  <h1>Plotline is updating</h1>
+  <p>This takes a few seconds. The page reloads by itself, or <a href="">reload now</a>.</p>
+</main>
+</body>
+</html>

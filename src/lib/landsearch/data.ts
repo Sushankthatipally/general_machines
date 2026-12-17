@@ -22,7 +22,16 @@ const parcelSchema = z.object({
     widthSource: z.enum(["osm-width", "osm-lanes", "road-class", "manual"]),
     highway: z.string().optional(),
   }),
-  station: z.object({ name: z.string(), network: z.string(), distanceM: z.number().nonnegative() }),
+  /**
+   * Nearest station on the same side of the Chao Phraya. walkMin: straight line x 1.3 at 80 m a
+   * minute, absent past 2 km.
+   */
+  station: z.object({
+    name: z.string(),
+    network: z.string(),
+    distanceM: z.number().nonnegative(),
+    walkMin: z.number().positive().optional(),
+  }),
   /** What OSM maps there without ruling it out: "car park", "garden", "grass", "construction site"... */
   osm: z.array(z.string()).optional(),
 });

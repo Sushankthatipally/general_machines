@@ -9,7 +9,7 @@
  */
 import type { LngLat, RoadEdge } from "../types";
 import type { OpenLandData, OpenLandParcel } from "./data";
-import { distanceM, ringCentre } from "./geo";
+import { distanceM, overlapSqm, ringAreaSqm, ringCentre } from "./geo";
 
 export interface OpenLandQuery {
   minSqm: number;
@@ -19,6 +19,8 @@ export interface OpenLandQuery {
   near?: LngLat;
   /** Only parcels on roads at least this wide (metres). */
   roadMinWidth?: number;
+  /** Leave out results overlapping this ring (the current plot) by more than 30% of the smaller area. */
+  excludeRing?: LngLat[];
   limit?: number;
 }
 
@@ -59,6 +61,15 @@ function carve(p: OpenLandParcel, areaSqm: number): LngLat[] {
   return [at(s0, 0), at(s1, 0), at(s1, t1), at(s0, t1)];
 }
 
+/** Share of the smaller area that may overlap the excluded ring. */
+const EXCLUDE_OVERLAP = 0.3;
+
+function excluded(ring: LngLat[] | undefined, m: OpenLandMatch): boolean {
+  if (!ring || ring.length < 3) return false;
+  const smaller = Math.min(ringAreaSqm(ring), m.areaSqm);
+  return overlapSqm(ring, m.ring) > EXCLUDE_OVERLAP * smaller;
+}
+
 export function searchOpenLand(q: OpenLandQuery, data: OpenLandData): OpenLandMatch[] {
   const max = q.maxSqm ?? Infinity;
   const target = q.targetSqm ?? (Number.isFinite(max) ? (q.minSqm + max) / 2 : q.minSqm);
@@ -74,6 +85,7 @@ export function searchOpenLand(q: OpenLandQuery, data: OpenLandData): OpenLandMa
       if (!(area > 0)) continue;
       m = { parcel, ring: carve(parcel, area), areaSqm: area, carved: true };
     }
+    if (excluded(q.excludeRing, m)) continue;
     if (q.near) m.nearM = Math.round(distanceM(q.near, ringCentre(m.ring)));
     matches.push(m);
   }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { makeFrame } from "@/lib/geometry/frame";
-import { ringAreaSqm } from "@/lib/landsearch/geo";
+import { overlapSqm, ringAreaSqm } from "@/lib/landsearch/geo";
 import { openLandGeoJSON, plotInputsFor, searchOpenLand } from "@/lib/landsearch/search";
 import type { OpenLandData, OpenLandParcel } from "@/lib/landsearch/data";
 import type { LngLat } from "@/lib/types";
@@ -91,6 +91,28 @@ describe("searchOpenLand", () => {
     expect(searchOpenLand({ minSqm: 0, targetSqm: 100, limit: 2 }, d)).toHaveLength(2);
   });
 
+  it("leaves out results that overlap the excluded plot by more than 30% of the smaller one", () => {
+    const sq = (x0: number, x1: number, y1: number) =>
+      [
+        [x0, 0],
+        [x1, 0],
+        [x1, y1],
+        [x0, y1],
+      ].map(([x, y]) => frame.toLngLat({ x, y })) as LngLat[];
+    const q = { minSqm: 80, maxSqm: 140, targetSqm: 100 };
+    // The plot is "a" itself: a goes, the others stay.
+    expect(searchOpenLand({ ...q, excludeRing: sq(0, 10, 10) }, d).map((m) => m.parcel.id)).not.toContain("a");
+    // 20% of "a" overlaps: a stays.
+    expect(searchOpenLand({ ...q, excludeRing: sq(8, 30, 10) }, d).map((m) => m.parcel.id)).toContain("a");
+    // 40% of "a" overlaps: a goes.
+    expect(searchOpenLand({ ...q, excludeRing: sq(6, 30, 10) }, d).map((m) => m.parcel.id)).not.toContain("a");
+    // A big plot that covers a small result: judged on the smaller area, so a goes.
+    expect(searchOpenLand({ ...q, excludeRing: sq(-50, 50, 50) }, d).map((m) => m.parcel.id)).not.toContain("a");
+    // A carved plot is judged on the carved ring: "d" (x 300 to 320) carved to 100 sqm sits at about x 304 to 316.
+    expect(searchOpenLand({ ...q, excludeRing: sq(300, 304, 30) }, d).map((m) => m.parcel.id)).toContain("d");
+    expect(searchOpenLand({ ...q, excludeRing: sq(305, 315, 30) }, d).map((m) => m.parcel.id)).not.toContain("d");
+  });
+
   it("finds nothing when nothing fits", () => {
     expect(searchOpenLand({ minSqm: 5000, maxSqm: 7000, targetSqm: 6000 }, d)).toEqual([]);
   });
@@ -124,5 +146,15 @@ describe("openLandGeoJSON", () => {
       { id: "a", rank: 1, areaSqm: 100, focused: false },
       { id: "b", rank: 2, areaSqm: 120, focused: true },
     ]);
+  });
+});
+
+describe("overlapSqm", () => {
+  const ll = (pts: [number, number][]) => pts.map(([x, y]) => frame.toLngLat({ x, y })) as LngLat[];
+  it("measures the shared area of a concave ring and a rectangle", () => {
+    // L shape: 20 x 20 square without its top-right 10 x 10 quarter.
+    const l = ll([[0, 0], [20, 0], [20, 10], [10, 10], [10, 20], [0, 20]]);
+    expect(overlapSqm(l, ll([[5, 5], [15, 5], [15, 15], [5, 15]]))).toBeCloseTo(75, 1);
+    expect(overlapSqm(l, ll([[12, 12], [18, 12], [18, 18], [12, 18]]))).toBeCloseTo(0, 6);
   });
 });

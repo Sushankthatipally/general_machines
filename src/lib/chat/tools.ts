@@ -51,6 +51,12 @@ export type ChatTools = InferUITools<ReturnType<typeof chatTools>>;
  */
 export type ChatMessage = UIMessage<
   never,
-  { proposal: InputChange; plot: PlotProposal; land: LandQuery; fallback: { reason: "busy" } },
+  {
+    proposal: InputChange;
+    plot: PlotProposal;
+    land: LandQuery;
+    goto: { name: string; label: string; lng: number; lat: number };
+    fallback: { reason: "busy" };
+  },
   ChatTools
 >;
