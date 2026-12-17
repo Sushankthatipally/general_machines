@@ -6,7 +6,8 @@ import type { PlotProposal } from "@/lib/chat/plot-request";
 import { m } from "@/lib/chat/format";
 import { plotAt } from "@/lib/geometry/plotAt";
 import { nearestRoad, type NearbyRoad } from "@/lib/roadsNearby";
-import { USES } from "@/lib/rules/y8";
+import { typeName, type T } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n/useI18n";
 import { useStore } from "@/lib/store";
 import type { LngLat } from "@/lib/types";
 import { zoneStatus } from "../map/geo";
@@ -20,6 +21,7 @@ export function PlotCard({ proposal }: { proposal: PlotProposal }) {
   const mapCenter = useStore((s) => s.mapCenter);
   const makePlot = useStore((s) => s.makePlot);
   const zone = useStore((s) => s.zone);
+  const { locale, t } = useI18n();
   // Frozen when the plot is made: making it clears the pin, which would change "at your pin".
   const [made, setMade] = useState<{ where: string; text: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -29,10 +31,12 @@ export function PlotCard({ proposal }: { proposal: PlotProposal }) {
   const road = center ? nearestRoad(center) : null;
   const size = proposal.widthM && proposal.depthM ? { widthM: proposal.widthM, depthM: proposal.depthM } : { areaSqm: proposal.areaSqm };
   // The same outline makePlot will draw, checked against the ย.8 outline before the user commits.
-  const zoneNote = center ? zoneWarning(center, size, road, zone) : null;
-  const where = made?.where ?? (atPin ? "at your pin" : "in the middle of the map");
-  const facing = road ? `facing ${road.roadName ?? "the nearest road"} ${m(road.widthM)}` : "no road found nearby, so mark it after";
-  const type = proposal.buildingType ? `, ${USES[proposal.buildingType].label.toLowerCase()}` : "";
+  const zoneNote = center ? zoneWarning(center, size, road, zone, t) : null;
+  const where = made?.where ?? t(atPin ? "chat.plot.atPin" : "chat.plot.mapCenter");
+  const facing = road
+    ? t("chat.plot.facing", { road: road.roadName ?? t("chat.plot.nearestRoad"), width: m(road.widthM) })
+    : t("chat.plot.noRoad");
+  const type = proposal.buildingType ? `, ${typeName(proposal.buildingType, locale).toLowerCase()}` : "";
 
   function make() {
     if (!center) return;
@@ -43,8 +47,8 @@ export function PlotCard({ proposal }: { proposal: PlotProposal }) {
         where,
         text:
           r.roadWidthM !== undefined
-            ? `Made, facing ${r.roadName ?? "the nearest road"} ${m(r.roadWidthM)}.`
-            : "Made. No road found nearby: click the edge that faces the road.",
+            ? t("chat.plot.madeFacing", { road: r.roadName ?? t("chat.plot.nearestRoad"), width: m(r.roadWidthM) })
+            : t("chat.plot.madeNoRoad"),
       });
     } else {
       setError(r.reason);
@@ -59,10 +63,10 @@ export function PlotCard({ proposal }: { proposal: PlotProposal }) {
         </span>
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium">
-            {proposal.size} plot {where}
+            {t("chat.plot.title", { size: proposal.size, where })}
             {type}
           </p>
-          <p className="text-muted-foreground">{made?.text ?? (center ? facing : "Move the map or drop a pin first.")}</p>
+          <p className="text-muted-foreground">{made?.text ?? (center ? facing : t("chat.plot.needCenter"))}</p>
         </div>
         <button
           type="button"
@@ -71,7 +75,7 @@ export function PlotCard({ proposal }: { proposal: PlotProposal }) {
           className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary px-3 py-1.5 font-medium text-primary-foreground transition-[filter,opacity] hover:brightness-110 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50"
         >
           {made ? <Check className="size-3.5" aria-hidden /> : null}
-          {made ? "Made" : "Make it"}
+          {made ? t("chat.plot.made") : t("chat.plot.make")}
         </button>
       </div>
       {zoneNote && !made && (
@@ -90,12 +94,13 @@ function zoneWarning(
   size: { widthM: number; depthM: number } | { areaSqm: number },
   road: NearbyRoad | null,
   zone: GeoJSON.FeatureCollection | null,
+  t: T,
 ): string | null {
   try {
     const { ring } = plotAt({ center, ...size, ...(road ? { road } : {}) });
     const z = zoneStatus(ring, zone);
-    if (z === "outside") return "Outside the ย.8 zone we cover; results use ย.8 rules.";
-    if (z === "partly") return "Partly outside the ย.8 zone we cover; results use ย.8 rules.";
+    if (z === "outside") return t("chat.plot.outside");
+    if (z === "partly") return t("chat.plot.partly");
   } catch {
     // A bad size is reported by makePlot when the user taps Make.
   }

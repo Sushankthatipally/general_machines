@@ -33,7 +33,8 @@ import { MAX_INPUT_CHARS } from "@/lib/chat/request";
 import type { ChatMessage } from "@/lib/chat/tools";
 import { changeToPartial, type InputChange } from "@/lib/chat/what-if";
 import { computeFeasibility } from "@/lib/engine";
-import { USES } from "@/lib/rules/y8";
+import { designName, typeName } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n/useI18n";
 import { useStore } from "@/lib/store";
 import type { PlotInput } from "@/lib/types";
 import { SHEET_PEEK_PX } from "../MobileSheet";
@@ -47,7 +48,6 @@ import { LandCard } from "./LandCard";
 import { PlotCard } from "./PlotCard";
 import { useExtras } from "./use-extras";
 
-const NOT_ADVICE = "Explains the rules this tool applies. Not legal advice or approval.";
 
 const CHIP_ICON: Record<ChipId, LucideIcon> = {
   "why-height": ArrowUpToLine,
@@ -81,6 +81,7 @@ function Dock() {
   const [text, setText] = useState("");
   const [aiOff, setAiOff] = useState(false);
   const mobile = useMedia(MOBILE_QUERY);
+  const { locale, t } = useI18n();
   const { input, selectedDesign, ring, result } = useFeasibility();
   const plotAreaSqm = result?.ok ? result.metrics.plotAreaSqm : null;
   const extras = useExtras(input, ring, plotAreaSqm);
@@ -88,6 +89,8 @@ function Dock() {
   const hasPin = useStore((s) => s.pin !== null);
   // What the last question was sent with, for the code answer if the AI fails.
   const asked = useRef<{
+    /** The question as the code answers read it (a chip's English text). */
+    read: string;
     input: PlotInput | null;
     chip?: ChipId;
     designId?: string;
@@ -104,8 +107,7 @@ function Dock() {
       setMessages((all) => {
         // A half-streamed AI answer is replaced by the full code answer.
         const kept = all.at(-1)?.role === "assistant" ? all.slice(0, -1) : all;
-        const lastUser = [...kept].reverse().find((m) => m.role === "user");
-        return [...kept, localAnswer(lastUser ? textOf(lastUser) : "", a.input, { chip: a.chip, designId: a.designId, hasPin: a.hasPin, extras: a.extras, plotAreaSqm: a.plotAreaSqm })];
+        return [...kept, localAnswer(a.read, a.input, { chip: a.chip, designId: a.designId, hasPin: a.hasPin, extras: a.extras, plotAreaSqm: a.plotAreaSqm })];
       });
     },
   });
@@ -119,8 +121,10 @@ function Dock() {
     if (el && pinned.current) el.scrollTop = el.scrollHeight;
   }, [messages, status, open]);
 
-  function ask(question: string, chip?: ChipId) {
+  /** canonical: the English text of a chip, which the code answers read; the user sees `question`. */
+  function ask(question: string, chip?: ChipId, canonical?: string) {
     const q = question.trim();
+    const read = canonical ?? q;
     if (!q || busy) return;
     pinned.current = true;
     // "Go to Siam Square" or coordinates: look the place up and fly there, no model needed.
@@ -134,10 +138,10 @@ function Dock() {
     const byCode = chip === "make-plot" || chip === "find-land";
     if (aiOff || byCode) {
       const user: ChatMessage = { id: nextId(), role: "user", parts: [{ type: "text", text: q }] };
-      setMessages([...messages, user, localAnswer(q, input, { chip, designId, hasPin, extras, plotAreaSqm, busy: aiOff && !byCode })]);
+      setMessages([...messages, user, localAnswer(read, input, { chip, designId, hasPin, extras, plotAreaSqm, busy: aiOff && !byCode })]);
     } else {
-      asked.current = { input, chip, designId, hasPin, extras, plotAreaSqm };
-      void sendMessage({ text: q }, { body: { input, designId, hasPin, site: extras.site, value: extras.value } });
+      asked.current = { read, input, chip, designId, hasPin, extras, plotAreaSqm };
+      void sendMessage({ text: q }, { body: { input, designId, hasPin, site: extras.site, value: extras.value, locale } });
     }
     setText("");
   }
@@ -190,12 +194,12 @@ function Dock() {
           <span className="grid size-7 place-items-center rounded-full bg-primary-foreground/15">
             <MessageCircle className="size-4" aria-hidden />
           </span>
-          Ask about this plot
+          {t("chat.launcher")}
         </motion.button>
       ) : (
         <motion.section
           key="panel"
-          aria-label="Chat about this plot"
+          aria-label={t("chat.panel")}
           initial={{ opacity: 0, y: 16, scale: 0.98 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 12, scale: 0.98 }}
@@ -212,19 +216,19 @@ function Dock() {
           <header className="flex items-center gap-3 border-b px-4 py-3">
             <AssistantAvatar size={32} />
             <div className="min-w-0 flex-1">
-              <p className="font-heading text-[15px] leading-tight font-bold tracking-tight">Ask about this plot</p>
+              <p className="font-heading text-[15px] leading-tight font-bold tracking-tight">{t("chat.title")}</p>
               <p className="truncate text-xs text-muted-foreground">
                 {!selectedDesign
-                  ? "Draw a plot to start"
+                  ? t("chat.drawToStart")
                   : selectedDesign.id === "envelope-reference"
-                    ? "About this plot"
-                    : `About ${selectedDesign.name}`}
+                    ? t("chat.aboutPlot")
+                    : t("chat.about", { name: designName(selectedDesign.name, locale) })}
               </p>
             </div>
             <button
               type="button"
               onClick={() => setOpen(false)}
-              aria-label="Close chat"
+              aria-label={t("chat.close")}
               className="grid size-8 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
               <X className="size-4" aria-hidden />
@@ -243,13 +247,11 @@ function Dock() {
             {messages.length === 0 ? (
               <div className="space-y-4">
                 <Empty>
-                  {input
-                    ? "Ask why a limit applies, what a wider road would change, or which permits you need. Every answer cites the rule it comes from."
-                    : `No plot yet. I can make one ${hasPin ? "at your pin" : "in the middle of the map"}, facing the nearest road, or you can draw your own.`}
+                  {input ? t("chat.empty") : t(hasPin ? "chat.emptyNoPlot.pin" : "chat.emptyNoPlot.here")}
                 </Empty>
                 <div className="space-y-2">
                   {chips.map((c) => (
-                    <ChipCard key={c.label} chip={c} disabled={busy} onPick={() => ask(c.label, c.id)} />
+                    <ChipCard key={c.label} chip={c} disabled={busy} onPick={() => ask(t(c.msg.key, c.msg.vars), c.id, c.label)} />
                   ))}
                 </div>
               </div>
@@ -274,11 +276,11 @@ function Dock() {
                     key={c.label}
                     type="button"
                     disabled={busy}
-                    onClick={() => ask(c.label, c.id)}
+                    onClick={() => ask(t(c.msg.key, c.msg.vars), c.id, c.label)}
                     className="flex shrink-0 items-center gap-1.5 rounded-full border bg-background px-2.5 py-1 text-xs whitespace-nowrap transition-colors hover:border-primary/40 hover:bg-primary/5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50"
                   >
                     <Icon className="size-3.5 text-primary" aria-hidden />
-                    {c.label}
+                    {t(c.msg.key, c.msg.vars)}
                   </button>
                 );
               })}
@@ -293,26 +295,26 @@ function Dock() {
             }}
           >
             <label htmlFor="chat-q" className="sr-only">
-              Your question
+              {t("chat.question")}
             </label>
             <input
               id="chat-q"
               value={text}
               onChange={(e) => setText(e.target.value)}
               maxLength={MAX_INPUT_CHARS}
-              placeholder={aiOff ? "AI is busy. Pick a question above." : input ? "Ask about this plot" : "Make a 1 rai plot here"}
+              placeholder={t(aiOff ? "chat.placeholderBusy" : input ? "chat.placeholder" : "chat.placeholderNoPlot")}
               className="min-w-0 flex-1 rounded-full border bg-background px-4 py-2 text-sm outline-none transition-shadow placeholder:text-muted-foreground focus-visible:border-primary/50 focus-visible:ring-2 focus-visible:ring-ring/30 max-md:text-base"
             />
             <button
               type="submit"
               disabled={busy || !text.trim()}
-              aria-label="Send"
+              aria-label={t("chat.send")}
               className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground transition-[filter,opacity] hover:brightness-110 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none disabled:opacity-40"
             >
               <SendHorizontal className="size-4" aria-hidden />
             </button>
           </form>
-          <p className="border-t bg-muted/50 px-4 py-1.5 text-[11px] text-muted-foreground">{NOT_ADVICE}</p>
+          <p className="border-t bg-muted/50 px-4 py-1.5 text-[11px] text-muted-foreground">{t("chat.notAdvice")}</p>
         </motion.section>
       )}
     </AnimatePresence>
@@ -329,6 +331,7 @@ function Empty({ children }: { children: React.ReactNode }) {
 }
 
 function ChipCard({ chip, disabled, onPick }: { chip: Chip; disabled: boolean; onPick: () => void }) {
+  const { t } = useI18n();
   const Icon = CHIP_ICON[chip.id];
   return (
     <button
@@ -340,14 +343,15 @@ function ChipCard({ chip, disabled, onPick }: { chip: Chip; disabled: boolean; o
       <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
         <Icon className="size-4" aria-hidden />
       </span>
-      <span className="min-w-0 flex-1 font-medium">{chip.label}</span>
+      <span className="min-w-0 flex-1 font-medium">{t(chip.msg.key, chip.msg.vars)}</span>
       <ChevronRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" aria-hidden />
     </button>
   );
 }
 
 /** Three dots and a status line while the answer is on its way. */
-function Typing({ label = "Reading the rules for this plot..." }: { label?: string }) {
+function Typing({ label }: { label?: string }) {
+  const { t } = useI18n();
   return (
     <div className="flex gap-3" role="status">
       <AssistantAvatar size={28} />
@@ -362,7 +366,7 @@ function Typing({ label = "Reading the rules for this plot..." }: { label?: stri
             />
           ))}
         </span>
-        <span className="text-xs">{label}</span>
+        <span className="text-xs">{label ?? t("chat.reading")}</span>
       </div>
     </div>
   );
@@ -400,6 +404,7 @@ function localAnswer(
 }
 
 function Message({ message, input, streaming }: { message: ChatMessage; input: PlotInput | null; streaming: boolean }) {
+  const { t } = useI18n();
   if (message.role === "user") {
     return (
       <div className="flex justify-end">
@@ -419,7 +424,7 @@ function Message({ message, input, streaming }: { message: ChatMessage; input: P
         {fallback && (
           <p className="inline-flex items-center gap-1.5 rounded-full border border-soon/50 bg-soon/10 px-2.5 py-0.5 text-[11px] font-medium text-[color:oklch(0.5_0.13_65)] dark:text-[color:var(--soon)]">
             <TriangleAlert className="size-3" aria-hidden />
-            AI busy, answered from the rules
+            {t("chat.aiBusy")}
           </p>
         )}
         {message.parts.map((p, i) => {
@@ -446,7 +451,7 @@ function Message({ message, input, streaming }: { message: ChatMessage; input: P
               return null;
           }
         })}
-        {streaming && runningTool && !text && <Typing label="Rerunning the engine with your change..." />}
+        {streaming && runningTool && !text && <Typing label={t("chat.rerunning")} />}
         {streaming && !text && !runningTool && <Typing />}
         {!streaming && text && <CopyButton text={text} />}
       </div>
@@ -455,6 +460,7 @@ function Message({ message, input, streaming }: { message: ChatMessage; input: P
 }
 
 function CopyButton({ text }: { text: string }) {
+  const { t } = useI18n();
   const [done, setDone] = useState(false);
   return (
     <button
@@ -462,24 +468,25 @@ function CopyButton({ text }: { text: string }) {
       onClick={async () => {
         await navigator.clipboard.writeText(text);
         setDone(true);
-        toast("Answer copied");
+        toast(t("chat.answerCopied"));
         setTimeout(() => setDone(false), 1500);
       }}
-      aria-label="Copy answer"
+      aria-label={t("chat.copyAnswer")}
       className="-ml-1.5 inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
     >
       {done ? <Check className="size-3" aria-hidden /> : <Copy className="size-3" aria-hidden />}
-      {done ? "Copied" : "Copy"}
+      {done ? t("chat.copied") : t("chat.copy")}
     </button>
   );
 }
 
 function Apply({ change, reason, input }: { change: InputChange; reason?: string; input: PlotInput | null }) {
+  const { locale, t } = useI18n();
   const applyInputs = useStore((s) => s.applyInputs);
   const [done, setDone] = useState(false);
   const label = [
     change.roadWidthM !== undefined && `road ${change.roadWidthM} m`,
-    change.buildingType && USES[change.buildingType].label.toLowerCase(),
+    change.buildingType && typeName(change.buildingType, locale).toLowerCase(),
     change.disabledRules && (change.disabledRules.length ? `rules off: ${change.disabledRules.join(", ")}` : "all rules on"),
   ]
     .filter(Boolean)
@@ -488,7 +495,7 @@ function Apply({ change, reason, input }: { change: InputChange; reason?: string
   return (
     <div className="flex items-center justify-between gap-3 rounded-2xl border border-primary/25 bg-primary/5 px-3 py-2 text-xs">
       <span className="min-w-0">
-        <span className="font-medium">Try {label}</span>
+        <span className="font-medium">{t("chat.try", { change: label })}</span>
         {reason && <span className="block text-muted-foreground">{reason}</span>}
       </span>
       <button
@@ -501,7 +508,7 @@ function Apply({ change, reason, input }: { change: InputChange; reason?: string
         }}
         className="shrink-0 rounded-full bg-primary px-3 py-1 font-medium text-primary-foreground transition-[filter] hover:brightness-110 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50"
       >
-        {done ? "Applied" : "Apply"}
+        {done ? t("chat.applied") : t("chat.apply")}
       </button>
     </div>
   );
