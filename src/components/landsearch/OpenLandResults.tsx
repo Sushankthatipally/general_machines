@@ -7,6 +7,7 @@ import { loadOpenLand } from "@/lib/landsearch/data";
 import { plotInputsFor, searchOpenLand, type OpenLandMatch, type OpenLandQuery } from "@/lib/landsearch/search";
 import { useLandSearch } from "@/lib/landsearch/state";
 import { useStore } from "@/lib/store";
+import type { LngLat } from "@/lib/types";
 
 /** Said on the list and on every result: open in map data is not vacant, and not for sale. */
 export const OPEN_LAND_CAVEAT = "Looks open in OpenStreetMap; check on site. Not a listing.";
@@ -19,11 +20,12 @@ const km = (x: number) => (x < 1000 ? `${n0(x)} m` : `${(Math.round(x / 100) / 1
  * Land that looks open in the map data, matching a size request. Each result can be shown on the
  * map (fly to and highlight) or used as the plot, which loads it like a drawn plot with its road edge.
  */
-export function OpenLandResults({ query }: { query: OpenLandQuery }) {
+export function OpenLandResults({ query, near }: { query: OpenLandQuery; near?: LngLat }) {
   const [state, setState] = useState<{ matches: OpenLandMatch[] } | { error: string } | null>(null);
   const [used, setUsed] = useState<string | null>(null);
   const focusId = useLandSearch((s) => s.focus?.id ?? null);
-  const key = JSON.stringify(query);
+  // query.excludeRing (the current plot, for "other open land like this") passes straight through.
+  const key = JSON.stringify(near ? { ...query, near } : query);
 
   useEffect(() => {
     let live = true;
@@ -44,6 +46,8 @@ export function OpenLandResults({ query }: { query: OpenLandQuery }) {
 
   function use(match: OpenLandMatch) {
     const s = useStore.getState();
+    // The same steps as a plot made at a pin: a new plot, so the best-fit building type applies.
+    s.markNewPlot();
     s.applyInputs(plotInputsFor(match));
     s.setPin(null);
     s.selectDesign(null);
@@ -66,7 +70,7 @@ export function OpenLandResults({ query }: { query: OpenLandQuery }) {
         </span>
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium">
-            {state && "matches" in state ? `${state.matches.length === 0 ? "No" : state.matches.length} open spots` : "Open land"}, {size}
+            {state && "matches" in state ? `${state.matches.length === 0 ? "No" : state.matches.length} open ${state.matches.length === 1 ? "spot" : "spots"}` : "Open land"}, {size}
           </p>
           <p className="text-muted-foreground">{OPEN_LAND_CAVEAT}</p>
         </div>
@@ -105,7 +109,8 @@ export function OpenLandResults({ query }: { query: OpenLandQuery }) {
                     </p>
                     <p className="flex items-center gap-1 text-muted-foreground">
                       <TrainFront className="size-3 shrink-0" aria-hidden />
-                      {p.station.network} {p.station.name}, {km(p.station.distanceM)} in a straight line
+                      {p.station.network} {p.station.name},{" "}
+                      {p.station.walkMin !== undefined ? `about ${p.station.walkMin} min walk` : `${km(p.station.distanceM)} in a straight line`}
                     </p>
                     {p.osm && <p className="text-muted-foreground">Mapped in OSM as: {p.osm.join(", ")}</p>}
                     <p className="text-[11px] text-muted-foreground/80">{OPEN_LAND_CAVEAT}</p>
