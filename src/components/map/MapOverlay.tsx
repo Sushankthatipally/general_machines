@@ -7,7 +7,7 @@ import type { LngLat } from "@/lib/types";
 import { COLORS } from "./layers";
 import { useFeasibility } from "../use-feasibility";
 import type { HoverInfo } from "./PlotMap";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Check, Eye, EyeOff, Focus, Globe, Keyboard, Layers as LayersLucide, Link2, Orbit } from "lucide-react";
 import { EASE, rise } from "../motion";
@@ -306,7 +306,7 @@ function LayerRow({ layer, label, swatch }: { layer: keyof Layers; label: string
         aria-pressed={on}
         onClick={() => setLayer(layer, !on)}
         title={on ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
-        className="group flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-muted"
+        className="group flex w-full items-center gap-2 rounded-lg px-1.5 py-0.5 text-left transition-colors hover:bg-muted"
       >
         <span className={`flex w-4 justify-center transition-opacity ${on ? "" : "opacity-35"}`}>{swatch}</span>
         <span className={`flex-1 transition-colors ${on ? "text-foreground" : "text-muted-foreground/70 line-through decoration-muted-foreground/40"}`}>
@@ -331,12 +331,12 @@ export function Legend({ withViews = true }: { withViews?: boolean }) {
   const disabled = useStore((s) => s.disabledRules.length > 0);
   const setPhotoreal = useStore((s) => s.setPhotoreal);
   return (
-    <div className="pointer-events-auto glass w-60 rounded-2xl border p-3 text-xs shadow-sm">
+    <div className="pointer-events-auto glass max-h-[min(60vh,420px)] w-56 overflow-y-auto rounded-2xl border p-2.5 text-xs shadow-sm">
       {withViews && <ViewSwitcher />}
       <button
         type="button"
         onClick={() => setPhotoreal(true)}
-        className={`mb-3 inline-flex w-full items-center justify-center gap-1.5 rounded-full border bg-card px-3 py-1.5 text-xs font-medium transition-colors hover:bg-muted ${withViews ? "-mt-1" : ""}`}
+        className={`mb-2 inline-flex w-full items-center justify-center gap-1.5 rounded-full border bg-card px-3 py-1 text-xs font-medium transition-colors hover:bg-muted ${withViews ? "-mt-1" : ""}`}
       >
         <Globe size={14} aria-hidden="true" /> Photoreal 3D
       </button>
@@ -379,11 +379,31 @@ const LAYERS_OPEN_KEY = "plotline.layers-open";
  */
 export function LayersButton({ withViews = false }: { withViews?: boolean }) {
   const hasPlot = useStore((s) => s.ring.length >= 3);
+  const drawing = useStore((s) => s.mode === "drawing");
   const mounted = useMounted();
   const [chosen, setChosen] = useState<boolean | null>(null);
+  // Closed for now by drawing or a click on the map; not saved, so the next visit opens as the user left it.
+  const [dismissed, setDismissed] = useState(false);
   const stored = mounted && chosen === null ? readOpen() : chosen;
-  const open = stored ?? !hasPlot;
+  const open = !dismissed && !drawing && (stored ?? !hasPlot);
+  // Starting to draw closes it until the user opens it again.
+  useEffect(
+    () =>
+      useStore.subscribe((s, prev) => {
+        if (s.mode === "drawing" && prev.mode !== "drawing") setDismissed(true);
+      }),
+    [],
+  );
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if ((e.target as Element | null)?.closest?.(".maplibregl-canvas")) setDismissed(true);
+    };
+    document.addEventListener("pointerdown", onDown, true);
+    return () => document.removeEventListener("pointerdown", onDown, true);
+  }, [open]);
   const toggle = () => {
+    setDismissed(false);
     setChosen(!open);
     try {
       localStorage.setItem(LAYERS_OPEN_KEY, open ? "0" : "1");
