@@ -1,0 +1,251 @@
+{
+  "round": "Treasury Department round 2566-2569 (1 Jan 2023 to 31 Dec 2026), reportedly extended to 31 Dec 2027",
+  "roads": [
+    {
+      "nameTh": "ถนนสามเสน",
+      "nameEn": "Samsen Road",
+      "appraisalPerSqWah": 260000,
+      "basis": "Highest segment of the road, Phra Nakhon, Dusit and Phaya Thai district group",
+      "confidence": "secondary",
+      "sourceIds": [
+        "matichon-2022",
+        "nation-extension"
+      ],
+      "round": "2566-2569"
+    },
+    {
+      "nameTh": "ถนนราชวิถี",
+      "nameEn": "Ratchawithi Road",
+      "appraisalPerSqWah": 300000,
+      "basis": "Highest segment of the road, Din Daeng and Ratchathewi group",
+      "confidence": "secondary",
+      "sourceIds": [
+        "matichon-2022",
+        "nation-extension"
+      ],
+      "round": "2566-2569"
+    },
+    {
+      "nameTh": "ถนนพหลโยธิน",
+      "nameEn": "Phahonyothin Road",
+      "appraisalPerSqWah": 500000,
+      "basis": "Victory Monument to Saphan Khwai to Khlong Bang Sue",
+      "confidence": "secondary",
+      "sourceIds": [
+        "matichon-2022",
+        "nation-extension"
+      ],
+      "round": "2566-2569"
+    },
+    {
+      "nameTh": "ถนนพญาไท",
+      "nameEn": "Phaya Thai Road",
+      "appraisalPerSqWah": 500000,
+      "basis": "Highest segment of the road",
+      "confidence": "secondary",
+      "sourceIds": [
+        "matichon-2022",
+        "nation-extension"
+      ],
+      "round": "2566-2569"
+    },
+    {
+      "nameTh": "ถนนจรัญสนิทวงศ์",
+      "nameEn": "Charan Sanitwong Road",
+      "appraisalPerSqWah": 200000,
+      "basis": "Highest segment of the road, Bangkok Noi and Bang Phlat group",
+      "confidence": "secondary",
+      "sourceIds": [
+        "matichon-2022",
+        "nation-extension"
+      ],
+      "round": "2566-2569"
+    }
+  ],
+  "market": {
+    "area": "Phaya Thai and Samsen Nai side streets (Pradiphat, Ari, Saphan Khwai)",
+    "unit": "THB per sq wah",
+    "low": 275000,
+    "mid": 400000,
+    "high": 550000,
+    "asOf": "2026-12",
+    "confidence": "listing",
+    "note": "Asking prices from listings near the demo area. Closed prices are usually lower and public closed deals for these streets were not found. The prime Phaya Thai area is quoted at 1,800,000 asking by Colliers (Oct 2025) and does not describe side streets.",
+    "sourceIds": [
+      "listing-pradiphat",
+      "listing-phahon",
+      "colliers-2025"
+    ]
+  },
+  "construction": {
+    "condo": {
+      "unit": "THB per sqm of gross floor area",
+      "low": 28000,
+      "mid": 33000,
+      "high": 40000,
+      "asOf": "2026-12",
+      "confidence": "assumption",
+      "note": "No public source found. Placeholder in the range of the office benchmark. Replace with your quantity surveyor's figure.",
+      "sourceIds": [
+        "tractus-boi"
+      ]
+    },
+    "mixed-use": {
+      "unit": "THB per sqm of gross floor area",
+      "low": 30000,
+      "mid": 35000,
+      "high": 42000,
+      "asOf": "2026-12",
+      "confidence": "assumption",
+      "note": "No public source found. Placeholder.",
+      "sourceIds": [
+        "tractus-boi"
+      ]
+    },
+    "office": {
+      "unit": "THB per sqm of gross floor area",
+      "low": 30000,
+      "mid": 32500,
+      "high": 35000,
+      "asOf": "2025-09",
+      "confidence": "secondary",
+      "note": "High quality office, includes common air conditioning, electrics and sanitary work.",
+      "sourceIds": [
+        "tractus-boi"
+      ]
+    },
+    "hotel": {
+      "unit": "THB per sqm of gross floor area",
+      "low": 38000,
+      "mid": 48000,
+      "high": 60000,
+      "asOf": "2026-12",
+      "confidence": "assumption",
+      "note": "No public source found. Placeholder, hotels cost more than offices because of fit-out.",
+      "sourceIds": [
+        "tractus-boi"
+      ]
+    },
+    "serviced-apartment": {
+      "unit": "THB per sqm of gross floor area",
+      "low": 30000,
+      "mid": 35000,
+      "high": 42000,
+      "asOf": "2026-12",
+      "confidence": "assumption",
+      "note": "No public source found. Placeholder.",
+      "sourceIds": [
+        "tractus-boi"
+      ]
+    }
+  },
+  "sellingPrice": {
+    "condo": {
+      "unit": "THB per sqm of sellable area",
+      "low": 106000,
+      "mid": 140000,
+      "high": 190000,
+      "asOf": "2025-12",
+      "confidence": "assumption",
+      "note": "Low end is the CBRE Q4 2025 midtown and suburban off-plan asking average. Mid and high are placeholders for a rail-adjacent site and not a quote. Developer price lists for the exact street should replace them.",
+      "sourceIds": [
+        "cbre-q4-2025"
+      ]
+    },
+    "mixed-use": {
+      "unit": "THB per sqm of residential sellable area",
+      "low": 106000,
+      "mid": 140000,
+      "high": 190000,
+      "asOf": "2025-12",
+      "confidence": "assumption",
+      "note": "Same placeholder as condo. Retail is not priced.",
+      "sourceIds": [
+        "cbre-q4-2025"
+      ]
+    }
+  },
+  "fees": {
+    "transferFeePct": 0.02,
+    "specificBusinessTaxPct": 0.033,
+    "stampDutyPct": 0.005,
+    "note": "Transfer fee is 2 percent of the appraised value. Specific business tax (3.3 percent, of the higher of appraised value and price) applies when the land is held under 5 years, otherwise stamp duty of 0.5 percent applies. Only the transfer fee is included in the pro forma.",
+    "sourceIds": [
+      "transfer-fees"
+    ]
+  },
+  "sources": [
+    {
+      "id": "matichon-2022",
+      "title": "Treasury land appraisal, new round 2566-2569, highest price per road by district group (Bangkok)",
+      "publisher": "Matichon Online via LINE TODAY",
+      "url": "https://today.line.me/th/v3/article/wJlj78E",
+      "date": "2022-12-23",
+      "note": "Secondary report of the Treasury announcement. Gives the highest rate per road, not every segment."
+    },
+    {
+      "id": "nation-extension",
+      "title": "Thailand reportedly delays new land appraisals until 2028",
+      "publisher": "The Nation",
+      "url": "https://www.nationthailand.com/business/property/40074299",
+      "date": "2026-12-05",
+      "note": "Reports the 2023-2026 schedule stays in force to 31 Dec 2027, citing Thansettakij. Not yet confirmed on a Treasury page we could open."
+    },
+    {
+      "id": "treasury-portal",
+      "title": "Treasury Department land appraisal lookup",
+      "publisher": "Treasury Department",
+      "url": "https://assessprice.treasury.go.th/",
+      "date": "2026-12-17",
+      "note": "Official lookup. On 2026-12-17 it answered from a non-Thai IP but showed only a notice that the system is closed for maintenance, so no road rates could be read from it."
+    },
+    {
+      "id": "colliers-2025",
+      "title": "Bangkok land prices remain red-hot, Colliers reports record highs (top 10 asking prices, Phaya Thai 1,800,000 per sq wah)",
+      "publisher": "The Nation, quoting Colliers Thailand",
+      "url": "https://www.nationthailand.com/business/property/40057148",
+      "date": "2025-10-22",
+      "note": "Asking price for the prime Phaya Thai area, not side streets."
+    },
+    {
+      "id": "listing-pradiphat",
+      "title": "Land listing, Pradiphat Road, Samsen Nai, Phaya Thai: 277,704 to 350,000 per sq wah",
+      "publisher": "Property listing sites (search result)",
+      "url": "https://www.meezub.com/lands-for-sale/bangkok/phaya-thai/samsen-nai/size-0-200-sqw/",
+      "date": "2026-12",
+      "note": "Asking prices, not closed deals."
+    },
+    {
+      "id": "listing-phahon",
+      "title": "Land listings near BTS Ari and Saphan Khwai: Phahonyothin 9 about 550,000, Soi Rajakru about 400,000 per sq wah",
+      "publisher": "Property listing sites (search result)",
+      "url": "https://www.teedin108.com/land/view/2726397/",
+      "date": "2026-12",
+      "note": "Asking prices, not closed deals."
+    },
+    {
+      "id": "tractus-boi",
+      "title": "Typical costs of starting and operating a business: office construction, high quality, THB 30,000 to 35,000 per sqm",
+      "publisher": "Tractus Asia table hosted by BOI (updated Sep 2025)",
+      "url": "https://www.boi.go.th/un/typical_costs_of_starting_and_operating_a_business_nonboi",
+      "date": "2025-09",
+      "note": "Figure read from a search result. The page blocks scripted access, so we did not open it ourselves."
+    },
+    {
+      "id": "cbre-q4-2025",
+      "title": "Bangkok Overall Figures Q4 2025: midtown and suburban off-plan condo asking price THB 106,437 per sqm",
+      "publisher": "CBRE",
+      "url": "https://www.cbre.com/insights/figures/bangkok-overall-figures-q4-2025",
+      "date": "2025-12",
+      "note": "Figure read from a search result. The page blocks scripted access. Asking price on a city-wide midtown and suburban basis."
+    },
+    {
+      "id": "transfer-fees",
+      "title": "Land and building taxes and fees: transfer fee 2 percent of appraised value, specific business tax 3.3 percent",
+      "publisher": "Krungsri The Coach",
+      "url": "https://www.krungsri.com/th/krungsri-the-coach/loan/mortgages/land-and-building-tax",
+      "date": "2026",
+      "note": "Secondary explainer of the Land Code and Revenue Code rules. Relief measures (for example a 0.01 percent transfer fee for qualifying homes) are time limited and not modelled."
+    }
+  ]
+}
