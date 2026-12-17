@@ -5,7 +5,8 @@
 import type { Frontage } from "../geometry/frontage";
 import { shapeArea, type PlotGeom, type Shape } from "../geometry/shape";
 import { createSlicer, type Depths, type Slicer } from "../geometry/slicer";
-import type { Assumptions, BuildingTypeId, Regime, RuleId, RuleResult, UnitMixEntry } from "../types";
+import type { Assumptions, BuildingTypeId, LngLat, Regime, RuleId, RuleResult, UnitMixEntry } from "../types";
+import { STATIONS } from "./stations";
 import {
   RULES,
   USES,
@@ -42,6 +43,53 @@ export interface Context {
   assumptions: Assumptions;
   /** Residential unit mix in use; absent when one average unit size is used instead. */
   unitMix?: UnitMixEntry[];
+  /** Nearest mass-transit station to the plot's centre. */
+  station?: NearestStation;
+}
+
+export interface NearestStation {
+  network: string;
+  name: string;
+  distanceM: number;
+}
+
+/** Nearest station to a point, by straight-line distance in metres (flat-earth, fine at city scale). */
+export function nearestStation([lng, lat]: LngLat): NearestStation {
+  const kx = 111_320 * Math.cos((lat * Math.PI) / 180);
+  const ky = 110_574;
+  let best: NearestStation = { network: "", name: "", distanceM: Infinity };
+  for (const [network, name, slng, slat] of STATIONS) {
+    const d = Math.hypot((slng - lng) * kx, (slat - lat) * ky);
+    if (d < best.distanceM) best = { network, name, distanceM: d };
+  }
+  return best;
+}
+
+/** True when the plot's centre is within 500 m of a station (clause 15 (8), (11), (12)). */
+export function nearStation(ctx: Context): boolean {
+  return !!ctx.station && ctx.station.distanceM <= Y8.stationM;
+}
+
+/** "350 m" or "1.2 km". */
+export function distanceText(m: number): string {
+  return m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`;
+}
+
+/** "within 500 m of Asok (350 m)" or "the nearest station, Asok, is 1.2 km away". */
+export function stationText(ctx: Context): string {
+  const s = ctx.station;
+  if (!s) return "no station data";
+  return nearStation(ctx) ? `within 500 m of ${s.name} (${distanceText(s.distanceM)})` : `the nearest station, ${s.name}, is ${distanceText(s.distanceM)} away`;
+}
+
+/** Office floor area allowed here: up to 10,000 sqm near a station, else by road width (clause 15 (12)). */
+export function officeCapFor(ctx: Context): number {
+  return nearStation(ctx) ? Y8.officeTiers[0].maxSqm : officeCapSqm(widestRoadM(ctx));
+}
+
+/** Shop floor area allowed here: no limit near a station, else by road width (clause 15 (11)). */
+export function commerceCapFor(ctx: Context): number {
+  return nearStation(ctx) ? Infinity : commerceCapSqm(widestRoadM(ctx));
 }
 
 export interface LocalSlice {
@@ -205,13 +253,13 @@ export function widestRoadM(ctx: Context): number {
 
 /** Largest hotel floor area on this plot's road: no limit from 16 m, else 50 rooms' worth. */
 export function hotelCapSqm(ctx: Context): number {
-  return widestRoadM(ctx) >= Y8.hotel.roadM ? Infinity : hotelSmallCapSqm(ctx.assumptions.avgUnitSqm, ctx.assumptions.netToGross);
+  return widestRoadM(ctx) >= Y8.hotel.roadM || nearStation(ctx) ? Infinity : hotelSmallCapSqm(ctx.assumptions.avgUnitSqm, ctx.assumptions.netToGross);
 }
 
 /** Total floor area the zone allows for this building type: FAR, the office road tier, or the hotel room limit. */
 export function zoneCapSqm(ctx: Context, plotAreaSqm: number): number {
   const far = Y8.far * plotAreaSqm;
-  if (ctx.buildingType === "office") return Math.min(far, officeCapSqm(widestRoadM(ctx)));
+  if (ctx.buildingType === "office") return Math.min(far, officeCapFor(ctx));
   if (ctx.buildingType === "hotel") return Math.min(far, hotelCapSqm(ctx));
   return far;
 }
@@ -225,12 +273,12 @@ export interface FloorAreaCap {
   reason: string;
 }
 
-function officeReason(w: number): string {
-  const cap = officeCapSqm(w);
+function officeReason(ctx: Context): string {
+  const w = widestRoadM(ctx);
+  const cap = officeCapFor(ctx);
   const next = [...Y8.officeTiers].reverse().find((t) => t.roadM > w);
-  return next
-    ? `Up to ${fmt0(cap)} sqm on a ${fmt1(w)} m road; more needs a ${next.roadM} m road.`
-    : `Up to ${fmt0(cap)} sqm, the most an office may have in ย.8.`;
+  if (nearStation(ctx) || !next) return `Up to ${fmt0(cap)} sqm, the most an office may have in ย.8.`;
+  return `Up to ${fmt0(cap)} sqm on a ${fmt1(w)} m road; more needs a ${next.roadM} m road or a station within 500 m, and ${stationText(ctx)}.`;
 }
 
 /** The total floor area any design can reach on this plot, and the rule that sets it. */
@@ -256,7 +304,7 @@ export function floorAreaCap(ctx: Context, plotAreaSqm: number, status: Frontage
   const options: Omit<FloorAreaCap, "farSqm">[] = [
     { sqm: farSqm, ruleId: "far", reason: `FAR ${Y8.far} on ${fmt0(plotAreaSqm)} sqm of land.` },
     ...(ctx.buildingType === "office"
-      ? [{ sqm: officeCapSqm(w), ruleId: "office-floor-area", reason: officeReason(w) }]
+      ? [{ sqm: officeCapFor(ctx), ruleId: "office-floor-area", reason: officeReason(ctx) }]
       : []),
     ...(ctx.buildingType === "hotel"
       ? [
@@ -264,7 +312,7 @@ export function floorAreaCap(ctx: Context, plotAreaSqm: number, status: Frontage
             sqm: hotelCapSqm(ctx),
             ruleId: "hotel-rooms",
             reason: ctx.frontages.length
-              ? `Over ${Y8.hotel.maxRooms} rooms needs a ${Y8.hotel.roadM} m road; this road is ${fmt1(w)} m, so ${Y8.hotel.maxRooms} rooms at most.`
+              ? `Over ${Y8.hotel.maxRooms} rooms needs a ${Y8.hotel.roadM} m road or a station within 500 m; this road is ${fmt1(w)} m and ${stationText(ctx)}, so ${Y8.hotel.maxRooms} rooms at most.`
               : `Up to ${Y8.hotel.maxRooms} rooms until you pick the road your plot faces.`,
           },
         ]
@@ -364,20 +412,25 @@ export function evaluateRules(ctx: Context, plotAreaSqm: number, status: Frontag
       : {
           ruleId: "office-floor-area",
           status: "info",
-          valueText: `max ${fmt0(officeCapSqm(widestRoadM(ctx)))} sqm on a ${fmt1(widestRoadM(ctx))} m road`,
-          detail: "A station within 500 m would allow up to 10,000 sqm; not checked.",
+          valueText: nearStation(ctx)
+            ? `max ${fmt0(officeCapFor(ctx))} sqm: ${stationText(ctx)}`
+            : `max ${fmt0(officeCapFor(ctx))} sqm on a ${fmt1(widestRoadM(ctx))} m road`,
         },
-    "office-station": { ruleId: "office-station", status: "info", valueText: "Not checked: no station data" },
+    "office-station": nearStation(ctx)
+      ? { ruleId: "office-station", status: "pass", valueText: `Within 500 m of ${ctx.station!.name} (${distanceText(ctx.station!.distanceM)}): up to 10,000 sqm` }
+      : { ruleId: "office-station", status: "info", valueText: `Not near a station: ${stationText(ctx)}` },
     "hotel-rooms": noRoad
       ? { ruleId: "hotel-rooms", status: "needs-input", valueText: "Up to 50 rooms until a road is picked" }
       : widestRoadM(ctx) >= Y8.hotel.roadM
         ? { ruleId: "hotel-rooms", status: "pass", valueText: `Over 50 rooms allowed on a ${fmt1(widestRoadM(ctx))} m road` }
-        : {
-            ruleId: "hotel-rooms",
-            status: "info",
-            valueText: `Up to 50 rooms (${fmt0(hotelCapSqm(ctx))} sqm) on a ${fmt1(widestRoadM(ctx))} m road`,
-            detail: "A station within 500 m would allow more; not checked.",
-          },
+        : nearStation(ctx)
+          ? { ruleId: "hotel-rooms", status: "pass", valueText: `Over 50 rooms allowed: ${stationText(ctx)}` }
+          : {
+              ruleId: "hotel-rooms",
+              status: "info",
+              valueText: `Up to 50 rooms (${fmt0(hotelCapSqm(ctx))} sqm) on a ${fmt1(widestRoadM(ctx))} m road`,
+              detail: `More needs a 16 m road or a station within 500 m; ${stationText(ctx)}.`,
+            },
     "hotel-parking": { ruleId: "hotel-parking", status: "info", valueText: "Not counted: check by hand" },
     "hotel-eia": { ruleId: "hotel-eia", status: "info", valueText: "Likely needed from 80 rooms, check" },
     "commerce-floor-area": noRoad
@@ -385,15 +438,17 @@ export function evaluateRules(ctx: Context, plotAreaSqm: number, status: Frontag
       : {
           ruleId: "commerce-floor-area",
           status: "info",
-          valueText: Number.isFinite(commerceCapSqm(widestRoadM(ctx)))
-            ? `Shops up to ${fmt0(commerceCapSqm(widestRoadM(ctx)))} sqm on a ${fmt1(widestRoadM(ctx))} m road`
-            : `No shop size limit on a ${fmt1(widestRoadM(ctx))} m road`,
+          valueText: nearStation(ctx)
+            ? `No shop size limit: ${stationText(ctx)}`
+            : Number.isFinite(commerceCapFor(ctx))
+              ? `Shops up to ${fmt0(commerceCapFor(ctx))} sqm on a ${fmt1(widestRoadM(ctx))} m road`
+              : `No shop size limit on a ${fmt1(widestRoadM(ctx))} m road`,
         },
     "serviced-licence": {
       ruleId: "serviced-licence",
       status: "info",
       valueText: "Not checked: stays under a month need a hotel licence",
-      detail: "With a hotel licence, over 50 rooms needs a 16 m road.",
+      detail: "With a hotel licence, over 50 rooms needs a 16 m road or a station within 500 m.",
     },
     "parking-office": { ruleId: "parking-office", status: "info", valueText: "Not counted: check by hand" },
     "front-setback": noRoad

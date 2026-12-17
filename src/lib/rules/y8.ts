@@ -38,6 +38,8 @@ export const Y8 = {
     { roadM: 12, maxSqm: 2_000 },
     { roadM: 0, maxSqm: 1_000 },
   ],
+  /** Clause 15 (8), (11) and (12) lift their road conditions within this distance of a mass-transit station. */
+  stationM: 500,
   /** Hotels over this many rooms need a road of hotelRoadM or more (clause 15 (8)). */
   hotel: { maxRooms: 50, roadM: 16, eiaRooms: 80 },
   /** Commercial floor area by road (clause 15 (11)): over 5,000 sqm needs 16 m, over 10,000 sqm needs 30 m. */
@@ -252,7 +254,7 @@ export const RULES: RuleRecord[] = [
     nameTh: "สำนักงานภายในระยะ 500 เมตร จากสถานีรถไฟฟ้า",
     valueText: "Within 500 m of a station, up to 10,000 sqm on any road",
     whatItDoes:
-      "Gazette: หรือตั้งอยู่ภายในระยะ 500 เมตร จากบริเวณโดยรอบสถานีรถไฟฟ้าขนส่งมวลชน. Not checked: we have no station data, so the cap uses road width only.",
+      "Gazette: หรือตั้งอยู่ภายในระยะ 500 เมตร จากบริเวณโดยรอบสถานีรถไฟฟ้าขนส่งมวลชน. Checked from the distance between the plot's centre and the nearest BTS, MRT, Airport Rail Link or SRT Red Line station.",
     kind: "check",
     toggleable: false,
     appliesTo: ["office"],
@@ -451,7 +453,7 @@ export const RULES: RuleRecord[] = [
     nameTh: "โรงแรมที่มีห้องพักเกิน 50 ห้อง",
     valueText: "Up to 50 rooms on any road; more needs a 16 m road or a station within 500 m",
     whatItDoes:
-      "Gazette: โรงแรม ... ที่มีจำนวนห้องพักเกิน 50 ห้อง เว้นแต่ที่ตั้งอยู่ริมถนนสาธารณะที่มีขนาดเขตทางไม่น้อยกว่า 16 เมตร หรือตั้งอยู่ภายในระยะ 500 เมตร จากบริเวณโดยรอบสถานีรถไฟฟ้าขนส่งมวลชน. On a narrower road the hotel is capped at 50 rooms. The station is not checked: we have no station data.",
+      "Gazette: โรงแรม ... ที่มีจำนวนห้องพักเกิน 50 ห้อง เว้นแต่ที่ตั้งอยู่ริมถนนสาธารณะที่มีขนาดเขตทางไม่น้อยกว่า 16 เมตร หรือตั้งอยู่ภายในระยะ 500 เมตร จากบริเวณโดยรอบสถานีรถไฟฟ้าขนส่งมวลชน. On a narrower road and over 500 m from a station (measured from the plot's centre), the hotel is capped at 50 rooms.",
     kind: "check",
     toggleable: false,
     appliesTo: ["hotel"],
@@ -492,7 +494,7 @@ export const RULES: RuleRecord[] = [
     nameTh: "พาณิชยกรรมตามขนาดเขตทาง",
     valueText: "Up to 5,000 sqm on any road; 10,000 sqm on 16 m; more on 30 m",
     whatItDoes:
-      "Caps the shop floors of a mixed-use building. Gazette: การประกอบพาณิชยกรรมที่มีพื้นที่ประกอบการเกิน 5,000 ตารางเมตร เว้นแต่ (ก) ... ไม่เกิน 10,000 ตารางเมตร ... เขตทางไม่น้อยกว่า 16 เมตร; (ข) เกิน 10,000 ตารางเมตร ... 30 เมตร, or within 500 m of a station (not checked). We count the shop floors' total floor area as business area, which is stricter.",
+      "Caps the shop floors of a mixed-use building. Gazette: การประกอบพาณิชยกรรมที่มีพื้นที่ประกอบการเกิน 5,000 ตารางเมตร เว้นแต่ (ก) ... ไม่เกิน 10,000 ตารางเมตร ... เขตทางไม่น้อยกว่า 16 เมตร; (ข) เกิน 10,000 ตารางเมตร ... 30 เมตร, or within 500 m of a station (measured from the plot's centre), with no limit. We count the shop floors' total floor area as business area, which is stricter.",
     kind: "check",
     toggleable: false,
     appliesTo: ["mixed-use"],

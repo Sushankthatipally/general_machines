@@ -31,3 +31,9 @@ export function road(edgeIndex: number, widthM: number): RoadEdge {
 export function input(ring: [number, number][], roads: RoadEdge[], extra: Partial<PlotInput> = {}): PlotInput {
   return { ring: lngLat(ring), roads, buildingType: "condo", disabledRules: [], ...extra };
 }
+
+/** Like input, but with the ring in metres around another origin [lng, lat]. */
+export function inputAt(origin: LngLat, ring: [number, number][], roads: RoadEdge[], extra: Partial<PlotInput> = {}): PlotInput {
+  const f = makeFrame([origin]);
+  return { ring: ring.map(([x, y]) => f.toLngLat({ x, y })), roads, buildingType: "condo", disabledRules: [], ...extra };
+}

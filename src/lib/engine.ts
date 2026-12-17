@@ -7,7 +7,7 @@ import { buildFrontages } from "./geometry/frontage";
 import { preparePlot } from "./geometry/plot";
 import { generateDesigns } from "./design/generate";
 import { DEFAULT_UNIT_MIX, cleanMix } from "./design/units";
-import { toMulti, type Shape } from "./geometry/shape";
+import { shapeCentroid, toMulti, type Shape } from "./geometry/shape";
 import {
   defaultAssumptions,
   buildEnvelope,
@@ -15,6 +15,7 @@ import {
   floorAreaCap,
   frontageStatus,
   makeSlicers,
+  nearestStation,
   openSpaceNeeds,
   type Context,
   type LocalEnvelope,
@@ -64,6 +65,7 @@ export function computeFeasibility(input: PlotInput): EngineResult {
     buildingType: input.buildingType,
     disabled: new Set(input.disabledRules),
     assumptions: { ...defaultAssumptions(input.buildingType), ...input.assumptions },
+    station: nearestStation(frame.toLngLat(shapeCentroid(plot.shape))),
   };
   // Unit mix: the user's if usable, else one average size if that is all they set, else the default mix.
   let mixWarning: string | undefined;

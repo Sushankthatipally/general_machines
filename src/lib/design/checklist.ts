@@ -2,8 +2,19 @@
  * Pass/fail checklist for one design: one row per rule in the rule list, with the margin.
  */
 import { shapeArea, subtractShapes } from "../geometry/shape";
-import { cornerRelief, isOn, openSpaceNeeds, widestRoadM, type Context } from "../rules/evaluate";
-import { RULES, USES, Y8, clearSpaceM, commerceCapSqm, frontSetbackM, isLargeBuilding, officeCapSqm, sideSetbackM } from "../rules/y8";
+import {
+  commerceCapFor,
+  cornerRelief,
+  distanceText,
+  isOn,
+  nearStation,
+  officeCapFor,
+  openSpaceNeeds,
+  stationText,
+  widestRoadM,
+  type Context,
+} from "../rules/evaluate";
+import { RULES, USES, Y8, clearSpaceM, frontSetbackM, isLargeBuilding, sideSetbackM } from "../rules/y8";
 import type { Check, CheckStatus, RuleId, UnitMixEntry } from "../types";
 import type { DesignInputs, LocalDesign } from "./generate";
 import { unitsFor } from "./units";
@@ -32,7 +43,7 @@ export interface DesignSummary {
 
 /** Shop floors of a mixed-use design: the bottom floors, at most Y8.retailFloors, while their total stays within the commerce limit. */
 export function retailFloorIndexes(ctx: Context, floors: { index: number; areaSqm: number }[]): number[] {
-  const cap = commerceCapSqm(widestRoadM(ctx));
+  const cap = commerceCapFor(ctx);
   const out: number[] = [];
   let total = 0;
   for (const f of floors.slice(0, Y8.retailFloors)) {
@@ -53,7 +64,7 @@ export function checkDesign(ctx: Context, inp: DesignInputs, d: LocalDesign): De
   const needs = openSpaceNeeds(plot, gfa, largest, type);
   const road = widestRoadM(ctx);
   // Shops on the bottom floors of a mixed-use design; homes take the rest.
-  const retailCap = commerceCapSqm(road);
+  const retailCap = commerceCapFor(ctx);
   const shops = new Set(type === "mixed-use" ? retailFloorIndexes(ctx, d.floors) : []);
   const retailSqm = d.floors.filter((f) => shops.has(f.index)).reduce((s, f) => s + f.areaSqm, 0);
   // Units and rooms come from the floor area left for them; offices have neither.
@@ -65,7 +76,8 @@ export function checkDesign(ctx: Context, inp: DesignInputs, d: LocalDesign): De
   const large = isLargeBuilding(gfa, largest, d.heightM);
   const largeParking = counts !== "none" && large ? Math.ceil(gfa / Y8.largeBuilding.sqmPerSpace) : 0;
   const parking = Math.max(unitParking, largeParking);
-  const officeCap = officeCapSqm(road);
+  const officeCap = officeCapFor(ctx);
+  const near = nearStation(ctx);
   const highRise = d.heightM >= Y8.highRiseM;
   const veryLarge = gfa >= Y8.veryLargeSqm;
   const needsMr33 = highRise || veryLarge;
@@ -86,12 +98,16 @@ export function checkDesign(ctx: Context, inp: DesignInputs, d: LocalDesign): De
   const rows: Record<string, Omit<Check, "ruleId" | "label">> = {
     "land-use": { status: "pass", actual: USES[type].label, limit: "Allowed in ย.8" },
     "hotel-rooms": (() => {
-      const cap = road >= Y8.hotel.roadM ? Infinity : Y8.hotel.maxRooms;
+      const cap = road >= Y8.hotel.roadM || near ? Infinity : Y8.hotel.maxRooms;
       return {
         status: rooms <= cap ? ("pass" as const) : ("fail" as const),
         actual: `${n0(rooms)} rooms`,
-        limit: Number.isFinite(cap) ? `max ${cap} rooms on a ${n1(road)} m road` : `Over 50 rooms allowed on a ${n1(road)} m road`,
-        note: Number.isFinite(cap) ? "More needs a 16 m road or a station within 500 m; the station is not checked." : undefined,
+        limit: Number.isFinite(cap)
+          ? `max ${cap} rooms on a ${n1(road)} m road`
+          : road >= Y8.hotel.roadM
+            ? `Over 50 rooms allowed on a ${n1(road)} m road`
+            : `Over 50 rooms allowed ${stationText(ctx)}`,
+        note: Number.isFinite(cap) ? `More needs a 16 m road or a station within 500 m; ${stationText(ctx)}.` : undefined,
       };
     })(),
     "hotel-parking": { status: "not-checked", actual: "Not counted", limit: "Hotel parking rules", note: "Check hotel parking by hand." },
@@ -102,25 +118,38 @@ export function checkDesign(ctx: Context, inp: DesignInputs, d: LocalDesign): De
     "commerce-floor-area": {
       status: retailSqm <= retailCap ? "pass" : "fail",
       actual: `${n0(retailSqm)} sqm of shops`,
-      limit: Number.isFinite(retailCap) ? `max ${n0(retailCap)} sqm on a ${n1(road)} m road` : `No limit on a ${n1(road)} m road`,
-      note: "Capped by road width only. Within 500 m of a station allows more; not checked.",
+      limit: Number.isFinite(retailCap)
+        ? `max ${n0(retailCap)} sqm on a ${n1(road)} m road`
+        : near
+          ? `No limit ${stationText(ctx)}`
+          : `No limit on a ${n1(road)} m road`,
+      ...(Number.isFinite(retailCap) ? { note: `More needs a wider road or a station within 500 m; ${stationText(ctx)}.` } : {}),
     },
     "serviced-licence": {
       status: "not-checked",
       actual: `${n0(units)} units`,
       limit: "Monthly letting, or a hotel licence",
       note:
-        units > Y8.hotel.maxRooms && road < Y8.hotel.roadM
-          ? `With a hotel licence this would be over 50 rooms on a ${n1(road)} m road, which needs 16 m.`
+        units > Y8.hotel.maxRooms && road < Y8.hotel.roadM && !near
+          ? `With a hotel licence this would be over 50 rooms on a ${n1(road)} m road, which needs 16 m or a station within 500 m.`
           : "Stays under a month need a hotel licence.",
     },
     "office-floor-area": {
       status: gfa <= officeCap ? "pass" : "fail",
       actual: `${n0(gfa)} sqm`,
-      limit: `max ${n0(officeCap)} sqm on a ${n1(road)} m road`,
-      note: "Capped by road width only. Within 500 m of a station allows up to 10,000 sqm on any road; not checked.",
+      limit: near ? `max ${n0(officeCap)} sqm ${stationText(ctx)}` : `max ${n0(officeCap)} sqm on a ${n1(road)} m road`,
+      ...(near ? {} : { note: `A station within 500 m would allow up to 10,000 sqm; ${stationText(ctx)}.` }),
     },
-    "office-station": { status: "not-checked", actual: "Not checked", limit: "Within 500 m of a station", note: "We have no station data." },
+    "office-station": {
+      status: "pass",
+      actual: ctx.station
+        ? near
+          ? `Within 500 m of ${ctx.station.name} (${distanceText(ctx.station.distanceM)})`
+          : `Nearest station ${ctx.station.name} is ${distanceText(ctx.station.distanceM)} away`
+        : "No station data",
+      limit: "Within 500 m of a station allows up to 10,000 sqm",
+      note: "Measured in a straight line from the plot's centre to the station.",
+    },
     "parking-office": { status: "not-checked", actual: "Not counted", limit: "Office parking rules", note: "Check office parking by hand." },
     far: {
       status: gfa <= Y8.far * plot ? "pass" : "fail",
