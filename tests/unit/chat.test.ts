@@ -143,6 +143,8 @@ describe("fallback answers", () => {
     expect(a.text).toContain(eia.reason);
     expect(a.text).toContain(PERMITS_NOTE);
     expect(a.text).toContain(r.designs[0].name);
+    const numbers = [...a.text.matchAll(/^(\d+)\. /gm)].map((x) => Number(x[1]));
+    expect(numbers).toEqual(numbers.map((_, i) => i + 1));
   });
 
   it("matches permit questions to the permits chip", () => {

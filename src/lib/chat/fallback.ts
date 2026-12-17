@@ -122,7 +122,7 @@ function permits(input: PlotInput, r: Ok): Answer {
   const d = r.designs[0];
   const needed = steps
     .filter((s) => s.applies !== "no")
-    .map((s) => `${s.order}. ${s.title}${s.applies === "check" ? " (check)" : ""}, ${s.agency}: ${s.reason}`);
+    .map((s, i) => `${i + 1}. ${s.title}${s.applies === "check" ? " (check)" : ""}, ${s.agency}: ${s.reason}`);
   const skipped = steps.filter((s) => s.applies === "no").map((s) => s.title);
   return {
     text: [
