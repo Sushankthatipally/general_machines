@@ -1,19 +1,24 @@
 "use client";
 
+import { toast } from "sonner";
 import { useStore, type RoadEdgeDraft } from "@/lib/store";
 import type { LngLat } from "@/lib/types";
-import { COLORS } from "./layers";
+import { useTheme } from "next-themes";
+import { COLORS, THEME } from "./layers";
 import type { HoverInfo } from "./PlotMap";
 import { CubeIcon, LayersIcon, PenIcon, SparkIcon, TopViewIcon, TrashIcon } from "../icons";
 
-/** A ready-made plot so a reviewer can see results in one click: about 45 x 40 m, facing Thiam Ruam Mit Road. */
+/**
+ * A ready-made plot so a reviewer can see results in one click: 45 x 40 m on Nakhon Chai Si Road
+ * (12.5 m right-of-way from its lane count), inside an official ย.8 area, among real buildings.
+ */
 export const SAMPLE_PLOT: LngLat[] = [
-  [100.575182, 13.767833],
-  [100.575592, 13.767761],
-  [100.575658, 13.768115],
-  [100.575248, 13.768187],
+  [100.513674, 13.784391],
+  [100.514036, 13.784191],
+  [100.514219, 13.784503],
+  [100.513858, 13.784703],
 ];
-const SAMPLE_ROAD: RoadEdgeDraft = { edgeIndex: 0, widthM: 16, widthSource: "road-class", roadName: "Thiam Ruam Mit Road" };
+const SAMPLE_ROAD: RoadEdgeDraft = { edgeIndex: 0, widthM: 12.5, widthSource: "osm-lanes", roadName: "Nakhon Chai Si Road" };
 
 export function loadSample() {
   const s = useStore.getState();
@@ -21,6 +26,7 @@ export function loadSample() {
   s.setRoads([SAMPLE_ROAD]);
   s.setMode("editing");
   s.requestCamera("reset");
+  toast.success("Sample plot loaded", { description: "45 x 40 m on Nakhon Chai Si Road, zone ย.8." });
 }
 
 const btn =
@@ -118,6 +124,8 @@ export function Legend() {
   const layers = useStore((s) => s.layers);
   const setLayer = useStore((s) => s.setLayer);
   const disabled = useStore((s) => s.disabledRules.length > 0);
+  const { resolvedTheme } = useTheme();
+  const t = resolvedTheme === "dark" ? THEME.dark : THEME.light;
   return (
     <div className="pointer-events-auto glass w-56 rounded-2xl border p-3 text-xs shadow-sm">
       <p className="mb-2 flex items-center gap-1.5 font-medium text-foreground">
@@ -139,10 +147,10 @@ export function Legend() {
           <Swatch color={COLORS.road} line /> Road edge
         </li>
         <li className="flex items-center gap-2">
-          <Swatch color={COLORS.mapped} /> Building, mapped height
+          <Swatch color={t.mapped} /> Building, mapped height
         </li>
         <li className="flex items-center gap-2">
-          <Swatch color={COLORS.estimated} /> Building, estimated height
+          <Swatch color={t.estimated} /> Building, estimated height
         </li>
       </ul>
       <div className="mt-3 space-y-1.5 border-t pt-2.5">

@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { useTheme } from "next-themes";
+import { Moon, Sun } from "lucide-react";
 import { useStore } from "@/lib/store";
 import type { Assumptions, BuildingTypeId } from "@/lib/types";
 import { ChevronIcon, LogoMark } from "../icons";
@@ -13,6 +15,21 @@ const TYPES: { id: BuildingTypeId; label: string; th: string }[] = [
   { id: "condo", label: "Condominium", th: "อาคารชุด" },
   { id: "office", label: "Office", th: "อาคารสำนักงาน" },
 ];
+
+function ThemeToggle() {
+  const { resolvedTheme, setTheme } = useTheme();
+  return (
+    <button
+      type="button"
+      onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
+      aria-label="Switch between light and dark"
+      className="ml-auto grid size-9 place-items-center rounded-full border bg-card text-muted-foreground transition-colors hover:text-foreground"
+    >
+      <Sun size={16} className="hidden dark:block" aria-hidden="true" />
+      <Moon size={16} className="dark:hidden" aria-hidden="true" />
+    </button>
+  );
+}
 
 function PlotSummary() {
   const ring = useStore((s) => s.ring);
@@ -34,7 +51,8 @@ function PlotSummary() {
           {fmt(area)} <span className="text-sm font-semibold text-muted-foreground">sqm</span>
         </p>
         <p className="text-xs text-muted-foreground">
-          {(area / 1600).toFixed(2)} rai, {ring.length} corners, zone ย.8 high-density residential
+          {(area / 1600).toFixed(2)} rai, {ring.length} corners,{" "}
+          {z === "outside" ? "checked with ย.8 rules" : "zone ย.8 high-density residential"}
         </p>
       </div>
       {z === "outside" && (
@@ -195,6 +213,7 @@ export function InputsPanel() {
           </p>
           <p className="mt-1 text-xs text-muted-foreground">What you can build on a Bangkok plot</p>
         </div>
+        <ThemeToggle />
       </header>
 
       <section aria-labelledby="plot-h">

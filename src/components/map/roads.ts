@@ -34,8 +34,17 @@ function num(v: unknown): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
+/** Site data width sources, mapped onto the shared contract's names. */
 function asSource(v: unknown): WidthSource {
-  return v === "osm-width" || v === "osm-lanes" || v === "road-class" || v === "manual" ? v : "road-class";
+  switch (v) {
+    case "osm_width":
+      return "osm-width";
+    case "osm_lanes":
+    case "osm_lanes_divided":
+      return "osm-lanes";
+    default:
+      return "road-class";
+  }
 }
 
 function linesOf(geom: GeoJSON.Geometry): LngLat[][] {
@@ -50,8 +59,8 @@ export function demoRoadLines(fc: GeoJSON.FeatureCollection | null): Line[] {
   const out: Line[] = [];
   for (const f of fc.features) {
     const p = (f.properties ?? {}) as Record<string, unknown>;
-    const widthM = num(p.width_m ?? p.width ?? p.row_width_m);
-    const name = (p["name:en"] ?? p.name_en ?? p.name ?? p["name:th"]) as string | undefined;
+    const widthM = num(p.width);
+    const name = (p.name_en || p.name || p.name_th || undefined) as string | undefined;
     for (const coords of linesOf(f.geometry)) out.push({ coords, widthM, widthSource: asSource(p.width_source), name });
   }
   return out;

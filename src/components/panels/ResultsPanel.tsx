@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "sonner";
 import { useStore } from "@/lib/store";
 import type { Design } from "@/lib/types";
 import { useFeasibility, type OkResult } from "../use-feasibility";
@@ -122,7 +123,13 @@ function StateNotices({ shown }: { shown: OkResult | null }) {
       )}
       {disabled.length > 0 && (
         <Notice tone="amber" title={`${disabled.length} ${disabled.length === 1 ? "rule" : "rules"} ignored: results are not a legal envelope`}>
-          <button type="button" onClick={enableAllRules} className="font-medium text-foreground underline underline-offset-2">
+          <button
+            type="button"
+            onClick={() => {
+              enableAllRules();
+              toast.success("Every rule is back on");
+            }}
+            className="font-medium text-foreground underline underline-offset-2">
             Turn every rule back on
           </button>
         </Notice>

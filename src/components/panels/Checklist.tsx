@@ -24,10 +24,16 @@ export function Checklist({ design }: { design: Design }) {
                     </span>
                   )}
                 </p>
-                <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
-                  {c.actual}
-                  {c.limit && <span> of {c.limit}</span>}
-                </p>
+                <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-2 text-xs tabular-nums">
+                  <dt className="text-muted-foreground">Design</dt>
+                  <dd>{c.actual}</dd>
+                  {c.limit && (
+                    <>
+                      <dt className="text-muted-foreground">Rule</dt>
+                      <dd>{c.limit}</dd>
+                    </>
+                  )}
+                </dl>
                 {c.note && <p className="mt-0.5 text-xs text-muted-foreground">{c.note}</p>}
               </div>
               <StatusPill status={c.status} />
