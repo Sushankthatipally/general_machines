@@ -28,7 +28,9 @@ const PALETTES: Record<BuildingLook, Palette> = {
 /** Buildings whose height is estimated are drawn this much closer to white. */
 const ESTIMATED_FADE = 0.18;
 
-const MAPPED = new Set(["osm_height", "osm_levels"]);
+/** Height sources that count as mapped; anything else is an estimate. */
+export const MAPPED_SOURCES = ["osm_height", "osm_levels"];
+const MAPPED = new Set(MAPPED_SOURCES);
 
 export interface Sun {
   /** Degrees clockwise from north. */
@@ -66,6 +68,8 @@ export interface BuildingsLayer extends CustomLayerInterface {
   dispose(): void;
   /** Hides the buildings at these feature indices (the ones standing on the drawn plot). */
   setHidden(indices: Set<number>): void;
+  /** Shows or hides all buildings with a mapped height, and all with an estimated one. */
+  setKinds(kinds: { mapped: boolean; estimated: boolean }): void;
   setLook(look: BuildingLook): void;
 }
 
@@ -97,6 +101,7 @@ export function createBuildingsLayer(
   const edges: number[] = [];
   const meshRanges: Range[] = [];
   const edgeRanges: Range[] = [];
+  const isMapped: boolean[] = [];
 
   const v = new THREE.Vector3();
   const ab = new THREE.Vector3();
@@ -120,6 +125,7 @@ export function createBuildingsLayer(
     const p = (f.properties ?? {}) as Record<string, unknown>;
     const h = Math.max(2, Number(p.height) || 6);
     const est = MAPPED.has(String(p.height_source)) ? 0 : 2;
+    isMapped.push(est === 0);
     const g = f.geometry;
     const polys = g?.type === "Polygon" ? [g.coordinates] : g?.type === "MultiPolygon" ? g.coordinates : [];
     for (const poly of polys as LngLat[][][]) {
@@ -234,11 +240,33 @@ export function createBuildingsLayer(
   paint(look);
 
   let hidden = new Set<number>();
+  let onPlot = new Set<number>();
+  let kinds = { mapped: true, estimated: true };
   const collapse = (arr: Float32Array, original: Float32Array, r: Range, hide: boolean) => {
     const from = r.start * 3;
     const to = (r.start + r.count) * 3;
     if (hide) arr.fill(0, from, to);
     else arr.set(original.subarray(from, to), from);
+  };
+
+  // Hidden = on the plot, or of a kind the legend switched off. Only buildings whose state changes are touched.
+  const apply = () => {
+    const next = new Set<number>(onPlot);
+    if (!kinds.mapped || !kinds.estimated) {
+      isMapped.forEach((m, i) => {
+        if (m ? !kinds.mapped : !kinds.estimated) next.add(i);
+      });
+    }
+    for (const i of new Set([...hidden, ...next])) {
+      const hide = next.has(i);
+      if (hide === hidden.has(i)) continue;
+      collapse(meshPos, meshOriginal, meshRanges[i], hide);
+      collapse(edgePos, edgeOriginal, edgeRanges[i], hide);
+    }
+    hidden = next;
+    geometry.attributes.position.needsUpdate = true;
+    edgeGeometry.attributes.position.needsUpdate = true;
+    map?.triggerRepaint();
   };
 
   return {
@@ -272,17 +300,12 @@ export function createBuildingsLayer(
       renderer.render(scene, camera);
     },
     setHidden(indices) {
-      const changed = new Set([...hidden, ...indices]);
-      for (const i of changed) {
-        const hide = indices.has(i);
-        if (hide === hidden.has(i)) continue;
-        collapse(meshPos, meshOriginal, meshRanges[i], hide);
-        collapse(edgePos, edgeOriginal, edgeRanges[i], hide);
-      }
-      hidden = new Set(indices);
-      geometry.attributes.position.needsUpdate = true;
-      edgeGeometry.attributes.position.needsUpdate = true;
-      map?.triggerRepaint();
+      onPlot = new Set(indices);
+      apply();
+    },
+    setKinds(k) {
+      kinds = { ...k };
+      apply();
     },
     setLook(lk) {
       paint(lk);

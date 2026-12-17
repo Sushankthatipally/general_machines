@@ -13,9 +13,15 @@ export interface RoadEdgeDraft {
 
 export type DrawMode = "idle" | "drawing" | "editing";
 
+/** What the map shows. Each legend row switches one of these. */
 export interface Layers {
+  design: boolean;
   envelope: boolean;
-  neighbours: boolean;
+  /** Road edges drawn in the road colour with their width label. */
+  roads: boolean;
+  /** Neighbouring buildings with a mapped height, and those with an estimated one. */
+  mapped: boolean;
+  estimated: boolean;
   transit: boolean;
   /** Draw the buildings standing on the plot as ghosts instead of hiding them. */
   existing: boolean;
@@ -96,7 +102,7 @@ export const useStore = create<State>()((set) => ({
   mode: "idle",
   selectedDesignId: null,
   selectedVertex: null,
-  layers: { envelope: true, neighbours: true, transit: false, existing: false },
+  layers: { design: true, envelope: true, roads: true, mapped: true, estimated: true, transit: false, existing: false },
   mapView: "auto",
   finishRequest: 0,
   cameraRequest: null,
