@@ -21,6 +21,20 @@ describe("share codes", () => {
     expect(decodeInput("not-a-code")).toBeNull();
     expect(decodeInput("")).toBeNull();
   });
+  it("rejects coordinates outside the world (crafted links must never crash the app)", () => {
+    const bad = encodeInput({ ...input, ring: [[1e9, 1e9], [2e9, 2e9], [3e9, 1e9]] });
+    expect(decodeInput(bad)).toBeNull();
+    const badLat = encodeInput({ ...input, ring: [[100.5, 91], [100.51, 13.7], [100.51, 13.71]] });
+    expect(decodeInput(badLat)).toBeNull();
+  });
+  it("drops road edges that are not on the plot", () => {
+    const code = encodeInput({ ...input, roads: [{ edgeIndex: 99, widthM: 8, widthSource: "manual" }, { edgeIndex: -1, widthM: 8, widthSource: "manual" }, input.roads[0]] });
+    expect(decodeInput(code)?.roads).toEqual(input.roads);
+  });
+  it("drops road edges with a width that is not a sane number", () => {
+    const code = encodeInput({ ...input, roads: [{ edgeIndex: 1, widthM: -5, widthSource: "manual" }, { edgeIndex: 2, widthM: 1e9, widthSource: "manual" }] });
+    expect(decodeInput(code)?.roads).toEqual([]);
+  });
   it("rejects a ring with fewer than 3 corners", () => {
     const bad = encodeInput({ ...input, ring: input.ring.slice(0, 2) });
     expect(decodeInput(bad)).toBeNull();
