@@ -177,6 +177,45 @@ describe("designs", () => {
     expect(tower.heightM).toBeLessThanOrEqual(8 * width + 1e-6);
   });
 
+  it("on a very large plot on a 6 m road neither design is a pancake: the tower climbs, the slab is a bar of 5 or more floors", () => {
+    const big: [number, number][] = [
+      [0, 0],
+      [200, 0],
+      [200, 200],
+      [0, 200],
+    ];
+    const r = run(big, [road(0, 6)]);
+    const tower = r.designs.find((d) => d.id === "tower-podium")!;
+    const slab = r.designs.find((d) => d.id === "slab")!;
+    expect(r.metrics.maxFloorAreaSqm).toBe(9999);
+    expect(tower.floors.length).toBeGreaterThanOrEqual(5);
+    expect(tower.floors[0].areaSqm).toBeGreaterThanOrEqual(600);
+    expect(slab.floors.length).toBeGreaterThanOrEqual(5);
+    expect(slab.floors.length).toBeLessThan(tower.floors.length);
+    expect(tower.footprintSqm).toBeLessThan(slab.footprintSqm);
+    for (const d of [tower, slab]) {
+      expect(d.totalFloorAreaSqm).toBeGreaterThan(9900);
+      expect(d.passes).toBe(true);
+    }
+  });
+
+  it("a mixed-use slab on a very large plot keeps its shops within the 5,000 sqm limit and passes", () => {
+    const r = run(
+      [
+        [0, 0],
+        [200, 0],
+        [200, 200],
+        [0, 200],
+      ],
+      [road(0, 6)],
+      { buildingType: "mixed-use" },
+    );
+    for (const d of r.designs) {
+      expect(d.retailSqm).toBeLessThanOrEqual(5000);
+      expect(d.passes).toBe(true);
+    }
+  });
+
   it("the envelope reference says it ignores floor area limits", () => {
     expect(run(SQ40, [road(0, 30)]).reference.name).toBe("Envelope reference (ignores floor area limits)");
   });

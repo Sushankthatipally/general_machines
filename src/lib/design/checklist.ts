@@ -30,6 +30,19 @@ export interface DesignSummary {
   failReason?: string;
 }
 
+/** Shop floors of a mixed-use design: the bottom floors, at most Y8.retailFloors, while their total stays within the commerce limit. */
+export function retailFloorIndexes(ctx: Context, floors: { index: number; areaSqm: number }[]): number[] {
+  const cap = commerceCapSqm(widestRoadM(ctx));
+  const out: number[] = [];
+  let total = 0;
+  for (const f of floors.slice(0, Y8.retailFloors)) {
+    if (total + f.areaSqm > cap) break;
+    total += f.areaSqm;
+    out.push(f.index);
+  }
+  return out;
+}
+
 export function checkDesign(ctx: Context, inp: DesignInputs, d: LocalDesign): DesignSummary {
   const plot = inp.plotAreaSqm;
   const gfa = d.totalFloorAreaSqm;
@@ -40,9 +53,9 @@ export function checkDesign(ctx: Context, inp: DesignInputs, d: LocalDesign): De
   const needs = openSpaceNeeds(plot, gfa, largest, type);
   const road = widestRoadM(ctx);
   // Shops on the bottom floors of a mixed-use design; homes take the rest.
-  const retailSqm =
-    type === "mixed-use" ? d.floors.filter((f) => f.index < Y8.retailFloors).reduce((s, f) => s + f.areaSqm, 0) : 0;
   const retailCap = commerceCapSqm(road);
+  const shops = new Set(type === "mixed-use" ? retailFloorIndexes(ctx, d.floors) : []);
+  const retailSqm = d.floors.filter((f) => shops.has(f.index)).reduce((s, f) => s + f.areaSqm, 0);
   // Units and rooms come from the floor area left for them; offices have neither.
   const u = unitsFor(gfa - retailSqm, ctx.assumptions.netToGross, ctx.assumptions.avgUnitSqm, counts === "units" ? ctx.unitMix : undefined);
   const units = counts === "units" ? u.units : 0;

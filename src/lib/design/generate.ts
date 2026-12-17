@@ -28,7 +28,7 @@ import {
 } from "../rules/evaluate";
 import { Y8, clearSpaceM, sideSetbackM } from "../rules/y8";
 import type { Design, DesignId, MultiPolygon, Regime } from "../types";
-import { checkDesign } from "./checklist";
+import { checkDesign, retailFloorIndexes } from "./checklist";
 
 /** Floors smaller than this are not worth building. */
 const MIN_FLOOR_SQM = 30;
@@ -41,6 +41,8 @@ const MIN_TOWER_SQM = 600;
 const MAX_SLENDERNESS = 8;
 /** Depth of a double-loaded slab block. */
 const SLAB_DEPTH_M = 18;
+/** Smallest slab footprint: a bar twice as long as it is deep. */
+const MIN_SLAB_SQM = 2 * SLAB_DEPTH_M * SLAB_DEPTH_M;
 
 export interface DesignInputs {
   plotAreaSqm: number;
@@ -316,16 +318,22 @@ function towerPodium(ctx: Context, inp: DesignInputs): LocalDesign {
   return high.totalFloorAreaSqm > low.totalFloorAreaSqm ? high : low;
 }
 
+/**
+ * A bar SLAB_DEPTH_M deep along the plate's long side. Its length gives one floor fewer than the
+ * low-rise limit allows for the cap, so on a large plot it is a long, lower block, never a one-floor pancake.
+ */
 function slab(ctx: Context, inp: DesignInputs): LocalDesign {
   const regime: Regime = "low-rise";
   const f = ctx.assumptions.floorToFloorM;
   const capSqm = capFor(ctx, inp, regime);
   const topLimitM = regimeTop(inp, regime);
   const ground = inp.slicers[regime](f, { buildingTopM: topLimitM });
+  const floorsWanted = Math.max(1, Math.floor(topLimitM / f + 1e-9) - 1);
+  const target = Math.min(maxFootprintSqm(inp.plotAreaSqm, capSqm, ctx.buildingType), Math.max(MIN_SLAB_SQM, capSqm / floorsWanted));
   let base: Shape = [];
   if (ground.length) {
-    const bar = rectShape(shapeCentroid(ground), longAxis(ground), 2 * ctx.plot.extentM, SLAB_DEPTH_M);
-    base = fitArea(intersectShapes(ground, bar), maxFootprintSqm(inp.plotAreaSqm, capSqm, ctx.buildingType));
+    const bar = rectShape(shapeCentroid(ground), longAxis(ground), Math.min(2 * ctx.plot.extentM, target / SLAB_DEPTH_M), SLAB_DEPTH_M);
+    base = fitArea(intersectShapes(ground, bar), target);
   }
   const floors = base.length ? stack(ctx, inp, { regime, capSqm, topLimitM, plan: () => base }) : [];
   return finish("slab", "Mid-rise slab", regime, floors);
@@ -348,23 +356,26 @@ export function generateDesigns(
   toLngLat: (s: Shape) => MultiPolygon,
 ): { designs: Design[]; reference: Design } {
   const out = generateLocal(ctx, inp);
-  const convert = (d: LocalDesign): Design => ({
-    id: d.id,
-    name: d.name,
-    regime: d.regime,
-    isReference: d.isReference,
-    floors: d.floors.map((fl) => ({
-      index: fl.index,
-      baseM: fl.baseM,
-      topM: fl.topM,
-      polygons: toLngLat(fl.shape),
-      areaSqm: fl.areaSqm,
-      ...(ctx.buildingType === "mixed-use" && fl.index < Y8.retailFloors ? { use: "retail" as const } : {}),
-    })),
-    totalFloorAreaSqm: d.totalFloorAreaSqm,
-    heightM: d.heightM,
-    footprintSqm: d.footprintSqm,
-    ...checkDesign(ctx, inp, d),
-  });
+  const convert = (d: LocalDesign): Design => {
+    const shops = new Set(ctx.buildingType === "mixed-use" ? retailFloorIndexes(ctx, d.floors) : []);
+    return {
+      id: d.id,
+      name: d.name,
+      regime: d.regime,
+      isReference: d.isReference,
+      floors: d.floors.map((fl) => ({
+        index: fl.index,
+        baseM: fl.baseM,
+        topM: fl.topM,
+        polygons: toLngLat(fl.shape),
+        areaSqm: fl.areaSqm,
+        ...(shops.has(fl.index) ? { use: "retail" as const } : {}),
+      })),
+      totalFloorAreaSqm: d.totalFloorAreaSqm,
+      heightM: d.heightM,
+      footprintSqm: d.footprintSqm,
+      ...checkDesign(ctx, inp, d),
+    };
+  };
   return { designs: out.designs.map(convert), reference: convert(out.reference) };
 }
