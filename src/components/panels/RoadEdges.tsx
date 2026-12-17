@@ -22,7 +22,7 @@ function RoadRow({ road, lengthM }: { road: RoadEdgeDraft; lengthM: number }) {
   const [editing, setEditing] = useState(false);
   const open = editing || missing;
   const id = `road-width-${road.edgeIndex}`;
-  const name = road.roadName ?? `Edge ${road.edgeIndex + 1}`;
+  const name = road.roadName ?? "Unnamed road";
   return (
     <li className={`rounded-xl ${missing ? "bg-soon/10 p-2.5" : ""}`}>
       <div className="flex items-center gap-2 text-sm">

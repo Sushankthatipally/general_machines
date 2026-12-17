@@ -12,6 +12,7 @@ import { MOBILE_QUERY, useMedia } from "./use-media";
 import { MobileSheet, SHEET_PEEK_PX } from "./MobileSheet";
 import type { HoverInfo } from "./map/PlotMap";
 import { InputsPanel } from "./panels/InputsPanel";
+import { TypeAdvisor } from "./panels/TypePicker";
 import { ResultsPanel } from "./panels/ResultsPanel";
 
 /** The chat assistant is off unless NEXT_PUBLIC_CHAT is "1". */
@@ -36,6 +37,7 @@ export function App() {
     <ErrorBoundary>
       <FeasibilityProvider>
         <UrlState />
+        <TypeAdvisor />
         <div className="flex min-h-full flex-col min-[1280px]:h-full min-[1280px]:flex-row">
           {!mobile && <InputsPanel />}
           <main

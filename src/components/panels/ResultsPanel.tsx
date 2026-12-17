@@ -63,7 +63,7 @@ function StateNotices({ shown }: { shown: OkResult | null }) {
               onClick={() => toggleRoadEdge(frontage.edgeIndex, frontage)}
               className="font-medium text-foreground underline underline-offset-2"
             >
-              Use {c.name} as the frontage on edge {frontage.edgeIndex + 1}
+              Use {c.name} as the frontage
             </button>
           )}
         </Notice>
