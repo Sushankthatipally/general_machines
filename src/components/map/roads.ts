@@ -27,7 +27,7 @@ export interface RoadHit {
   roadName?: string;
 }
 
-type Line = { coords: LngLat[]; widthM: number | null; widthSource: WidthSource; name?: string };
+type Line = { coords: LngLat[]; widthM: number | null; widthSource: WidthSource; name?: string; highway?: string };
 
 function num(v: unknown): number | null {
   const n = typeof v === "string" ? parseFloat(v) : typeof v === "number" ? v : NaN;
@@ -61,7 +61,8 @@ export function demoRoadLines(fc: GeoJSON.FeatureCollection | null): Line[] {
     const p = (f.properties ?? {}) as Record<string, unknown>;
     const widthM = num(p.width);
     const name = (p.name_en || p.name || p.name_th || undefined) as string | undefined;
-    for (const coords of linesOf(f.geometry)) out.push({ coords, widthM, widthSource: asSource(p.width_source), name });
+    const highway = typeof p.highway === "string" ? p.highway : undefined;
+    for (const coords of linesOf(f.geometry)) out.push({ coords, widthM, widthSource: asSource(p.width_source), name, highway });
   }
   return out;
 }
