@@ -4,8 +4,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Download, Sparkles, X } from "lucide-react";
-import { captureSnapshot, findMapCanvas, type CapturedView } from "@/lib/render/capture";
-import type { RenderView } from "@/lib/render/request";
+import {
+  captureNextFrame,
+  captureSnapshot,
+  findCityCanvas,
+  findMapCanvas,
+  type CapturedView,
+  type StreetCapture,
+} from "@/lib/render/capture";
+import type { RenderSource } from "@/lib/render/request";
 import { encodeInput } from "@/lib/share";
 import { useStore } from "@/lib/store";
 import type { Design, PlotInput } from "@/lib/types";
@@ -29,6 +36,9 @@ type Shot =
   | { status: "unavailable" }
   | { status: "error"; message: string };
 
+/** What a source gives: the image to send (and for Street View its mask), or why there is none. */
+type Capture = { status: "ok"; photo: CapturedView; mask?: CapturedView } | { status: "busy" } | { status: "none"; message: string };
+
 type Tab = "street" | "ai";
 
 const TABS: [Tab, string][] = [
@@ -36,8 +46,11 @@ const TABS: [Tab, string][] = [
   ["ai", "AI render"],
 ];
 
-/** The AI tab renders the aerial view; the Street tab shows the real street instead. */
-const AI_VIEW: RenderView = "aerial";
+const SOURCES: [RenderSource, string][] = [
+  ["street", "Street View"],
+  ["city", "Real city 3D"],
+  ["map", "Map 3D"],
+];
 
 function errorMessage(code: string, retryAfterS?: number): string {
   switch (code) {
@@ -48,40 +61,30 @@ function errorMessage(code: string, retryAfterS?: number): string {
     case "no-image":
       return "The model did not return an image this time. Try again.";
     case "bad-image":
-      return "The 3D view could not be read. Turn the map to 3D, wait for it to load and try again.";
+      return "The view could not be read. Wait for it to load and try again.";
     default:
       return "The render did not work. Try again in a moment.";
   }
 }
 
+function streetCaptureMessage(error: unknown): string {
+  return error instanceof Error && error.message === "design-off-screen"
+    ? "The design is not in the Street View frame. Turn the view so the building is on screen, then try again."
+    : "There is no Street View photo to use yet. Open the Street tab and wait for the photo to load, or pick another view.";
+}
+
 /**
  * "Real-life view": the design drawn into Google Street View from the road in front of the plot,
- * plus an AI concept image of the design on its site, made from the current 3D view.
+ * plus an AI render that makes the design real inside the view the user picks.
  */
 export function RenderButton({ design, input, className }: Props) {
-  const [snapshot, setSnapshot] = useState<CapturedView | null>(null);
-  const [captureError, setCaptureError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
-
-  const start = () => {
-    setCaptureError(null);
-    const canvas = findMapCanvas();
-    try {
-      if (!canvas) throw new Error("no-canvas");
-      setSnapshot(captureSnapshot(canvas));
-    } catch {
-      setSnapshot(null);
-      setCaptureError("The 3D view could not be captured. Turn the map to 3D, wait for it to load and try again.");
-    }
-    setOpen(true);
-  };
-
   const disabled = !input || design.floors.length === 0;
   return (
     <>
       <button
         type="button"
-        onClick={start}
+        onClick={() => setOpen(true)}
         disabled={disabled}
         className={
           className ??
@@ -91,49 +94,75 @@ export function RenderButton({ design, input, className }: Props) {
         <Sparkles className="size-4" aria-hidden="true" />
         Real-life view
       </button>
-      <AnimatePresence>
-        {open && input && (
-          <RenderModal design={design} input={input} snapshot={snapshot} captureError={captureError} onClose={() => setOpen(false)} />
-        )}
-      </AnimatePresence>
+      <AnimatePresence>{open && input && <RenderModal design={design} input={input} onClose={() => setOpen(false)} />}</AnimatePresence>
     </>
   );
 }
 
-function RenderModal({
-  design,
-  input,
-  snapshot,
-  captureError,
-  onClose,
-}: {
-  design: Design;
-  input: PlotInput;
-  snapshot: CapturedView | null;
-  captureError: string | null;
-  onClose: () => void;
-}) {
+function RenderModal({ design, input, onClose }: { design: Design; input: PlotInput; onClose: () => void }) {
   const reduce = useReducedMotion();
+  const photoreal = useStore((s) => s.photoreal);
   const [tab, setTab] = useState<Tab>("street");
-  const view = AI_VIEW;
-  const [shots, setShots] = useState<Partial<Record<RenderView, Shot>>>({});
+  const [source, setSource] = useState<RenderSource>("street");
+  const [captures, setCaptures] = useState<Partial<Record<RenderSource, Capture>>>({});
+  const [shots, setShots] = useState<Partial<Record<RenderSource, Shot>>>({});
   const code = useMemo(() => encodeInput(input), [input]);
   const closeRef = useRef<HTMLButtonElement | null>(null);
-  // Views already asked for. A ref, so a double effect run (React strict mode) never sends a second paid call.
-  const requested = useRef(new Set<RenderView>());
+  const streetCapture = useRef<(() => StreetCapture) | null>(null);
+
+  const setCapture = useCallback((s: RenderSource, c: Capture) => setCaptures((all) => ({ ...all, [s]: c })), []);
+
+  /** Street View can only be read while its tab is on screen, so it is read when leaving that tab. */
+  const takeStreet = useCallback((): Capture => {
+    let c: Capture;
+    try {
+      if (!streetCapture.current) throw new Error("not-ready");
+      const { photo, mask } = streetCapture.current();
+      c = { status: "ok", photo, mask };
+    } catch (e) {
+      c = { status: "none", message: streetCaptureMessage(e) };
+    }
+    setCapture("street", c);
+    return c;
+  }, [setCapture]);
+
+  /** The map and the city are read fresh whenever their source is picked. */
+  const takeView = useCallback(
+    async (s: "city" | "map") => {
+      if (s === "city" && !useStore.getState().photoreal) {
+        setCapture(s, { status: "none", message: "Real city 3D is not open. Open it, let the city load, then come back here." });
+        return;
+      }
+      const canvas = s === "city" ? findCityCanvas() : findMapCanvas();
+      setCapture(s, { status: "busy" });
+      try {
+        if (!canvas) throw new Error("no-canvas");
+        const photo = s === "city" ? await captureNextFrame(canvas) : captureSnapshot(canvas);
+        setCapture(s, { status: "ok", photo });
+      } catch {
+        setCapture(s, {
+          status: "none",
+          message:
+            s === "city"
+              ? "The city view could not be read. Wait for the city to load and try again."
+              : "The map could not be read. Turn the map to 3D, wait for it to load and try again.",
+        });
+      }
+    },
+    [setCapture],
+  );
 
   // A request is not cancelled when the modal closes: the call is already paid for, and the result is dropped.
   const render = useCallback(
-    async (v: RenderView) => {
-      if (!snapshot) return;
-      requested.current.add(v);
-      setShots((s) => ({ ...s, [v]: { status: "loading" } }));
+    async (s: RenderSource, c: Capture | undefined) => {
+      if (c?.status !== "ok") return;
+      setShots((all) => ({ ...all, [s]: { status: "loading" } }));
       let next: Shot;
       try {
         const res = await fetch("/api/render", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ code, designId: design.id, view: v, image: snapshot.dataUrl }),
+          body: JSON.stringify({ code, designId: design.id, source: s, image: c.photo.dataUrl, mask: c.mask?.dataUrl }),
         });
         const body = (await res.json().catch(() => ({}))) as { image?: string; error?: string };
         next =
@@ -145,15 +174,32 @@ function RenderModal({
       } catch {
         next = { status: "error", message: errorMessage("") };
       }
-      setShots((s) => ({ ...s, [v]: next }));
+      setShots((all) => ({ ...all, [s]: next }));
     },
-    [code, design.id, snapshot],
+    [code, design.id],
   );
 
-  // One render the first time the AI tab opens; it is kept after that.
-  useEffect(() => {
-    if (tab === "ai" && !requested.current.has(view)) void render(view);
-  }, [tab, view, render]);
+  const pickSource = (s: RenderSource) => {
+    setSource(s);
+    if (s !== "street" && shots[s]?.status !== "loading") void takeView(s);
+  };
+
+  const goTo = (next: Tab) => {
+    if (next === tab) return;
+    if (next === "ai") {
+      takeStreet();
+      if (source !== "street" && shots[source]?.status !== "loading") void takeView(source);
+    }
+    setTab(next);
+  };
+
+  // The Street tab's button: read the view on screen, then render it straight away.
+  const makeStreetReal = () => {
+    const c = takeStreet();
+    setSource("street");
+    setTab("ai");
+    void render("street", c);
+  };
 
   const openCity = useCallback(() => {
     onClose();
@@ -167,8 +213,11 @@ function RenderModal({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  const shot = shots[view];
+  const capture = captures[source];
+  const shot = shots[source];
   const ext = shot?.status === "done" && shot.image.startsWith("data:image/jpeg") ? "jpg" : "png";
+  // After "unavailable" another try would only be refused again.
+  const canRender = capture?.status === "ok" && shot?.status !== "loading" && shot?.status !== "unavailable";
 
   return (
     <motion.div
@@ -198,22 +247,7 @@ function RenderModal({
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <div role="radiogroup" aria-label="View" className="inline-flex rounded-full bg-muted p-0.5 text-sm">
-              {TABS.map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  role="radio"
-                  aria-checked={tab === value}
-                  onClick={() => setTab(value)}
-                  className={`whitespace-nowrap rounded-full px-3 py-1 transition-colors ${
-                    tab === value ? "bg-card font-medium text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            <Segmented label="View" options={TABS} value={tab} onChange={goTo} />
             <button
               ref={closeRef}
               type="button"
@@ -226,45 +260,81 @@ function RenderModal({
           </div>
         </header>
 
+        {tab === "ai" && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2">
+            <Segmented label="Make real from" options={SOURCES} value={source} onChange={pickSource} />
+            <button
+              type="button"
+              onClick={() => void render(source, capture)}
+              disabled={!canRender}
+              className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground transition-opacity disabled:opacity-50"
+            >
+              <Sparkles className="size-4" aria-hidden="true" />
+              Make it real (AI)
+            </button>
+          </div>
+        )}
+
         <div className="relative min-h-0 flex-1 overflow-auto bg-muted">
           {/* Kept mounted while the AI tab shows, so coming back reuses the same Street View session. */}
           <div className={tab === "street" ? undefined : "hidden"}>
-            <StreetView ring={input.ring} roads={input.roads} design={design} buildingType={input.buildingType} onOpenCity={openCity} />
+            <StreetView
+              ring={input.ring}
+              roads={input.roads}
+              design={design}
+              buildingType={input.buildingType}
+              onOpenCity={openCity}
+              captureRef={streetCapture}
+              onMakeReal={makeStreetReal}
+            />
           </div>
-          {tab === "street" ? null : !snapshot ? (
-            <p className="p-6 text-sm text-destructive">{captureError}</p>
+          {tab === "street" ? null : !capture || capture.status === "busy" ? (
+            <p role="status" className="p-6 text-sm text-muted-foreground">
+              Reading the view...
+            </p>
+          ) : capture.status === "none" ? (
+            <div className="space-y-3 p-6">
+              <p className="text-sm">{capture.message}</p>
+              {source === "street" ? (
+                <SmallButton onClick={() => goTo("street")}>Go to Street View</SmallButton>
+              ) : source === "city" && !photoreal ? (
+                <SmallButton onClick={openCity}>Open Real city 3D</SmallButton>
+              ) : (
+                <SmallButton onClick={() => void takeView(source as "city" | "map")}>Try again</SmallButton>
+              )}
+            </div>
           ) : shot?.status === "done" ? (
             <Compare
-              key={view}
-              before={snapshot}
+              key={source}
+              before={capture.photo}
               after={shot.image}
               label={design.name}
-              onError={() => setShots((s) => ({ ...s, [view]: { status: "error", message: "The image did not load. Try again." } }))}
+              onError={() => setShots((s) => ({ ...s, [source]: { status: "error", message: "The image did not load. Try again." } }))}
             />
           ) : (
             <div className="relative">
               {/* eslint-disable-next-line @next/next/no-img-element -- a captured data URL, not an asset */}
-              <img src={snapshot.dataUrl} alt="" className={`block w-full ${shot?.status === "loading" ? "opacity-80" : "opacity-60"}`} />
-              {shot?.status === "unavailable" ? (
+              <img src={capture.photo.dataUrl} alt="The view that will be made real" className={`block max-h-[56dvh] w-full bg-black object-contain ${shot ? "opacity-70" : ""}`} />
+              {!shot ? (
+                <p className="absolute inset-x-0 bottom-0 bg-card/95 px-4 py-3 text-xs text-muted-foreground">
+                  {source === "street"
+                    ? "The magenta line marks the building the AI will make real. The rest of the photo stays as it is."
+                    : "The AI turns the plain model into a real building in this view."}
+                </p>
+              ) : shot.status === "unavailable" ? (
                 <div role="status" className="absolute inset-x-0 bottom-0 bg-card/95 px-4 py-3">
-                  <p className="text-sm font-medium">Concept render unavailable right now</p>
-                  <p className="text-xs text-muted-foreground">The AI image service is paused. The 3D view, checks and AR still work.</p>
+                  <p className="text-sm font-medium">AI render unavailable right now: the image service needs credit.</p>
+                  <p className="text-xs text-muted-foreground">Street View, the 3D views, the checks and AR still work.</p>
                 </div>
-              ) : shot?.status === "error" ? (
+              ) : shot.status === "error" ? (
                 <div className="absolute inset-x-0 bottom-0 flex flex-wrap items-center justify-between gap-3 bg-card/95 px-4 py-3">
                   <p role="alert" className="text-sm text-destructive">
                     {shot.message}
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => void render(view)}
-                    className="rounded-full border border-border bg-card px-3 py-1 text-sm font-medium hover:bg-accent"
-                  >
-                    Try again
-                  </button>
+                  <SmallButton onClick={() => void render(source, capture)}>Try again</SmallButton>
                 </div>
               ) : (
-                <Rendering key={view} reduce={!!reduce} />
+                <Rendering key={source} reduce={!!reduce} />
               )}
             </div>
           )}
@@ -279,7 +349,7 @@ function RenderModal({
           {tab === "ai" && shot?.status === "done" && (
             <a
               href={shot.image}
-              download={`plotline-${design.id}-${view}.${ext}`}
+              download={`plotline-${design.id}-${source}.${ext}`}
               className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
             >
               <Download className="size-4" aria-hidden="true" />
@@ -289,6 +359,45 @@ function RenderModal({
         </footer>
       </motion.div>
     </motion.div>
+  );
+}
+
+function Segmented<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: [T, string][];
+  value: T;
+  onChange: (v: T) => void;
+}) {
+  return (
+    <div role="radiogroup" aria-label={label} className="inline-flex max-w-full overflow-x-auto rounded-full bg-muted p-0.5 text-sm">
+      {options.map(([v, text]) => (
+        <button
+          key={v}
+          type="button"
+          role="radio"
+          aria-checked={value === v}
+          onClick={() => onChange(v)}
+          className={`whitespace-nowrap rounded-full px-3 py-1 transition-colors ${
+            value === v ? "bg-card font-medium text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function SmallButton({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button type="button" onClick={onClick} className="rounded-full border border-border bg-card px-3 py-1 text-sm font-medium hover:bg-accent">
+      {children}
+    </button>
   );
 }
 
@@ -327,7 +436,7 @@ function Rendering({ reduce }: { reduce: boolean }) {
 }
 
 /**
- * Drag to compare: the 3D view on the left of the handle, the render on the right.
+ * Drag to compare: the captured view on the left of the handle, the render on the right.
  * The frame takes the snapshot's proportions, so it keeps its size even if the render fails to load.
  */
 function Compare({ before, after, label, onError }: { before: CapturedView; after: string; label: string; onError: () => void }) {
@@ -345,7 +454,7 @@ function Compare({ before, after, label, onError }: { before: CapturedView; afte
         style={{ clipPath: `inset(0 ${100 - pos}% 0 0)` }}
       />
       <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-0.5 bg-white shadow" style={{ left: `${pos}%` }} />
-      <span className="pointer-events-none absolute left-2 top-2 rounded-full bg-black/55 px-2 py-0.5 text-xs text-white">3D view</span>
+      <span className="pointer-events-none absolute left-2 top-2 rounded-full bg-black/55 px-2 py-0.5 text-xs text-white">Before</span>
       <span className="pointer-events-none absolute right-2 top-2 rounded-full bg-black/55 px-2 py-0.5 text-xs text-white">AI render</span>
       <input
         type="range"
@@ -353,7 +462,7 @@ function Compare({ before, after, label, onError }: { before: CapturedView; afte
         max={100}
         value={pos}
         onChange={(e) => setPos(Number(e.target.value))}
-        aria-label="Compare the 3D view with the AI render"
+        aria-label="Compare the view with the AI render"
         className="absolute inset-0 h-full w-full cursor-ew-resize opacity-0"
       />
     </div>

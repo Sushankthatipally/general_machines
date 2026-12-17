@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { APICallError, NoImageGeneratedError } from "ai";
 import { computeFeasibility } from "@/lib/engine";
 import { buildRenderPrompt, massingParts } from "@/lib/render/prompt";
-import { MAX_BODY_BYTES, MAX_IMAGE_BYTES, nearestAspectRatio, parseSnapshot, renderErrorCode } from "@/lib/render/request";
+import { MAX_BODY_BYTES, MAX_IMAGE_BYTES, MAX_MASK_BYTES, nearestAspectRatio, parseMask, parseSnapshot, renderErrorCode } from "@/lib/render/request";
 import { encodeInput } from "@/lib/share";
 import type { Design, PlotInput } from "@/lib/types";
 import { input, road, SQ40 } from "./helpers";
@@ -37,7 +37,7 @@ const dataUrl = (type: string, bytes: Uint8Array) => `data:${type};base64,${Buff
 describe("render prompt", () => {
   it("states the floor count, height and footprint of the design it was given", () => {
     for (const d of designs) {
-      const text = buildRenderPrompt({ design: d, input: plot, view: "aerial" });
+      const text = buildRenderPrompt({ design: d, input: plot, source: "map" });
       expect(text).toContain(`${d.floors.length} floors in total`);
       expect(text).toContain(`about ${Math.round(d.heightM)} m tall`);
       expect(text).toContain(Math.round(d.footprintSqm).toLocaleString("en-US"));
@@ -45,7 +45,7 @@ describe("render prompt", () => {
   });
 
   it("asks to keep the massing and setbacks, Bangkok context, daylight, no text, and says it is a concept", () => {
-    const text = buildRenderPrompt({ design: designs[0], input: plot, view: "aerial" });
+    const text = buildRenderPrompt({ design: designs[0], input: plot, source: "map" });
     expect(text).toMatch(/setbacks/);
     expect(text).toMatch(/Do not add, remove, stretch or move/);
     expect(text).toMatch(/Bangkok/);
@@ -56,14 +56,51 @@ describe("render prompt", () => {
   });
 
   it("uses condo balconies for a condo and a curtain wall for an office", () => {
-    expect(buildRenderPrompt({ design: designs[0], input: plot, view: "aerial" })).toMatch(/balcony on every residential floor/);
+    expect(buildRenderPrompt({ design: designs[0], input: plot, source: "map" })).toMatch(/balcony on every residential floor/);
     const office = { ...plot, buildingType: "office" as const };
-    expect(buildRenderPrompt({ design: designs[0], input: office, view: "aerial" })).toMatch(/curtain wall/);
+    expect(buildRenderPrompt({ design: designs[0], input: office, source: "map" })).toMatch(/curtain wall/);
   });
 
-  it("keeps the snapshot camera for aerial and moves to eye level for street", () => {
-    expect(buildRenderPrompt({ design: designs[0], input: plot, view: "aerial" })).toMatch(/Keep the camera exactly as in the snapshot/);
-    expect(buildRenderPrompt({ design: designs[0], input: plot, view: "street" })).toMatch(/eye-level photo/);
+  it("keeps the snapshot camera for the map view and replaces the map with a streetscape", () => {
+    const text = buildRenderPrompt({ design: designs[0], input: plot, source: "map" });
+    expect(text).toMatch(/Keep the camera exactly as in the snapshot/);
+    expect(text).toMatch(/replace the map with a real Bangkok streetscape/);
+  });
+
+  it("for Street View, replaces only the outlined model and keeps the real photo around it", () => {
+    const d = designs[0];
+    const text = buildRenderPrompt({ design: d, input: plot, source: "street", hasMask: true });
+    expect(text).toMatch(/real Google Street View photo/);
+    expect(text).toContain("Replace the simple massing model inside the outlined area with a photorealistic contemporary Bangkok condominium");
+    expect(text).toContain(`exactly ${d.floors.length} floors, about ${Math.round(d.heightM)} m tall`);
+    expect(text).toMatch(/Keep everything outside the outline unchanged: the real street, the neighbouring buildings, .*the sky, cars/);
+    expect(text).toMatch(/Image 2 is a mask of the same size: white where the proposed building is/);
+    expect(text).toMatch(/Remove the magenta outline/);
+    expect(text).toMatch(/Do not include any text, letters, numbers, logos/);
+    expect(text).toMatch(/concept render/);
+    expect(text).not.toMatch(/teal|replace the map/);
+  });
+
+  it("only mentions a mask when one is sent", () => {
+    expect(buildRenderPrompt({ design: designs[0], input: plot, source: "street" })).not.toMatch(/Image 2/);
+  });
+
+  it("for Real city 3D, keeps the real city and camera and replaces the plain model", () => {
+    const d = designs[0];
+    const text = buildRenderPrompt({ design: d, input: plot, source: "city" });
+    expect(text).toMatch(/photorealistic 3D city model of Bangkok/);
+    expect(text).toMatch(/Replace that simple model with a photorealistic contemporary Bangkok condominium/);
+    expect(text).toContain(`exactly ${d.floors.length} floors`);
+    expect(text).toMatch(/every real building, road, tree and the skyline stay at the same place, size and height/);
+    expect(text).toMatch(/Keep the camera exactly as in the image/);
+    expect(text).toMatch(/Do not include any text/);
+  });
+
+  it("uses the type's materials for every source", () => {
+    const office = { ...plot, buildingType: "office" as const };
+    for (const source of ["street", "city", "map"] as const) {
+      expect(buildRenderPrompt({ design: designs[0], input: office, source })).toMatch(/curtain wall/);
+    }
   });
 
   it("groups floors into a podium and a tower", () => {
@@ -73,11 +110,11 @@ describe("render prompt", () => {
       { floors: 2, areaSqm: 900 },
       { floors: 3, areaSqm: 400 },
     ]);
-    expect(buildRenderPrompt({ design: d, input: plot, view: "aerial" })).toMatch(/2-floor podium .* 3-floor tower/);
+    expect(buildRenderPrompt({ design: d, input: plot, source: "map" })).toMatch(/2-floor podium .* 3-floor tower/);
   });
 
   it("uses no en or em dashes", () => {
-    const text = buildRenderPrompt({ design: designs[0], input: plot, view: "street" });
+    const text = buildRenderPrompt({ design: designs[0], input: plot, source: "street" });
     expect(text).not.toMatch(/[\u2013\u2014]/);
   });
 });
@@ -93,14 +130,14 @@ describe("render prompt by building type", () => {
   it("has a materials line for every building type", () => {
     for (const t of ["condo", "office", "hotel", "mixed-use", "serviced-apartment"] as const) {
       const { inp, design } = typed(t);
-      expect(buildRenderPrompt({ design, input: inp, view: "aerial" })).toMatch(/Make it real as a contemporary Bangkok /);
+      expect(buildRenderPrompt({ design, input: inp, source: "map" })).toMatch(/Make it real as a contemporary Bangkok /);
     }
   });
 
   it("gives a hotel its room count and guest-room windows", () => {
     const { inp, design } = typed("hotel");
     expect(design.rooms).toBeGreaterThan(0);
-    const text = buildRenderPrompt({ design, input: inp, view: "aerial" });
+    const text = buildRenderPrompt({ design, input: inp, source: "map" });
     expect(text).toContain(`about ${design.rooms!.toLocaleString("en-US")} guest rooms`);
     expect(text).toMatch(/guest-room windows/);
   });
@@ -109,13 +146,13 @@ describe("render prompt by building type", () => {
     const { inp, design } = typed("mixed-use");
     const shops = design.floors.filter((f) => f.use === "retail").length;
     expect(shops).toBeGreaterThan(0);
-    const text = buildRenderPrompt({ design, input: inp, view: "aerial" });
+    const text = buildRenderPrompt({ design, input: inp, source: "map" });
     expect(text).toMatch(/teal/);
     expect(text).toContain(`The bottom ${shops} floor${shops === 1 ? " is a shop floor" : "s are shop floors"} at the base`);
   });
 
   it("does not mention teal or rooms for a condo", () => {
-    const text = buildRenderPrompt({ design: designs[0], input: plot, view: "aerial" });
+    const text = buildRenderPrompt({ design: designs[0], input: plot, source: "map" });
     expect(text).not.toMatch(/teal|guest rooms/);
   });
 });
@@ -134,6 +171,14 @@ describe("snapshot parsing", () => {
     expect(parseSnapshot(dataUrl("image/png", png(10, 10)))).toBeNull();
     expect(parseSnapshot(dataUrl("image/png", png(9000, 600)))).toBeNull();
     expect(parseSnapshot(dataUrl("image/png", png(1024, 640, MAX_IMAGE_BYTES + 10)))).toBeNull();
+  });
+
+  it("takes a mask only as a small PNG of exactly the snapshot's size", () => {
+    const snap = parseSnapshot(dataUrl("image/jpeg", jpeg(1024, 576)))!;
+    expect(parseMask(dataUrl("image/png", png(1024, 576)), snap)).toMatchObject({ width: 1024, height: 576 });
+    expect(parseMask(dataUrl("image/png", png(1024, 577)), snap)).toBeNull();
+    expect(parseMask(dataUrl("image/jpeg", jpeg(1024, 576)), snap)).toBeNull();
+    expect(parseMask(dataUrl("image/png", png(1024, 576, MAX_MASK_BYTES + 10)), snap)).toBeNull();
   });
 
   it("picks the nearest aspect ratio Gemini accepts", () => {
@@ -181,7 +226,7 @@ describe("POST /api/render", () => {
 
   it("says unavailable without a key", async () => {
     vi.stubEnv("GEMINI_API_KEY", "");
-    const res = await post({ code, designId: designs[0].id, view: "aerial", image });
+    const res = await post({ code, designId: designs[0].id, source: "map", image });
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ error: "unavailable" });
     expect(generateImage).not.toHaveBeenCalled();
@@ -189,28 +234,50 @@ describe("POST /api/render", () => {
 
   it("rejects bad bodies before any model call", async () => {
     expect((await post("{nope")).status).toBe(400);
-    expect((await post({ code, designId: "castle", view: "aerial", image })).status).toBe(400);
-    expect((await post({ code, designId: designs[0].id, view: "side", image })).status).toBe(400);
-    expect((await post({ code, designId: designs[0].id, view: "aerial", image: "data:text/plain;base64,aGk=" })).status).toBe(400);
-    expect((await post({ code: "garbage", designId: designs[0].id, view: "aerial", image })).status).toBe(400);
+    expect((await post({ code, designId: "castle", source: "map", image })).status).toBe(400);
+    expect((await post({ code, designId: designs[0].id, source: "side", image })).status).toBe(400);
+    expect((await post({ code, designId: designs[0].id, source: "map", image: "data:text/plain;base64,aGk=" })).status).toBe(400);
+    expect((await post({ code: "garbage", designId: designs[0].id, source: "map", image })).status).toBe(400);
     expect((await post("x".repeat(MAX_BODY_BYTES + 1))).status).toBe(413);
     expect(generateImage).not.toHaveBeenCalled();
   });
 
   it("sends the snapshot, the server-built prompt and a matching aspect ratio, once, with no retries", async () => {
-    const res = await post({ code, designId: designs[0].id, view: "aerial", image });
+    const res = await post({ code, designId: designs[0].id, source: "map", image });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ image: "data:image/png;base64,aGVsbG8=" });
     expect(generateImage).toHaveBeenCalledTimes(1);
     const args = generateImage.mock.calls[0][0];
     expect(args.maxRetries).toBe(0);
     expect(args.aspectRatio).toBe("3:2");
-    expect(args.prompt.text).toBe(buildRenderPrompt({ design: designs[0], input: plot, view: "aerial" }));
+    expect(args.prompt.text).toBe(buildRenderPrompt({ design: designs[0], input: plot, source: "map" }));
     expect(Buffer.from(args.prompt.images[0]).equals(Buffer.from(png(1024, 640)))).toBe(true);
   });
 
+  it("sends a Street View photo and its mask as two images, with the street prompt", async () => {
+    const photo = dataUrl("image/jpeg", jpeg(1024, 576));
+    const mask = dataUrl("image/png", png(1024, 576));
+    const res = await post({ code, designId: designs[0].id, source: "street", image: photo, mask });
+    expect(res.status).toBe(200);
+    const args = generateImage.mock.calls[0][0];
+    expect(args.maxRetries).toBe(0);
+    expect(args.aspectRatio).toBe("16:9");
+    expect(args.prompt.text).toBe(buildRenderPrompt({ design: designs[0], input: plot, source: "street", hasMask: true }));
+    expect(args.prompt.images).toHaveLength(2);
+    expect(Buffer.from(args.prompt.images[0]).equals(Buffer.from(jpeg(1024, 576)))).toBe(true);
+    expect(Buffer.from(args.prompt.images[1]).equals(Buffer.from(png(1024, 576)))).toBe(true);
+  });
+
+  it("refuses a mask that does not fit, or one sent with a view other than Street View", async () => {
+    const photo = dataUrl("image/jpeg", jpeg(1024, 576));
+    expect((await post({ code, designId: designs[0].id, source: "street", image: photo, mask: dataUrl("image/png", png(800, 600)) })).status).toBe(400);
+    expect((await post({ code, designId: designs[0].id, source: "map", image: photo, mask: dataUrl("image/png", png(1024, 576)) })).status).toBe(400);
+    expect((await post({ code, designId: designs[0].id, source: "street", image: photo, mask: "data:image/png;base64,AAAA" })).status).toBe(400);
+    expect(generateImage).not.toHaveBeenCalled();
+  });
+
   it("allows 3 renders per IP per 10 minutes", async () => {
-    const body = { code, designId: designs[0].id, view: "aerial", image };
+    const body = { code, designId: designs[0].id, source: "map", image };
     for (let i = 0; i < 3; i++) expect((await post(body, "10.9.9.9")).status).toBe(200);
     const res = await post(body, "10.9.9.9");
     expect(res.status).toBe(429);
@@ -223,7 +290,7 @@ describe("POST /api/render", () => {
       new APICallError({ message: "secret detail", url: "https://x.test", requestBodyValues: {}, statusCode, isRetryable: false }),
     );
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
-    const res = await post({ code, designId: designs[0].id, view: "street", image });
+    const res = await post({ code, designId: designs[0].id, source: "street", image });
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ error: "unavailable" });
     expect(JSON.stringify(spy.mock.calls)).not.toContain("secret detail");
@@ -233,7 +300,7 @@ describe("POST /api/render", () => {
   it("reports other model failures as failed", async () => {
     generateImage.mockRejectedValueOnce(new Error("boom"));
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
-    const res = await post({ code, designId: designs[0].id, view: "aerial", image });
+    const res = await post({ code, designId: designs[0].id, source: "map", image });
     expect(res.status).toBe(502);
     expect(await res.json()).toEqual({ error: "failed" });
     spy.mockRestore();

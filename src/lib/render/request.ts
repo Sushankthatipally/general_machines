@@ -4,22 +4,27 @@ import { z } from "zod";
 
 /** Override with GEMINI_IMAGE_MODEL. */
 export const DEFAULT_IMAGE_MODEL = "gemini-3.1-flash-image";
-/** The whole JSON body, snapshot included. */
-export const MAX_BODY_BYTES = 1_500_000;
-/** The decoded snapshot. */
+/** The whole JSON body, both images included. nginx allows 2 MB. */
+export const MAX_BODY_BYTES = 1_900_000;
+/** The decoded snapshot. The browser keeps it under 900 KB. */
 export const MAX_IMAGE_BYTES = 1_000_000;
+/** The decoded mask: a black and white PNG, small. */
+export const MAX_MASK_BYTES = 300_000;
 /** Image calls are slow and paid, so the limit is tight. nginx limits too. */
 export const RATE_LIMIT = { limit: 3, windowMs: 10 * 60_000 };
 
 export const renderRequestSchema = z.object({
   code: z.string().min(1).max(8000),
   designId: z.enum(["tower-podium", "slab", "envelope-reference"]),
-  view: z.enum(["street", "aerial"]),
+  /** Which view the image was taken from: the Street View photo, the Real city 3D view or the map in 3D. */
+  source: z.enum(["street", "city", "map"]),
   image: z.string().max(MAX_BODY_BYTES),
+  /** Street View only: white where the building is drawn, black elsewhere, same size as the image. */
+  mask: z.string().max(MAX_BODY_BYTES).optional(),
 });
 
 export type RenderRequest = z.infer<typeof renderRequestSchema>;
-export type RenderView = RenderRequest["view"];
+export type RenderSource = RenderRequest["source"];
 
 export interface Snapshot {
   bytes: Uint8Array;
@@ -31,13 +36,13 @@ export interface Snapshot {
 const DATA_URL = /^data:(image\/png|image\/jpeg);base64,([A-Za-z0-9+/]+={0,2})$/;
 
 /** Reads a PNG or JPEG data URL. Null when it is not one, is too big, or its bytes do not match its type. */
-export function parseSnapshot(dataUrl: string): Snapshot | null {
+export function parseSnapshot(dataUrl: string, maxBytes = MAX_IMAGE_BYTES): Snapshot | null {
   const m = DATA_URL.exec(dataUrl);
   if (!m) return null;
   // Base64 is 4 chars per 3 bytes: refuse before decoding anything large.
-  if (Math.floor((m[2].length * 3) / 4) > MAX_IMAGE_BYTES + 2) return null;
+  if (Math.floor((m[2].length * 3) / 4) > maxBytes + 2) return null;
   const bytes = new Uint8Array(Buffer.from(m[2], "base64"));
-  if (bytes.length === 0 || bytes.length > MAX_IMAGE_BYTES) return null;
+  if (bytes.length === 0 || bytes.length > maxBytes) return null;
   const mediaType = m[1] as Snapshot["mediaType"];
   const size = mediaType === "image/png" ? pngSize(bytes) : jpegSize(bytes);
   if (!size || size.width < 64 || size.height < 64 || size.width > 4096 || size.height > 4096) return null;
@@ -69,6 +74,13 @@ function jpegSize(b: Uint8Array): { width: number; height: number } | null {
     i += 2 + len;
   }
   return null;
+}
+
+/** A mask must be a PNG of exactly the snapshot's size, or it would mark the wrong pixels. */
+export function parseMask(dataUrl: string, snapshot: Snapshot): Snapshot | null {
+  const mask = parseSnapshot(dataUrl, MAX_MASK_BYTES);
+  if (!mask || mask.mediaType !== "image/png" || mask.width !== snapshot.width || mask.height !== snapshot.height) return null;
+  return mask;
 }
 
 /** The aspect ratios Gemini image models accept, for landscape and portrait screens. */

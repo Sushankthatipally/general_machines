@@ -9,6 +9,7 @@ import {
   MAX_BODY_BYTES,
   RATE_LIMIT,
   nearestAspectRatio,
+  parseMask,
   parseSnapshot,
   renderErrorCode,
   renderRequestSchema,
@@ -40,10 +41,13 @@ export async function POST(req: Request) {
   }
   const parsed = renderRequestSchema.safeParse(json);
   if (!parsed.success) return fail(400, "bad-request");
-  const { code, designId, view, image } = parsed.data;
+  const { code, designId, source, image, mask: maskUrl } = parsed.data;
 
   const snapshot = parseSnapshot(image);
   if (!snapshot) return fail(400, "bad-image");
+  // Only the Street View photo comes with a mask; any other mask is refused rather than ignored.
+  const mask = maskUrl === undefined ? null : source === "street" ? parseMask(maskUrl, snapshot) : null;
+  if (maskUrl !== undefined && !mask) return fail(400, "bad-image");
   const input = decodeInput(code);
   if (!input) return fail(400, "bad-plot");
 
@@ -66,7 +70,10 @@ export async function POST(req: Request) {
   try {
     const { image: out } = await generateImage({
       model: google.image(process.env.GEMINI_IMAGE_MODEL || DEFAULT_IMAGE_MODEL),
-      prompt: { text: buildRenderPrompt({ design, input, view }), images: [snapshot.bytes] },
+      prompt: {
+        text: buildRenderPrompt({ design, input, source, hasMask: !!mask }),
+        images: mask ? [snapshot.bytes, mask.bytes] : [snapshot.bytes],
+      },
       aspectRatio: nearestAspectRatio(snapshot.width, snapshot.height),
       // Each image call is paid: never send it twice.
       maxRetries: 0,

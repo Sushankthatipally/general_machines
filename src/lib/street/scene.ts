@@ -87,6 +87,7 @@ export class StreetScene {
   private camera = new THREE.PerspectiveCamera(70, 1, 0.5, SPHERE_RADIUS * 2);
   private sphere: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>;
   private depthOnly = new THREE.MeshBasicMaterial({ colorWrite: false });
+  private maskWhite = new THREE.MeshBasicMaterial({ color: 0xffffff });
   private texture: THREE.CanvasTexture | null = null;
   private design: THREE.Group | null = null;
   private view: View = { heading: 0, pitch: 0, fov: 70 };
@@ -184,6 +185,43 @@ export class StreetScene {
 
   getView(): View {
     return { ...this.view };
+  }
+
+  /**
+   * The current view read back twice in one go: the photo with the design drawn in, and the design
+   * alone in white on black (no plot marking). The design is drawn even when hidden on screen.
+   * Null before a design is placed.
+   */
+  captureFrames(): { photo: HTMLCanvasElement; mask: HTMLCanvasElement } | null {
+    const design = this.design;
+    if (!design) return null;
+    // A WebGL canvas can be read in the same task as its render, so nothing here reaches the screen.
+    const copy = () => {
+      const c = document.createElement("canvas");
+      c.width = this.canvas.width;
+      c.height = this.canvas.height;
+      c.getContext("2d")?.drawImage(this.canvas, 0, 0);
+      return c;
+    };
+    const wasVisible = design.visible;
+    design.visible = true;
+    this.render();
+    const photo = copy();
+
+    const plot = ["plot", "plot-outline"].map((n) => design.getObjectByName(n)).filter((o) => o !== undefined);
+    for (const o of plot) o.visible = false;
+    this.sphere.visible = false;
+    this.scene.overrideMaterial = this.maskWhite;
+    this.renderer.setClearColor(0x000000, 1);
+    this.renderer.clear();
+    this.renderer.render(this.scene, this.camera);
+    const mask = copy();
+    this.scene.overrideMaterial = null;
+    this.sphere.visible = true;
+    for (const o of plot) o.visible = true;
+    design.visible = wasVisible;
+    this.requestRender();
+    return { photo, mask };
   }
 
   private requestRender() {
@@ -314,6 +352,7 @@ export class StreetScene {
     this.sphere.geometry.dispose();
     this.sphere.material.dispose();
     this.depthOnly.dispose();
+    this.maskWhite.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
     this.canvas.remove();
