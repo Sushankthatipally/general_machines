@@ -402,7 +402,32 @@ export function evaluateRules(ctx: Context, plotAreaSqm: number, status: Frontag
   };
   return RULES.filter((r) => r.appliesTo.includes(type)).map((r) => {
     const res = out[r.id];
-    if (r.toggleable && ctx.disabled.has(r.id)) return { ...res, status: "ignored" as const, detail: "Ignored by you" };
+    if (r.toggleable && ctx.disabled.has(r.id)) return { ...res, status: "ignored" as const, detail: ignoredDetail(ctx, r.id, status) };
     return res;
   });
+}
+
+const sameEnvelope = (a: LocalEnvelope, b: LocalEnvelope) =>
+  a.maxHeightM === b.maxHeightM &&
+  a.slices.length === b.slices.length &&
+  a.slices.every((s, i) => s.heightM === b.slices[i].heightM && Math.abs(s.areaSqm - b.slices[i].areaSqm) < 0.5);
+
+/** Says whether a switched-off rule changes the envelope on this plot, by building it with the rule back on. */
+function ignoredDetail(ctx: Context, id: RuleId, status: FrontageStatus): string {
+  const withRule: Context = { ...ctx, disabled: new Set([...ctx.disabled].filter((d) => d !== id)) };
+  const off = makeSlicers(ctx);
+  const on = makeSlicers(withRule);
+  const regimes: Regime[] = status.ok ? ["low-rise", "high-rise"] : ["low-rise"];
+  const idle = regimes.filter((g) => sameEnvelope(buildEnvelope(ctx, g, off[g], status), buildEnvelope(withRule, g, on[g], status)));
+  if (!idle.length) return "Ignored by you";
+  if (idle.length === regimes.length) {
+    return id === "corner-plot"
+      ? "Switched off, but no effect here: the two-roads rule does not apply to this plot."
+      : "Switched off, but no effect here: other rules are stricter on every edge.";
+  }
+  const [g] = idle;
+  const other = g === "high-rise" ? "low-rise" : "high-rise";
+  const ringWins = g === "high-rise" && (id === "front-setback" || id === "side-setback" || id === "clear-space");
+  const why = ringWins ? "the 6 m high-rise clearance is stricter" : "other rules are stricter on every edge";
+  return `Switched off, but no effect on the ${g} envelope: ${why}. The ${other} envelope still changes.`;
 }

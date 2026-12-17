@@ -130,6 +130,27 @@ describe("ya-8 rules for a condo", () => {
     for (const h of [0, 5, 10, 15, 20]) expect(areaAt(off, h)).toBeGreaterThan(areaAt(on, h));
   });
 
+  it("a switched-off setback that the 6 m high-rise clearance overrides says it has no effect on the high-rise envelope", () => {
+    for (const id of ["side-setback", "front-setback"]) {
+      const r = run(SQ40, [road(0, 30)], { disabledRules: [id] });
+      expect(rule(r, id).status).toBe("ignored");
+      expect(rule(r, id).detail).toBe(
+        "Switched off, but no effect on the high-rise envelope: the 6 m high-rise clearance is stricter. The low-rise envelope still changes.",
+      );
+    }
+  });
+
+  it("a switched-off rule with no effect on any envelope says so", () => {
+    const r = run(SQ40, [road(0, 8)], { disabledRules: ["clear-space"] });
+    expect(rule(r, "clear-space").status).toBe("ignored");
+    expect(rule(r, "clear-space").detail).toBe("Switched off, but no effect here: other rules are stricter on every edge.");
+  });
+
+  it("a switched-off rule that changes the envelope is just ignored by you", () => {
+    const r = run(SQ40, [road(0, 8)], { disabledRules: ["front-setback"] });
+    expect(rule(r, "front-setback").detail).toBe("Ignored by you");
+  });
+
   it("AE8: 40 x 40 on a 30 m road in the high-rise regime gives a 784 sqm ground slice", () => {
     const r = run(SQ40, [road(0, 30)]);
     expect(r.envelopes["high-rise"].available).toBe(true);
