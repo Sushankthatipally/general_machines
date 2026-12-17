@@ -58,6 +58,7 @@ Job page: https://generalmachines.ai/careers/generalist-engineer/
 - Product asks so far: 3D camera controls in the map viewport, an AR view of the design on phones, responsive mobile layout, installable web app (PWA), AI chat, office type, corner plots, competitor-informed features (docs/research/08-competitors.md).
 - CI/CD shape: one deploy job with named steps (checkout, Resolve target, setup buildx, Log in to GHCR, Build and push, AWS credentials, Deploy, Smoke test), actions pinned to commit SHAs, Docker Build summary and a deploy summary table in the run summary, GitHub environment `production` with the live URL.
 - 3D: neighbours must read as real lit 3D buildings (opaque, sun shading, edges) in every view; camera supports two-finger rotate/tilt (touch and trackpad), an Orbit mode, and is clamped so it never dives inside buildings.
+- Permits and approvals: show which approvals, registrations and official services a project needs (computed from the plot's results), with agencies, order, documents and links (docs/research/10-permits.md).
 - When Sushank gives a new standing instruction, add it here.
 
 ## Style
