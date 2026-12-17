@@ -28,6 +28,13 @@
   font-family: var(--font-thai), var(--font-geist), sans-serif;
 }
 
+/* Thai has no capitals, and letter-spacing breaks its stacked vowel and tone marks. */
+.report-kicker:lang(th) {
+  font-family: var(--font-thai), var(--font-geist), sans-serif;
+  letter-spacing: 0;
+  font-size: 12px;
+}
+
 /* Each section reads as one sheet on screen. */
 .report-page {
   width: 210mm;

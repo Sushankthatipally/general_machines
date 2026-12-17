@@ -13,6 +13,7 @@ import {
   type SitePlan,
 } from "./data";
 import { ElevationLegend, ElevationSvg } from "./ElevationSvg";
+import { formatRaiNganWah, translate, type Locale } from "@/lib/i18n";
 import { PlanLegend, SitePlanSvg } from "./SitePlanSvg";
 
 export interface ReportViews {
@@ -31,6 +32,10 @@ interface Props {
   appUrl: string;
   /** Land value and pro forma for the selected design; null when the value data could not be read. */
   money: MoneySummary | null;
+  /** Thai leads in "th"; English leads otherwise. Both languages stay on the page. */
+  lang: Locale;
+  /** The plot's address in Thai, when the lookup found one. */
+  addressTh?: string | null;
 }
 
 const STAGE: Record<PermitStage, { en: string; th: string }> = {
@@ -67,30 +72,56 @@ function Th({ children }: { children: React.ReactNode }) {
   );
 }
 
-function SectionHead({ n, label, en, th, lead }: { n: number; label?: string; en: string; th: string; lead?: string }) {
+/** A label in both languages: the page language first, the other one muted after it. */
+function Bi({ en, th, lang }: { en: React.ReactNode; th: React.ReactNode; lang: Locale }) {
+  return lang === "th" ? (
+    <>
+      <span lang="th" className="report-th">{th}</span> <span className="text-muted-foreground">· {en}</span>
+    </>
+  ) : (
+    <>
+      {en} <Th>· {th}</Th>
+    </>
+  );
+}
+
+function SectionHead({ n, label, en, th, lead, lang }: { n: number; label?: string; en: string; th: string; lead?: string; lang: Locale }) {
   return (
     <header className="mb-5 border-b pb-3">
-      <p className="text-[11px] font-semibold tracking-[0.14em] text-primary uppercase">{label ?? `Section ${n}`}</p>
+      <p lang={lang} className="report-kicker text-[11px] font-semibold tracking-[0.14em] text-primary uppercase">
+        {label ?? translate(lang, "report.section", { n })}
+      </p>
       <h2 className="mt-1 font-heading text-[26px] leading-tight font-extrabold tracking-tight">
-        {en} <Th>· {th}</Th>
+        <Bi en={en} th={th} lang={lang} />
       </h2>
       {lead && <p className="mt-1 max-w-[62ch] text-sm text-muted-foreground">{lead}</p>}
     </header>
   );
 }
 
-export function ReportDocument({ report, views, dateEn, dateTh, appUrl, money }: Props) {
+export function ReportDocument({ report, views, dateEn, dateTh, appUrl, money, lang, addressTh }: Props) {
   const best = report.designs.find((d) => d.selected) ?? report.designs[0];
   const cap = report.headlines[0];
   const height = report.headlines[2];
   return (
     <article className="report-paper">
-      <Cover report={report} views={views} dateEn={dateEn} dateTh={dateTh} best={best} cap={cap.value} height={height.value} appUrl={appUrl} />
-      <RulesSection report={report} />
-      <DesignsSection report={report} views={views} />
-      <PermitsSection steps={report.permits} designName={best?.name} />
-      {money && <MoneySection money={money} />}
-      <SourcesSection report={report} appUrl={appUrl} />
+      <Cover
+        report={report}
+        views={views}
+        dateEn={dateEn}
+        dateTh={dateTh}
+        best={best}
+        cap={cap.value}
+        height={height.value}
+        appUrl={appUrl}
+        lang={lang}
+        addressTh={addressTh}
+      />
+      <RulesSection report={report} lang={lang} />
+      <DesignsSection report={report} views={views} lang={lang} />
+      <PermitsSection steps={report.permits} designName={best?.name} lang={lang} />
+      {money && <MoneySection money={money} lang={lang} />}
+      <SourcesSection report={report} appUrl={appUrl} lang={lang} />
     </article>
   );
 }
@@ -104,6 +135,8 @@ function Cover({
   cap,
   height,
   appUrl,
+  lang,
+  addressTh,
 }: {
   report: Report;
   views: ReportViews;
@@ -113,6 +146,8 @@ function Cover({
   cap: string;
   height: string;
   appUrl: string;
+  lang: Locale;
+  addressTh?: string | null;
 }) {
   const units = best?.stats.find((s) => s.label === "Units" || s.label === "Hotel rooms");
   const facts: { k: string; th: string; v: React.ReactNode }[] = [
@@ -123,7 +158,7 @@ function Cover({
         <>
           {fmt(report.plotAreaSqm)} sqm
           <span className="block text-xs font-normal text-muted-foreground">
-            {fmt(report.raiDecimal, 2)} rai · <span lang="th" className="report-th">{report.rai.textTh}</span>
+            {fmt(report.raiDecimal, 2)} rai · <span lang="th" className="report-th">{formatRaiNganWah(report.plotAreaSqm, "th")}</span>
           </span>
         </>
       ),
@@ -172,24 +207,54 @@ function Cover({
           </span>
         </div>
         <div className="text-right text-xs text-muted-foreground">
-          <p className="font-semibold text-foreground">Client report</p>
-          <p lang="th" className="report-th">รายงานสำหรับลูกค้า</p>
-          <p className="mt-1 tabular-nums">{dateEn}</p>
-          <p lang="th" className="report-th">{dateTh}</p>
+          {lang === "th" ? (
+            <>
+              <p lang="th" className="report-th font-semibold text-foreground">รายงานสำหรับลูกค้า</p>
+              <p>Client report</p>
+              <p lang="th" className="report-th mt-1">{dateTh}</p>
+              <p className="tabular-nums">{dateEn}</p>
+            </>
+          ) : (
+            <>
+              <p className="font-semibold text-foreground">Client report</p>
+              <p lang="th" className="report-th">รายงานสำหรับลูกค้า</p>
+              <p className="mt-1 tabular-nums">{dateEn}</p>
+              <p lang="th" className="report-th">{dateTh}</p>
+            </>
+          )}
         </div>
       </div>
 
       <div className="mt-10">
-        <p className="text-[11px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">Site feasibility · Bangkok</p>
-        <h1 className="mt-2 font-heading text-[40px] leading-[1.05] font-extrabold tracking-tight text-balance">{report.title}</h1>
-        <p lang="th" className="report-th mt-1 text-lg text-muted-foreground">{report.titleTh}</p>
+        <p lang={lang} className="report-kicker text-[11px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+          {translate(lang, "report.kicker")}
+        </p>
+        {lang === "th" ? (
+          <>
+            <h1 lang="th" className="report-th mt-2 font-heading text-[40px] leading-[1.15] font-extrabold tracking-tight text-balance">
+              {report.titleTh}
+            </h1>
+            <p className="mt-1 text-lg text-muted-foreground">{report.title}</p>
+          </>
+        ) : (
+          <>
+            <h1 className="mt-2 font-heading text-[40px] leading-[1.05] font-extrabold tracking-tight text-balance">{report.title}</h1>
+            <p lang="th" className="report-th mt-1 text-lg text-muted-foreground">{report.titleTh}</p>
+          </>
+        )}
+        {addressTh && (
+          <p className="mt-2 text-sm">
+            <span className="text-muted-foreground">{translate(lang, "report.address")}: </span>
+            <span lang="th" className="report-th">{addressTh}</span>
+          </p>
+        )}
       </div>
 
       <dl className="mt-7 grid grid-cols-2 gap-x-6 gap-y-4 border-y py-4 sm:grid-cols-4 print:grid-cols-4">
         {facts.map((f) => (
           <div key={f.k} className="min-w-0">
             <dt className="text-[11px] text-muted-foreground">
-              {f.k} <Th>· {f.th}</Th>
+              <Bi en={f.k} th={f.th} lang={lang} />
             </dt>
             <dd className="mt-0.5 font-heading text-[15px] font-bold">{f.v}</dd>
           </div>
@@ -209,7 +274,9 @@ function Cover({
       </figure>
 
       <div className="mt-6 rounded-2xl bg-primary/8 p-4">
-        <p className="text-[11px] font-semibold tracking-[0.14em] text-primary uppercase">In short</p>
+        <p lang={lang} className="report-kicker text-[11px] font-semibold tracking-[0.14em] text-primary uppercase">
+          {translate(lang, "report.inShort")}
+        </p>
         <p className="mt-1 font-heading text-lg leading-snug font-bold text-balance">
           Up to {cap} sqm of floor area and {height} m of height.
           {best && !best.isReference && (
@@ -223,18 +290,19 @@ function Cover({
         </p>
       </div>
       <p className="mt-4 text-xs text-muted-foreground">
-        {DISCLAIMER} <Th>{DISCLAIMER_TH}</Th>
+        <Bi en={DISCLAIMER} th={DISCLAIMER_TH} lang={lang} />
       </p>
     </section>
   );
 }
 
-function RulesSection({ report }: { report: Report }) {
+function RulesSection({ report, lang }: { report: Report; lang: Locale }) {
   return (
     <section className="report-page" aria-labelledby="s1">
       <div id="s1">
         <SectionHead
           n={1}
+          lang={lang}
           en="What the rules allow"
           th="สิ่งที่กฎหมายอนุญาต"
           lead="The limits for this plot under zone ย.8 and the building laws, worked out from its shape and the road it faces."
@@ -244,7 +312,7 @@ function RulesSection({ report }: { report: Report }) {
         {report.headlines.map((h, i) => (
           <div key={h.label} className={`rounded-2xl border p-3.5 ${i === 0 ? "col-span-2 bg-primary/6 sm:col-span-1 print:col-span-1" : ""}`}>
             <p className="text-[11px] text-muted-foreground">
-              {h.label} <Th>· {h.labelTh}</Th>
+              <Bi en={h.label} th={h.labelTh} lang={lang} />
             </p>
             <p className="mt-1 font-heading text-[26px] leading-none font-extrabold tabular-nums">
               {h.value}
@@ -258,7 +326,7 @@ function RulesSection({ report }: { report: Report }) {
       {report.binding && (
         <div className="mt-4 rounded-2xl border-l-4 border-primary bg-muted/70 p-4">
           <p className="text-xs font-semibold">
-            What sets the floor area cap <Th>· ข้อกำหนดที่จำกัดพื้นที่อาคารรวม</Th>
+            <Bi en="What sets the floor area cap" th="ข้อกำหนดที่จำกัดพื้นที่อาคารรวม" lang={lang} />
           </p>
           <p className="mt-1 font-heading text-base font-bold">{report.binding.reason}</p>
           {report.binding.citation && <p className="mt-1 text-xs text-muted-foreground">Source: {report.binding.citation}</p>}
@@ -266,23 +334,32 @@ function RulesSection({ report }: { report: Report }) {
       )}
 
       <h3 className="mt-7 mb-2 text-sm font-semibold">
-        Every rule applied <Th>· ข้อกำหนดทั้งหมด</Th>
+        <Bi en="Every rule applied" th="ข้อกำหนดทั้งหมด" lang={lang} />
       </h3>
       <table className="report-table">
         <thead>
           <tr>
-            <th className="w-[34%]">Rule</th>
-            <th>This plot</th>
-            <th className="w-[64px]">Status</th>
-            <th className="w-[30%]">Source</th>
+            <th className="w-[34%]">{translate(lang, "report.rule")}</th>
+            <th>{translate(lang, "report.thisPlot")}</th>
+            <th className="w-[64px]">{translate(lang, "report.status")}</th>
+            <th className="w-[30%]">{translate(lang, "report.source")}</th>
           </tr>
         </thead>
         <tbody>
           {report.rules.map((r) => (
             <tr key={r.id}>
               <td>
-                <span className="font-medium">{r.nameEn}</span>
-                <span lang="th" className="report-th block text-[10.5px] text-muted-foreground">{r.nameTh}</span>
+                {lang === "th" ? (
+                  <>
+                    <span lang="th" className="report-th font-medium">{r.nameTh}</span>
+                    <span className="block text-[10.5px] text-muted-foreground">{r.nameEn}</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="font-medium">{r.nameEn}</span>
+                    <span lang="th" className="report-th block text-[10.5px] text-muted-foreground">{r.nameTh}</span>
+                  </>
+                )}
               </td>
               <td className="tabular-nums">{r.value}</td>
               <td>
@@ -300,12 +377,13 @@ function RulesSection({ report }: { report: Report }) {
   );
 }
 
-function DesignsSection({ report, views }: { report: Report; views: ReportViews }) {
+function DesignsSection({ report, views, lang }: { report: Report; views: ReportViews; lang: Locale }) {
   return (
     <section className="report-page" aria-labelledby="s2">
       <div id="s2">
         <SectionHead
           n={2}
+          lang={lang}
           en="Concept designs"
           th="แบบร่างอาคาร"
           lead="Massing studies drawn inside the legal envelope, each checked rule by rule. The envelope reference shows the most the rules allow and is not a design."
@@ -313,14 +391,14 @@ function DesignsSection({ report, views }: { report: Report; views: ReportViews 
       </div>
       <div className="space-y-10">
         {report.designs.map((d, i) => (
-          <DesignBlock key={d.id} d={d} views={views} breakBefore={i > 0} />
+          <DesignBlock key={d.id} d={d} views={views} breakBefore={i > 0} lang={lang} />
         ))}
       </div>
     </section>
   );
 }
 
-function DesignBlock({ d, views, breakBefore }: { d: ReportDesign; views: ReportViews; breakBefore: boolean }) {
+function DesignBlock({ d, views, breakBefore, lang }: { d: ReportDesign; views: ReportViews; breakBefore: boolean; lang: Locale }) {
   const el = views.elevations[d.id];
   const hasRetail = !!el?.front.blocks.some((b) => b.retail);
   return (
@@ -348,7 +426,7 @@ function DesignBlock({ d, views, breakBefore }: { d: ReportDesign; views: Report
           {d.stats.map((s) => (
             <div key={s.label} className="min-w-0">
               <dt className="text-[10.5px] text-muted-foreground">
-                {s.label} {s.labelTh !== s.label && <Th>· {s.labelTh}</Th>}
+                {s.labelTh !== s.label ? <Bi en={s.label} th={s.labelTh} lang={lang} /> : s.label}
               </dt>
               <dd className="font-heading text-[15px] font-bold tabular-nums">{s.value}</dd>
             </div>
@@ -369,11 +447,11 @@ function DesignBlock({ d, views, breakBefore }: { d: ReportDesign; views: Report
         <table className="report-table mt-4">
           <thead>
             <tr>
-              <th className="w-[30%]">Check</th>
-              <th>This design</th>
-              <th>Limit</th>
-              <th className="w-[64px]">Result</th>
-              <th className="w-[22%]">Source</th>
+              <th className="w-[30%]">{translate(lang, "report.check")}</th>
+              <th>{translate(lang, "report.thisDesign")}</th>
+              <th>{translate(lang, "report.limit")}</th>
+              <th className="w-[64px]">{translate(lang, "report.result")}</th>
+              <th className="w-[22%]">{translate(lang, "report.source")}</th>
             </tr>
           </thead>
           <tbody>
@@ -405,7 +483,7 @@ const APPLIES: Record<PermitStep["applies"], { label: string; cls: string }> = {
   no: { label: "Not needed", cls: "bg-muted text-muted-foreground" },
 };
 
-function PermitsSection({ steps, designName }: { steps: PermitStep[]; designName?: string }) {
+function PermitsSection({ steps, designName, lang }: { steps: PermitStep[]; designName?: string; lang: Locale }) {
   const shown = steps.filter((s) => s.applies !== "no");
   const skipped = steps.filter((s) => s.applies === "no");
   const stages = [...new Set(shown.map((s) => s.stage))];
@@ -414,6 +492,7 @@ function PermitsSection({ steps, designName }: { steps: PermitStep[]; designName
       <div id="s3">
         <SectionHead
           n={3}
+          lang={lang}
           en="Permits path"
           th="ขั้นตอนการขออนุญาต"
           lead={`The approvals, registrations and official services a project like this needs, in order${designName ? `, for the ${designName.toLowerCase()} design` : ""}.`}
@@ -422,7 +501,7 @@ function PermitsSection({ steps, designName }: { steps: PermitStep[]; designName
       {stages.map((stage) => (
         <div key={stage} className="mb-5 break-inside-avoid-page">
           <h3 className="mb-2 text-sm font-semibold">
-            {STAGE[stage].en} <Th>· {STAGE[stage].th}</Th>
+            <Bi en={STAGE[stage].en} th={STAGE[stage].th} lang={lang} />
           </h3>
           <ol className="relative space-y-3 border-l-2 border-primary/25 pl-5">
             {shown
@@ -467,7 +546,7 @@ function PermitsSection({ steps, designName }: { steps: PermitStep[]; designName
   );
 }
 
-function MoneySection({ money }: { money: MoneySummary }) {
+function MoneySection({ money, lang }: { money: MoneySummary; lang: Locale }) {
   const { land, proForma: pf } = money;
   const rows: { label: string; value: string; strong?: boolean }[] = [
     { label: "Land", value: formatTHB(pf.landCostTHB) },
@@ -501,7 +580,8 @@ function MoneySection({ money }: { money: MoneySummary }) {
       <div id="s3b">
         <SectionHead
           n={3}
-          label="Section 3b"
+          lang={lang}
+          label={translate(lang, "report.section", { n: "3b" })}
           en="Land and money"
           th="มูลค่าที่ดินและต้นทุน"
           lead={`A rough land value and a quick pro forma for the ${money.designName.toLowerCase()} design, at Plotline's default assumptions.`}
@@ -510,13 +590,13 @@ function MoneySection({ money }: { money: MoneySummary }) {
       <div className="grid gap-4 sm:grid-cols-2 print:grid-cols-2">
         <div className="min-w-0 rounded-2xl border p-4">
           <h3 className="text-sm font-semibold">
-            Land value <Th>· มูลค่าที่ดิน</Th>
+            <Bi en="Land value" th="มูลค่าที่ดิน" lang={lang} />
           </h3>
           <p className="mt-0.5 text-xs text-muted-foreground">{fmt(land.plotAreaSqWah)} sq wah</p>
           <dl className="mt-3 space-y-3">
             <div>
               <dt className="text-[11px] text-muted-foreground">
-                Official appraisal <Th>· ราคาประเมินกรมธนารักษ์</Th>
+                <Bi en="Official appraisal" th="ราคาประเมินกรมธนารักษ์" lang={lang} />
               </dt>
               <dd className="font-heading text-[22px] leading-tight font-extrabold tabular-nums">
                 {land.appraisedValueTHB !== null ? formatTHB(land.appraisedValueTHB) : "No rate found"}
@@ -529,7 +609,7 @@ function MoneySection({ money }: { money: MoneySummary }) {
             </div>
             <div>
               <dt className="text-[11px] text-muted-foreground">
-                Market estimate <Th>· ราคาตลาดโดยประมาณ</Th>
+                <Bi en="Market estimate" th="ราคาตลาดโดยประมาณ" lang={lang} />
               </dt>
               <dd className="font-heading text-[22px] leading-tight font-extrabold tabular-nums">{formatTHB(m.mid)}</dd>
               <p className="text-[11px] text-muted-foreground">
@@ -547,7 +627,7 @@ function MoneySection({ money }: { money: MoneySummary }) {
         </div>
         <div className="min-w-0 rounded-2xl border p-4">
           <h3 className="text-sm font-semibold">
-            Quick pro forma <Th>· ประมาณการต้นทุนและรายได้</Th>
+            <Bi en="Quick pro forma" th="ประมาณการต้นทุนและรายได้" lang={lang} />
           </h3>
           <dl className="mt-2 divide-y text-xs">
             {rows.map((r) => (
@@ -597,16 +677,16 @@ function MoneySection({ money }: { money: MoneySummary }) {
   );
 }
 
-function SourcesSection({ report, appUrl }: { report: Report; appUrl: string }) {
+function SourcesSection({ report, appUrl, lang }: { report: Report; appUrl: string; lang: Locale }) {
   return (
     <section className="report-page" aria-labelledby="s4">
       <div id="s4">
-        <SectionHead n={4} en="Assumptions and sources" th="สมมติฐานและแหล่งอ้างอิง" />
+        <SectionHead n={4} lang={lang} en="Assumptions and sources" th="สมมติฐานและแหล่งอ้างอิง" />
       </div>
       <div className="grid gap-6 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] print:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
         <div className="min-w-0">
           <h3 className="mb-2 text-sm font-semibold">
-            Assumptions <Th>· สมมติฐาน</Th>
+            <Bi en="Assumptions" th="สมมติฐาน" lang={lang} />
           </h3>
           <dl className="divide-y rounded-2xl border text-xs">
             {report.assumptions.map((a) => (
@@ -633,7 +713,7 @@ function SourcesSection({ report, appUrl }: { report: Report; appUrl: string }) 
         </div>
         <div className="min-w-0">
           <h3 className="mb-2 text-sm font-semibold">
-            Sources <Th>· แหล่งอ้างอิง</Th>
+            <Bi en="Sources" th="แหล่งอ้างอิง" lang={lang} />
           </h3>
           <ul className="space-y-2.5 text-xs">
             {report.sources.map((s) => (

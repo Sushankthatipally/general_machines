@@ -13,6 +13,9 @@ import { linesFromGeoJson, type NamedLine } from "@/lib/value/nearby";
 import type { ValueData } from "@/lib/value";
 import { ReportDocument, type ReportViews } from "@/components/report/ReportDocument";
 import { PrintButton } from "@/components/report/PrintButton";
+import { formatDate, translate, type Locale } from "@/lib/i18n";
+import { thaiAddress } from "@/lib/i18n/address";
+import { LineShareButton } from "@/lib/i18n/LineShareButton";
 
 export const metadata: Metadata = { title: "Client report · Plotline", robots: { index: false } };
 
@@ -27,7 +30,7 @@ async function valueData(): Promise<{ data: ValueData | null; lines: NamedLine[]
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
-function Toolbar({ back }: { back: string }) {
+function Toolbar({ back, lang, title, shareUrl }: { back: string; lang: Locale; title: string; shareUrl: string }) {
   return (
     <nav className="report-chrome sticky top-3 z-10 mx-auto mb-6 flex w-[calc(100%-1.5rem)] max-w-[210mm] items-center justify-between gap-2 rounded-full border bg-card/80 py-1.5 pr-1.5 pl-4 shadow-lg shadow-black/5 backdrop-blur-xl">
       <Link href={back} className="flex min-w-0 items-center gap-2 text-sm font-medium">
@@ -35,16 +38,17 @@ function Toolbar({ back }: { back: string }) {
         <span className="font-heading text-base font-extrabold tracking-tight max-sm:sr-only">
           Plotline<span className="text-primary">.</span>
         </span>
-        <span className="truncate text-muted-foreground">Client report</span>
+        <span className="truncate text-muted-foreground">{translate(lang, "report.title")}</span>
       </Link>
       <div className="flex shrink-0 items-center gap-1.5">
         <Link
           href={back}
           className="inline-flex h-9 items-center gap-2 rounded-full px-3 text-sm font-medium transition-colors hover:bg-muted"
-          aria-label="Back to the plot"
+          aria-label={translate(lang, "report.back")}
         >
-          <ArrowLeft className="size-4" aria-hidden="true" /> <span className="max-sm:sr-only">Back to the plot</span>
+          <ArrowLeft className="size-4" aria-hidden="true" /> <span className="max-sm:sr-only">{translate(lang, "report.back")}</span>
         </Link>
+        <LineShareButton title={title} url={shareUrl} className="max-sm:[&>span]:sr-only" />
         <PrintButton />
       </div>
     </nav>
@@ -108,18 +112,30 @@ export default async function ReportPage({ searchParams }: { searchParams: Searc
   const money = value.data ? moneySummary(input, result, selected, value.data, value.lines) : null;
 
   const now = new Date();
-  const dateEn = now.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Bangkok" });
-  const dateTh = now.toLocaleDateString("th-TH", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Bangkok" });
+  const dateEn = formatDate(now, "en");
+  const dateTh = formatDate(now, "th");
+  const lang: Locale = one(q.lang) === "th" ? "th" : "en";
+  const n = input.ring.length;
+  const addressTh = await thaiAddress([input.ring.reduce((a, p) => a + p[0], 0) / n, input.ring.reduce((a, p) => a + p[1], 0) / n]);
 
-  const back = `/?p=${code}${report.selectedId ? `&d=${report.selectedId}` : ""}`;
+  const back = `/?p=${code}${report.selectedId ? `&d=${report.selectedId}` : ""}${lang === "th" ? "&lang=th" : ""}`;
   const h = await headers();
   const host = h.get("x-forwarded-host") ?? h.get("host") ?? "plotline.sushank.dev";
   const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
 
   return (
     <main className="py-4 sm:py-6 print:p-0">
-      <Toolbar back={back} />
-      <ReportDocument report={report} views={views} dateEn={dateEn} dateTh={dateTh} appUrl={`${proto}://${host}${back}`} money={money} />
+      <Toolbar back={back} lang={lang} title={lang === "th" ? report.titleTh : report.title} shareUrl={`${proto}://${host}${back}`} />
+      <ReportDocument
+        report={report}
+        views={views}
+        dateEn={dateEn}
+        dateTh={dateTh}
+        appUrl={`${proto}://${host}${back}`}
+        money={money}
+        lang={lang}
+        addressTh={addressTh}
+      />
     </main>
   );
 }
