@@ -1,23 +1,29 @@
 /**
- * Our plot, design floors and (optionally) legal envelope, built in the photoreal scene's
+ * Our plot, design building and (optionally) legal envelope, built in the photoreal scene's
  * frame (+X west, +Y up, +Z north, origin at the plot frame centre). Heights are metres
  * above groundY, the tile ground height found under the plot.
  */
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { makeFrame, type Frame } from "../geometry/frame";
-import type { Design, Envelope, LngLat, MultiPolygon } from "../types";
+import { buildDesignObject } from "../facade";
+import type { BuildingTypeId, Design, Envelope, LngLat, MultiPolygon } from "../types";
 import { toScene } from "./placement";
+
+/** Natural is the building as designed; cobalt leans the walls toward the main map's design colour. */
+export type Tint = "cobalt" | "natural";
 
 export interface OverlayOptions {
   groundY: number;
+  /** Picks the facade style: hotel windows, condo balconies, office glass, mixed-use shopfronts. */
+  buildingType: BuildingTypeId;
   envelope?: Envelope;
+  tint?: Tint;
+  /** The plot edge on the road, so the lobby faces it. */
+  roadEdge?: [LngLat, LngLat];
 }
 
-const FLOOR_COLORS = [0xf4f1ea, 0xe2ddd2];
-/** Shop floors in a mixed-use podium, the same teal as the map. */
-const RETAIL_COLOR = 0x0e9f8a;
-const EDGE_COLOR = 0x2b2f3a;
+const COBALT = "#2f45d8";
 const PLOT_COLOR = 0xffc83d;
 const ENVELOPE_COLOR = 0x4f5bd5;
 const FENCE_M = 1.5;
@@ -93,6 +99,7 @@ function plotOutline(frame: Frame, ring: LngLat[], groundY: number): THREE.Group
   return group;
 }
 
+/** The legal envelope as a faint shell with its edges drawn, so the design inside stays visible. */
 function envelopeMesh(frame: Frame, env: Envelope, groundY: number): THREE.Mesh | null {
   const parts: THREE.BufferGeometry[] = [];
   const { slices } = env;
@@ -111,10 +118,17 @@ function envelopeMesh(frame: Frame, env: Envelope, groundY: number): THREE.Mesh 
   if (!merged) return null;
   const mesh = new THREE.Mesh(
     merged,
-    new THREE.MeshStandardMaterial({ color: ENVELOPE_COLOR, transparent: true, opacity: 0.18, depthWrite: false }),
+    new THREE.MeshStandardMaterial({ color: ENVELOPE_COLOR, transparent: true, opacity: 0.12, depthWrite: false }),
   );
   mesh.name = "envelope";
   mesh.renderOrder = 5;
+  const wire = new THREE.LineSegments(
+    new THREE.EdgesGeometry(merged, 20),
+    new THREE.LineBasicMaterial({ color: ENVELOPE_COLOR, transparent: true, opacity: 0.85 }),
+  );
+  wire.name = "envelope-wire";
+  wire.renderOrder = 6;
+  mesh.add(wire);
   return mesh;
 }
 
@@ -127,18 +141,14 @@ export function buildOverlay(ring: LngLat[], design: Design | null, opts: Overla
   root.add(plotOutline(frame, ring, opts.groundY));
 
   if (design) {
-    const mats = FLOOR_COLORS.map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.8 }));
-    // Made only when used, so disposeTree finds every material it has to free.
-    const retailMat = design.floors.some((f) => f.use === "retail") ? new THREE.MeshStandardMaterial({ color: RETAIL_COLOR, roughness: 0.8 }) : null;
-    const edgeMat = new THREE.LineBasicMaterial({ color: EDGE_COLOR, transparent: true, opacity: 0.6 });
-    for (const f of design.floors) {
-      const geo = prism(frame, f.polygons, opts.groundY + f.baseM, opts.groundY + f.topM);
-      if (!geo) continue;
-      const mesh = new THREE.Mesh(geo, f.use === "retail" && retailMat ? retailMat : mats[f.index % mats.length]);
-      mesh.name = `floor-${f.index}`;
-      mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), edgeMat));
-      root.add(mesh);
-    }
+    // The shared building is in x east, y up, z south; half a turn about Y gives this scene's -X east, +Z north.
+    const building = buildDesignObject(design, opts.buildingType, ring, {
+      roadEdge: opts.roadEdge,
+      tint: opts.tint === "cobalt" ? COBALT : undefined,
+    });
+    building.rotation.y = Math.PI;
+    building.position.y = opts.groundY;
+    root.add(building);
   }
 
   if (opts.envelope?.available) {
@@ -154,6 +164,7 @@ export function disposeTree(root: THREE.Object3D): void {
   root.traverse((obj) => {
     const o = obj as THREE.Mesh;
     o.geometry?.dispose();
+    if (obj instanceof THREE.InstancedMesh) obj.dispose();
     const m = o.material;
     if (Array.isArray(m)) m.forEach((x) => mats.add(x));
     else if (m) mats.add(m);
