@@ -217,10 +217,7 @@ export function TypePicker() {
   );
 
   return (
-    <section aria-labelledby={`${baseId}-h`} className="relative">
-      <h2 id={`${baseId}-h`} className="mb-2 text-sm font-semibold">
-        Building type
-      </h2>
+    <div className="relative">
       <button
         ref={triggerRef}
         type="button"
@@ -292,6 +289,6 @@ export function TypePicker() {
           )}
         </AnimatePresence>
       )}
-    </section>
+    </div>
   );
 }

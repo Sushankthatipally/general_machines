@@ -164,29 +164,3 @@ export function PermitsList() {
     </div>
   );
 }
-
-/** Collapsible section for the desktop results panel. */
-export function PermitsSection() {
-  const [open, setOpen] = useState(false);
-  return (
-    <section className="rounded-2xl border bg-card">
-      <button
-        type="button"
-        onClick={() => setOpen(!open)}
-        aria-expanded={open}
-        className="flex w-full items-center justify-between gap-2 p-3 text-left"
-      >
-        <span>
-          <span className="block text-sm font-semibold">Permits and approvals</span>
-          <span className="block text-xs text-muted-foreground">The typical path from design to selling units.</span>
-        </span>
-        <ChevronIcon className={`shrink-0 text-muted-foreground transition-transform ${open ? "rotate-90" : ""}`} />
-      </button>
-      {open && (
-        <div className="border-t p-3">
-          <PermitsList />
-        </div>
-      )}
-    </section>
-  );
-}

@@ -3,18 +3,12 @@
 import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
 import { useStore } from "@/lib/store";
-import type { Design } from "@/lib/types";
 import { useFeasibility, type OkResult } from "../use-feasibility";
 import { loadSample } from "../map/MapOverlay";
-import { CheckIcon, CubeIcon, PenIcon, SparkIcon, XIcon } from "../icons";
-import { Checklist } from "./Checklist";
-import { FloorTable } from "./FloorTable";
-import { RulesList } from "./RulesList";
-import { Notice, fmt } from "./ui";
-import { ArButton } from "../ar/ArButton";
-import { RenderButton } from "../render/RenderButton";
-import { PermitsSection } from "./Permits";
-import { AnimatedValue, EASE, rise } from "../motion";
+import { CubeIcon, PenIcon, SparkIcon } from "../icons";
+import { Notice } from "./ui";
+import { rise } from "../motion";
+import { Actions, AnswerCard, DesignPicker, DetailTabs } from "./AnswerPanel";
 
 function EmptyState() {
   const setMode = useStore((s) => s.setMode);
@@ -43,81 +37,6 @@ function EmptyState() {
         </button>
       </div>
     </div>
-  );
-}
-
-function counted(d: Design) {
-  const scored = d.checks.filter((c) => c.status === "pass" || c.status === "fail");
-  return { pass: scored.filter((c) => c.status === "pass").length, total: scored.length };
-}
-
-function DesignCard({ design, selected, onSelect }: { design: Design; selected: boolean; onSelect: () => void }) {
-  const { pass, total } = counted(design);
-  const failing = design.failReason ?? design.checks.find((c) => c.status === "fail")?.label;
-  return (
-    <motion.button
-      layout="position"
-      type="button"
-      onClick={onSelect}
-      aria-pressed={selected}
-      whileHover={{ y: -2 }}
-      transition={{ duration: 0.18, ease: EASE }}
-      className={`relative w-full rounded-2xl border p-3.5 text-left transition-colors ${
-        selected ? "border-primary/60" : "bg-card hover:border-foreground/20"
-      }`}
-    >
-      {selected && (
-        <motion.span
-          layoutId="design-selected"
-          aria-hidden="true"
-          className="absolute inset-0 -z-0 rounded-2xl bg-accent/60 ring-1 ring-primary/30"
-          transition={{ duration: 0.25, ease: EASE }}
-        />
-      )}
-      <div className="relative flex items-start justify-between gap-2">
-        <p className="font-heading text-base font-bold">{design.name}</p>
-        {design.isReference ? (
-          <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">For comparison</span>
-        ) : design.passes ? (
-          <span className="inline-flex items-center gap-1 rounded-full bg-good/12 px-2 py-0.5 text-[11px] font-semibold text-[color:var(--good)]">
-            <CheckIcon width={12} height={12} strokeWidth={2.6} /> {pass} of {total} pass
-          </span>
-        ) : (
-          <span className="inline-flex items-center gap-1 rounded-full bg-overdue/12 px-2 py-0.5 text-[11px] font-semibold text-[color:var(--overdue)]">
-            <XIcon width={12} height={12} strokeWidth={2.6} /> {pass} of {total} pass
-          </span>
-        )}
-      </div>
-      <dl className="relative mt-2.5 grid grid-cols-4 gap-2 text-xs">
-        <div>
-          <dt className="text-muted-foreground">Floor area</dt>
-          <dd className="font-heading text-sm font-bold tabular-nums">
-            <AnimatedValue value={fmt(design.totalFloorAreaSqm)} />
-          </dd>
-        </div>
-        <div>
-          <dt className="text-muted-foreground">FAR</dt>
-          <dd className="font-heading text-sm font-bold tabular-nums">
-            <AnimatedValue value={design.far.toFixed(2)} />
-          </dd>
-        </div>
-        <div>
-          <dt className="text-muted-foreground">Height</dt>
-          <dd className="font-heading text-sm font-bold tabular-nums">
-            <AnimatedValue value={`${fmt(design.heightM, 1)} m`} />
-          </dd>
-        </div>
-        <div>
-          <dt className="text-muted-foreground">Floors</dt>
-          <dd className="font-heading text-sm font-bold tabular-nums">
-            <AnimatedValue value={String(design.floors.length)} />
-          </dd>
-        </div>
-      </dl>
-      {!design.isReference && !design.passes && failing && (
-        <p className="relative mt-2 text-xs font-medium text-[color:var(--overdue)]">Fails: {failing}</p>
-      )}
-    </motion.button>
   );
 }
 
@@ -219,7 +138,6 @@ function StateNotices({ shown }: { shown: OkResult | null }) {
       ),
     });
   }
-  for (const w of shown?.warnings ?? []) items.push({ key: `w-${w}`, node: <Notice tone="grey" title={w} /> });
 
   return (
     <div className="space-y-2">
@@ -234,14 +152,16 @@ function StateNotices({ shown }: { shown: OkResult | null }) {
   );
 }
 
-/** Notices, design cards, the selected design's checklist and floor table. */
-export function DesignsTab({ withRules = false }: { withRules?: boolean }) {
-  const { ring, input, result, lastGood, selectedDesign } = useFeasibility();
+/**
+ * The answer first: one card with the floor area, the designs, actions, then the details in tabs.
+ * Notices appear above only when something needs fixing.
+ */
+export function DesignsTab() {
+  const { result, lastGood } = useFeasibility();
   const hasPlot = useStore((s) => s.ring.length >= 3);
-  const selectDesign = useStore((s) => s.selectDesign);
   const shown = result?.ok ? result : lastGood;
   const siteBlocked = useStore((s) => s.site.roadsCrossing.length > 0 || s.site.water);
-  // A shape the engine rejects, or a site that is not a real plot (road or water inside), dims the designs.
+  // A shape the engine rejects, or a site that is not a real plot (road or water inside), dims the answer.
   const invalid = (!!result && !result.ok) || siteBlocked;
 
   return (
@@ -251,41 +171,14 @@ export function DesignsTab({ withRules = false }: { withRules?: boolean }) {
           <EmptyState />
         </motion.div>
       ) : (
-        <motion.div key="results" className="space-y-5" {...rise}>
+        <motion.div key="results" className="space-y-4" {...rise}>
           <StateNotices shown={shown} />
           {shown && (
-            <div className={`space-y-5 transition-opacity ${invalid ? "pointer-events-none opacity-45" : ""}`} aria-disabled={invalid}>
-              <section aria-labelledby="designs-h">
-                <h2 id="designs-h" className="mb-2 text-sm font-semibold">
-                  Concept designs
-                </h2>
-                <div className="space-y-2">
-                  {[...shown.designs, shown.reference].map((d) => {
-                    const isSelected = (selectedDesign?.id ?? shown.designs[0]?.id) === d.id;
-                    return (
-                      <div key={d.id} className="space-y-2">
-                        <DesignCard design={d} selected={isSelected} onSelect={() => selectDesign(d.id)} />
-                        {isSelected && (
-                          <div className="flex flex-wrap justify-end gap-2">
-                            <RenderButton design={d} input={input ?? undefined} />
-                            <ArButton design={d} plotRing={ring} envelope={shown.envelopes[d.regime]} input={input ?? undefined} />
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
-              <AnimatePresence mode="wait" initial={false}>
-                {selectedDesign && (
-                  <motion.div key={selectedDesign.id} className="space-y-5" {...rise}>
-                    <Checklist design={selectedDesign} />
-                    <FloorTable design={selectedDesign} plotAreaSqm={shown.metrics.plotAreaSqm} />
-                  </motion.div>
-                )}
-              </AnimatePresence>
-              {withRules && <RulesList result={shown} />}
-              {withRules && <PermitsSection />}
+            <div className={`space-y-4 transition-opacity ${invalid ? "pointer-events-none opacity-45" : ""}`} aria-disabled={invalid}>
+              <AnswerCard shown={shown} />
+              <DesignPicker shown={shown} />
+              <Actions shown={shown} />
+              <DetailTabs shown={shown} />
             </div>
           )}
         </motion.div>
@@ -294,18 +187,10 @@ export function DesignsTab({ withRules = false }: { withRules?: boolean }) {
   );
 }
 
-/** The rules list on its own, for the mobile sheet. */
-export function RulesTab() {
-  const { result, lastGood } = useFeasibility();
-  const shown = result?.ok ? result : lastGood;
-  if (!shown) return <p className="text-sm text-muted-foreground">Draw a plot to see the rules that apply to it.</p>;
-  return <RulesList result={shown} />;
-}
-
 export function ResultsPanel() {
   return (
     <aside className="w-full shrink-0 overflow-y-auto border-t bg-background/80 p-5 min-[1280px]:w-[400px] min-[1280px]:border-t-0 min-[1280px]:border-l">
-      <DesignsTab withRules />
+      <DesignsTab />
     </aside>
   );
 }

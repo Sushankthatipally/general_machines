@@ -97,6 +97,8 @@ interface State {
   enableAllRules: () => void;
   setAssumption: <K extends keyof Assumptions>(key: K, value: Assumptions[K] | undefined) => void;
   selectDesign: (id: DesignId | null) => void;
+  /** The last design picked that is not the legal-limit reference, so the answer stays on it while the limit shows. */
+  realDesignId: DesignId | null;
   selectVertex: (i: number | null) => void;
   setLayer: (key: keyof Layers, on: boolean) => void;
   requestCamera: (kind: "top" | "reset") => void;
@@ -170,7 +172,9 @@ export const useStore = create<State>()((set, get) => ({
     })),
   enableAllRules: () => set({ disabledRules: [] }),
   setAssumption: (key, value) => set((s) => ({ assumptions: { ...s.assumptions, [key]: value } })),
-  selectDesign: (selectedDesignId) => set({ selectedDesignId }),
+  selectDesign: (selectedDesignId) =>
+    set(selectedDesignId && selectedDesignId !== "envelope-reference" ? { selectedDesignId, realDesignId: selectedDesignId } : { selectedDesignId }),
+  realDesignId: null,
   selectVertex: (selectedVertex) => set({ selectedVertex }),
   setLayer: (key, on) => set((s) => ({ layers: { ...s.layers, [key]: on } })),
   requestCamera: (kind) => set({ cameraRequest: { kind, at: Date.now() } }),
