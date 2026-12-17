@@ -32,6 +32,8 @@ export const SRC = {
   stations: "gm-stations",
   stationRings: "gm-station-rings",
   existing: "gm-existing",
+  /** Nearby places from the Nearby tab, when the user asks to see them on the map. */
+  context: "gm-context",
 } as const;
 
 /** Esri World Imagery. Shown only in the satellite view, with Esri's attribution. */
@@ -59,6 +61,8 @@ export const LYR = {
   stations: "gm-stations-circle",
   ringsFill: "gm-station-rings-fill",
   ringsLine: "gm-station-rings-line",
+  context: "gm-context-points",
+  contextLabels: "gm-context-labels",
 } as const;
 
 /** Layers that make up the transit overlay. */
@@ -364,6 +368,42 @@ export function addAppLayers(map: MlMap) {
     },
     paint: { "text-color": "#8a4f06", "text-halo-color": "#fff", "text-halo-width": 1.6 },
   });
+
+  // Nearby places: a dot per place, coloured by kind (stations by their line), and the nearest ones named.
+  if (!map.getLayer(LYR.context)) {
+    map.addLayer({
+      id: LYR.context,
+      type: "circle",
+      source: SRC.context,
+      paint: {
+        "circle-radius": ["case", ["get", "nearest"], 6, 4],
+        "circle-color": [
+          "coalesce",
+          ["get", "colour"],
+          ["match", ["get", "category"], "station", "#7c5cff", "school", "#d98a04", "hospital", "#d64545", "shopping", "#c2418f", "park", "#2f9e58", "university", "#2563eb", "flood", "#0ea5e9", "#6b7280"],
+        ],
+        "circle-stroke-color": "#ffffff",
+        "circle-stroke-width": 2,
+      },
+    });
+  }
+  if (!map.getLayer(LYR.contextLabels)) {
+    map.addLayer({
+      id: LYR.contextLabels,
+      type: "symbol",
+      source: SRC.context,
+      filter: ["==", ["get", "nearest"], true],
+      layout: {
+        "text-field": ["case", ["has", "walkMin"], ["concat", ["get", "name"], ", ", ["to-string", ["get", "walkMin"]], " min"], ["get", "name"]],
+        "text-size": 11,
+        "text-font": ["Noto Sans Regular"],
+        "text-offset": [0, 1.1],
+        "text-anchor": "top",
+        "text-max-width": 12,
+      },
+      paint: { "text-color": "#1f2937", "text-halo-color": "#ffffff", "text-halo-width": 1.5 },
+    });
+  }
 }
 
 export function setData(map: MlMap, id: string, data: GeoJSON.FeatureCollection) {

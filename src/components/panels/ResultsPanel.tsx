@@ -177,7 +177,7 @@ export function DesignsTab() {
             <section
               aria-label="Concept designs"
               className={`space-y-4 transition-opacity ${invalid ? "pointer-events-none opacity-45" : ""}`}
-              aria-disabled={invalid}
+              inert={invalid}
             >
               <AnswerCard shown={shown} />
               <DesignPicker shown={shown} />
