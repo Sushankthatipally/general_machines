@@ -1,0 +1,64 @@
+/** Validation and limits for chat requests. The client is not trusted for any of this. */
+import { z } from "zod";
+
+export const MAX_INPUT_CHARS = 400;
+/** Eight turns: a user message and a reply each. */
+export const MAX_HISTORY_MESSAGES = 16;
+export const MAX_OUTPUT_TOKENS = 500;
+export const MAX_BODY_BYTES = 64_000;
+export const RATE_LIMIT = { limit: 10, windowMs: 10 * 60_000 };
+
+const lngLat = z.tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)]);
+
+export const plotInputSchema = z.object({
+  ring: z.array(lngLat).min(3).max(200),
+  roads: z
+    .array(
+      z.object({
+        edgeIndex: z.number().int().min(0).max(199),
+        widthM: z.number().min(0).max(200),
+        widthSource: z.enum(["osm-width", "osm-lanes", "road-class", "manual"]),
+        roadName: z.string().max(120).optional(),
+      }),
+    )
+    .max(50),
+  buildingType: z.enum(["condo", "office"]),
+  disabledRules: z.array(z.string().max(60)).max(30),
+  assumptions: z
+    .object({
+      floorToFloorM: z.number().min(2).max(10),
+      avgUnitSqm: z.number().min(10).max(1000),
+      netToGross: z.number().min(0.1).max(1),
+    })
+    .partial()
+    .optional(),
+});
+
+const part = z.looseObject({ type: z.string(), text: z.string().optional() });
+const message = z.looseObject({
+  id: z.string().max(100),
+  role: z.enum(["user", "assistant"]),
+  parts: z.array(part).max(30),
+});
+
+export const chatRequestSchema = z.object({
+  messages: z.array(message).min(1).max(200),
+  input: plotInputSchema,
+});
+
+export type ChatRequest = z.infer<typeof chatRequestSchema>;
+
+/** Returns a reason when a user message is too long, so the route can refuse it. */
+export function tooLong(messages: ChatRequest["messages"]): string | null {
+  for (const msg of messages) {
+    if (msg.role !== "user") continue;
+    const chars = msg.parts.reduce((s, p) => s + (p.type === "text" ? (p.text?.length ?? 0) : 0), 0);
+    if (chars > MAX_INPUT_CHARS) return `Keep questions under ${MAX_INPUT_CHARS} characters.`;
+  }
+  return null;
+}
+
+/** Client IP for the rate limit. nginx sets x-real-ip; the forwarded list is a fallback. */
+export function clientIp(headers: Headers): string {
+  return headers.get("x-real-ip") || headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
+}
