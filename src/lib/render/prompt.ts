@@ -58,14 +58,30 @@ const MATERIALS: Record<PlotInput["buildingType"], string> = {
   hotel:
     "a contemporary Bangkok hotel: a warm-toned facade with deep window reveals and vertical fins, " +
     "regular guest-room windows with small Juliet balconies, a generous glazed lobby and porte-cochere at street level, " +
-    "a rooftop pool deck edge visible, and car-park floors (if any) screened with fins",
+    "and car-park floors (if any) screened with fins",
   "mixed-use":
-    "a contemporary Bangkok mixed-use building: a glazed shopfront podium with signage-free canopies and an arcade at street level, " +
+    "a contemporary Bangkok mixed-use building: shops with signage-free canopies at street level, " +
     "and condominium floors above in white and warm grey concrete with a balcony on every floor and glass balustrades",
   "serviced-apartment":
     "a contemporary Bangkok serviced apartment building: light stone-coloured concrete, generous windows, " +
     "a balcony on every floor with slim metal balustrades and planting, a small glazed lobby with a canopy at street level",
 };
+
+/** What the floors hold, where the engine says so: hotel rooms, or shop floors at the base of a mixed-use design. */
+function occupancyText(design: Design): string {
+  const shops = design.floors.filter((f) => f.use === "retail").length;
+  if (shops > 0) {
+    const retail = design.retailSqm ? `, about ${n0(design.retailSqm)} sqm of shops in total` : "";
+    return (
+      ` The bottom ${shops} floor${shops === 1 ? " is a shop floor" : "s are shop floors"} at the base (teal in the snapshot${retail}): ` +
+      "glazed shopfronts, an arcade and canopies at street level. The floors above are homes."
+    );
+  }
+  if (design.rooms) {
+    return ` It is a hotel with about ${n0(design.rooms)} guest rooms, so the upper floors read as regular rows of guest-room windows.`;
+  }
+  return "";
+}
 
 const CAMERA: Record<RenderView, string> = {
   aerial:
@@ -90,7 +106,9 @@ export function buildRenderPrompt({ design, input, view }: PromptFacts): string 
   return [
     "Turn this 3D massing snapshot from a planning tool into a photorealistic architectural concept render of a real place in Bangkok, Thailand.",
     "",
-    "How to read the snapshot: the solid blue block in the middle is the proposed building. The beige and grey blocks around it are existing neighbouring buildings. " +
+    `How to read the snapshot: the solid blue block in the middle is the proposed building${
+      design.floors.some((f) => f.use === "retail") ? ", and its teal lower floors are part of it" : ""
+    }. The beige and grey blocks around it are existing neighbouring buildings. ` +
       "The flat map, coloured lines, outlines, labels and any see-through blue volume are planning overlays, not objects.",
     "",
     `The proposed building (keep all of this exactly): ${massingText(design)}. ` +
@@ -99,7 +117,7 @@ export function buildRenderPrompt({ design, input, view }: PromptFacts): string 
       "Keep its footprint, outline, position on the plot, setbacks from the plot edges and the road, every step in the massing and the floor count exactly as in the snapshot. " +
       "Do not add, remove, stretch or move any part of it, and do not add floors, roof towers or spires.",
     "",
-    `Make it real as ${MATERIALS[input.buildingType]}. Show floor lines so the ${floors} floors can be counted. Roof: flat, with a low parapet and small plant enclosures.`,
+    `Make it real as ${MATERIALS[input.buildingType]}.${occupancyText(design)} Show floor lines so the ${floors} floors can be counted. Roof: flat, with a low parapet and small plant enclosures.`,
     "",
     "Surroundings: replace the map with a real Bangkok streetscape. Asphalt roads with lane markings at the widths shown, raised footpaths with kerbs, street trees, " +
       "concrete power poles with overhead cables, parked cars and motorbikes, a few pedestrians at a distance. " +
