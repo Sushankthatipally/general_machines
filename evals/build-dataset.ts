@@ -9,7 +9,8 @@ import { explainLimits } from "@/lib/explain";
 import { PERMITS_NOTE, permitsFor } from "@/lib/permits";
 import { PRESETS } from "@/lib/presets";
 import { encodeInput } from "@/lib/share";
-import type { BuildingTypeId, EngineResult, PlotInput } from "@/lib/types";
+import { USES } from "@/lib/rules/y8";
+import type { BuildingTypeId, Design, EngineResult, PlotInput } from "@/lib/types";
 import { DATASET, inputFor, type Alt, type Case } from "./lib";
 
 const n0 = (x: number) => Math.round(x).toLocaleString("en-US");
@@ -43,8 +44,10 @@ function expectedFor(kind: string, input: PlotInput, r: Ok, question: string): C
     e.mustCite = ["road-height"];
   }
   if (kind === "more-units") {
-    const top = [...r.designs].sort((a, b) => b.units - a.units)[0];
-    e.facts = [top.name, numAlt(top.units)];
+    const counts = USES[input.buildingType].counts;
+    const count = (d: Design) => (counts === "units" ? d.units : counts === "rooms" ? (d.rooms ?? 0) : d.totalFloorAreaSqm);
+    const top = [...r.designs].sort((a, b) => count(b) - count(a))[0];
+    e.facts = [top.name, numAlt(count(top))];
   }
   if (kind === "permits") {
     e.facts = permitsFor(r, input).filter((s) => s.applies !== "no").map((s) => s.title);
@@ -83,6 +86,14 @@ function cases(): Case[] {
   // Building type switched on a preset.
   add({ presetId: "wide-road", buildingType: "office", id: "wide-road-office-why-height", kind: "why-height", question: "Why can't I build higher?" });
   add({ presetId: "wide-road", buildingType: "office", id: "wide-road-office-floor-area", kind: "floor-area", question: "What limits the floor area?" });
+  // The newer building types on the wide-road plot.
+  for (const bt of ["hotel", "mixed-use", "serviced-apartment"] as const) {
+    const b = { presetId: "wide-road", buildingType: bt };
+    add({ ...b, id: `wide-road-${bt}-why-height`, kind: "why-height", question: "Why can't I build higher?" });
+    add({ ...b, id: `wide-road-${bt}-floor-area`, kind: "floor-area", question: "What limits the floor area?" });
+    add({ ...b, id: `wide-road-${bt}-more-units`, kind: "more-units", question: "Which design gives more units?" });
+  }
+  add({ presetId: "wide-road", buildingType: "hotel", id: "wide-road-hotel-permits", kind: "permits", question: "What permits do I need?" });
   // Shared plot, as a user would arrive from a link: wide road reset to a manual 15 m.
   const wide = PRESETS.find((x) => x.id === "wide-road")!.input;
   const shareCode = encodeInput({ ...wide, roads: wide.roads.map((x) => ({ ...x, widthM: 15, widthSource: "manual" as const })) });
