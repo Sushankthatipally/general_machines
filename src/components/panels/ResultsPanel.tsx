@@ -200,7 +200,8 @@ function StateNotices({ shown }: { shown: OkResult | null }) {
   );
 }
 
-export function ResultsPanel() {
+/** Notices, design cards, the selected design's checklist and floor table. */
+export function DesignsTab({ withRules = false }: { withRules?: boolean }) {
   const { result, lastGood, selectedDesign } = useFeasibility();
   const ring = useStore((s) => s.ring);
   const hasPlot = ring.length >= 3;
@@ -209,51 +210,65 @@ export function ResultsPanel() {
   const invalid = !!result && !result.ok;
 
   return (
+    <AnimatePresence mode="wait" initial={false}>
+      {!hasPlot ? (
+        <motion.div key="empty" {...rise}>
+          <EmptyState />
+        </motion.div>
+      ) : (
+        <motion.div key="results" className="space-y-5" {...rise}>
+          <StateNotices shown={shown} />
+          {shown && (
+            <div className={`space-y-5 transition-opacity ${invalid ? "pointer-events-none opacity-45" : ""}`} aria-disabled={invalid}>
+              <section aria-labelledby="designs-h">
+                <h2 id="designs-h" className="mb-2 text-sm font-semibold">
+                  Concept designs
+                </h2>
+                <div className="space-y-2">
+                  {[...shown.designs, shown.reference].map((d) => {
+                    const isSelected = (selectedDesign?.id ?? shown.designs[0]?.id) === d.id;
+                    return (
+                      <div key={d.id} className="space-y-2">
+                        <DesignCard design={d} selected={isSelected} onSelect={() => selectDesign(d.id)} />
+                        {isSelected && (
+                          <div className="flex justify-end">
+                            <ArButton design={d} plotRing={ring} envelope={shown.envelopes[d.regime]} />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+              <AnimatePresence mode="wait" initial={false}>
+                {selectedDesign && (
+                  <motion.div key={selectedDesign.id} className="space-y-5" {...rise}>
+                    <Checklist design={selectedDesign} />
+                    <FloorTable design={selectedDesign} plotAreaSqm={shown.metrics.plotAreaSqm} />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+              {withRules && <RulesList result={shown} />}
+            </div>
+          )}
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+/** The rules list on its own, for the mobile sheet. */
+export function RulesTab() {
+  const { result, lastGood } = useFeasibility();
+  const shown = result?.ok ? result : lastGood;
+  if (!shown) return <p className="text-sm text-muted-foreground">Draw a plot to see the rules that apply to it.</p>;
+  return <RulesList result={shown} />;
+}
+
+export function ResultsPanel() {
+  return (
     <aside className="w-full shrink-0 overflow-y-auto border-t bg-background/80 p-5 min-[1280px]:w-[400px] min-[1280px]:border-t-0 min-[1280px]:border-l">
-      <AnimatePresence mode="wait" initial={false}>
-        {!hasPlot ? (
-          <motion.div key="empty" {...rise}>
-            <EmptyState />
-          </motion.div>
-        ) : (
-          <motion.div key="results" className="space-y-5" {...rise}>
-            <StateNotices shown={shown} />
-            {shown && (
-              <div className={`space-y-5 transition-opacity ${invalid ? "pointer-events-none opacity-45" : ""}`} aria-disabled={invalid}>
-                <section aria-labelledby="designs-h">
-                  <h2 id="designs-h" className="mb-2 text-sm font-semibold">
-                    Concept designs
-                  </h2>
-                  <div className="space-y-2">
-                    {[...shown.designs, shown.reference].map((d) => {
-                      const isSelected = (selectedDesign?.id ?? shown.designs[0]?.id) === d.id;
-                      return (
-                        <div key={d.id} className="space-y-2">
-                          <DesignCard design={d} selected={isSelected} onSelect={() => selectDesign(d.id)} />
-                          {isSelected && (
-                            <div className="flex justify-end">
-                              <ArButton design={d} plotRing={ring} envelope={shown.envelopes[d.regime]} />
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </section>
-                <AnimatePresence mode="wait" initial={false}>
-                  {selectedDesign && (
-                    <motion.div key={selectedDesign.id} className="space-y-5" {...rise}>
-                      <Checklist design={selectedDesign} />
-                      <FloorTable design={selectedDesign} plotAreaSqm={shown.metrics.plotAreaSqm} />
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-                <RulesList result={shown} />
-              </div>
-            )}
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <DesignsTab withRules />
     </aside>
   );
 }

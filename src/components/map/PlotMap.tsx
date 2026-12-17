@@ -9,6 +9,7 @@ import { booleanIntersects, circle as turfCircle, distance as turfDistance, poly
 import { useStore } from "@/lib/store";
 import type { LngLat } from "@/lib/types";
 import { useFeasibility } from "../use-feasibility";
+import { COARSE_QUERY, MOBILE_QUERY } from "../use-media";
 import { useTheme } from "next-themes";
 import { toast } from "sonner";
 import { COLORS, LYR, SRC, STYLE_URLS, TRANSIT_LAYERS, addAppLayers, applySatellite, applyTheme, swapStyle, designFeatures, edgeFeatures, envelopeFeatures, plotFeature, setData } from "./layers";
@@ -27,6 +28,8 @@ const PITCH_3D = 55;
 const BEARING_3D = -25;
 /** Grab radius for corners and midpoints, shared with the drawing tool so edge clicks do not insert corners. */
 const VERTEX_PX = 14;
+/** On touch screens fingers need bigger handles and grab areas. */
+const TOUCH = { vertexPx: 26, closing: 11, selection: 10, midpoint: 7, edgeHit: 34 };
 
 export interface HoverInfo {
   x: number;
@@ -104,6 +107,8 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
   // Map and drawing setup, once.
   useEffect(() => {
     if (!containerRef.current) return;
+    const coarse = window.matchMedia(COARSE_QUERY).matches;
+    const vertexPx = coarse ? TOUCH.vertexPx : VERTEX_PX;
     // next-themes sets the class before the app runs, so the first style already matches.
     const view = useStore.getState().mapView;
     const startDark = view === "dark" || view === "satellite" || (view === "auto" && document.documentElement.classList.contains("dark"));
@@ -141,7 +146,12 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
     });
 
     map.on("load", async () => {
+      // On phones the credits start folded behind the "i" button so they do not cover the controls.
+      if (window.matchMedia(MOBILE_QUERY).matches) {
+        containerRef.current?.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
+      }
       addAppLayers(map);
+      if (coarse) map.setPaintProperty(LYR.edgesHit, "line-width", TOUCH.edgeHit);
       applyTheme(map, startDark);
       applySatellite(map, view === "satellite");
       map.addSource("gm-vertex", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
@@ -156,7 +166,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
         adapter: new TerraDrawMapLibreGLAdapter({ map }),
         modes: [
           new TerraDrawPolygonMode({
-            pointerDistance: 30,
+            pointerDistance: coarse ? 40 : 30,
             keyEvents: { cancel: "Escape", finish: "Enter" },
             styles: {
               fillColor: "#2f45d8",
@@ -165,12 +175,12 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
               outlineWidth: 2,
               closingPointColor: "#ffffff",
               closingPointOutlineColor: "#2f45d8",
-              closingPointWidth: 6,
+              closingPointWidth: coarse ? TOUCH.closing : 6,
               closingPointOutlineWidth: 2,
             },
           }),
           new TerraDrawSelectMode({
-            pointerDistance: VERTEX_PX,
+            pointerDistance: vertexPx,
             allowManualDeselection: false,
             keyEvents: { deselect: null, delete: null, rotate: null, scale: null },
             flags: {
@@ -189,11 +199,11 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
               selectedPolygonOutlineWidth: 1,
               selectionPointColor: "#ffffff",
               selectionPointOutlineColor: "#2f45d8",
-              selectionPointWidth: 6,
+              selectionPointWidth: coarse ? TOUCH.selection : 6,
               selectionPointOutlineWidth: 2,
               midPointColor: "#2f45d8",
               midPointOutlineColor: "#ffffff",
-              midPointWidth: 4,
+              midPointWidth: coarse ? TOUCH.midpoint : 4,
               midPointOutlineWidth: 1,
             },
           }),
@@ -272,7 +282,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
     const nearVertex = (e: MapMouseEvent): number | null => {
       const r = useStore.getState().ring;
       let best: number | null = null;
-      let bestD = VERTEX_PX;
+      let bestD = vertexPx;
       r.forEach((p, i) => {
         const pt = map.project(p);
         const d = Math.hypot(pt.x - e.point.x, pt.y - e.point.y);
@@ -289,7 +299,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
         const q = r[(i + 1) % r.length];
         const a = map.project(p);
         const b = map.project(q);
-        return Math.hypot((a.x + b.x) / 2 - e.point.x, (a.y + b.y) / 2 - e.point.y) < VERTEX_PX;
+        return Math.hypot((a.x + b.x) / 2 - e.point.x, (a.y + b.y) / 2 - e.point.y) < vertexPx;
       });
     };
 
@@ -391,6 +401,18 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       features: near.map((f) => turfCircle((f.geometry as GeoJSON.Point).coordinates, 0.5, { units: "kilometers", steps: 64 })),
     });
   }, [layers.transit, ring, ready, transitLoaded]);
+
+  // The Done button finishes the polygon the same way the Enter key does in the drawing tool.
+  const finishRequest = useStore((s) => s.finishRequest);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map || finishRequest === 0 || useStore.getState().mode !== "drawing") return;
+    map.getCanvas().dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", bubbles: true }));
+    const t = setTimeout(() => {
+      if (useStore.getState().mode === "drawing") toast.error("Add at least 3 corners first");
+    }, 150);
+    return () => clearTimeout(t);
+  }, [finishRequest, ready]);
 
   // Keyboard: Delete removes the selected corner; Escape leaves drawing.
   useEffect(() => {

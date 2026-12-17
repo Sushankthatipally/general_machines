@@ -36,6 +36,8 @@ interface State {
   /** The ย.8 zone outline, when the site data has it. */
   zone: GeoJSON.FeatureCollection | null;
   mapView: MapView;
+  /** Bumped by the Done button to finish the polygon being drawn. */
+  finishRequest: number;
   /** Whether the camera is tilted (3D) or looking straight down. Set by the map. */
   is3D: boolean;
   /** Bumped to ask the map to move the camera. */
@@ -58,6 +60,7 @@ interface State {
   setZone: (zone: GeoJSON.FeatureCollection | null) => void;
   setIs3D: (is3D: boolean) => void;
   setMapView: (v: MapView) => void;
+  requestFinish: () => void;
   /**
    * Merges any engine inputs into the current ones; the results recompute as usual.
    * Assumptions merge key by key. A new plot outline is opened for editing and framed by the camera.
@@ -77,6 +80,7 @@ export const useStore = create<State>()((set) => ({
   selectedVertex: null,
   layers: { envelope: true, neighbours: true, transit: false },
   mapView: "auto",
+  finishRequest: 0,
   cameraRequest: null,
   zone: null,
   is3D: true,
@@ -110,6 +114,7 @@ export const useStore = create<State>()((set) => ({
   setZone: (zone) => set({ zone }),
   setIs3D: (is3D) => set({ is3D }),
   setMapView: (mapView) => set({ mapView }),
+  requestFinish: () => set((s) => ({ finishRequest: s.finishRequest + 1 })),
   applyInputs: (partial) =>
     set((s) => {
       const next: Partial<State> = {};
