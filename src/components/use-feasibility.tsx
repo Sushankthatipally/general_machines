@@ -20,6 +20,8 @@ export interface Feasibility {
 }
 
 const Ctx = createContext<Feasibility | null>(null);
+/** The result as it is right now, also while a corner is dragged: only the map reads it. */
+const LiveCtx = createContext<Feasibility | null>(null);
 
 function run(input: PlotInput): EngineResult | null {
   try {
@@ -76,9 +78,27 @@ export function FeasibilityProvider({ children }: { children: React.ReactNode })
     return { ...computed, ring, lastGood: nextGood, selectedDesign };
   }, [computed, ring, nextGood, selectedDesignId]);
 
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  // While a corner is dragged the panels keep the last result and update once on release: re-rendering
+  // every panel on each move is most of the cost of a drag. The map reads the live result.
+  const dragging = useStore((s) => s.draggingCorner);
+  const [held, setHeld] = useState(value);
+  if (!dragging && held !== value) setHeld(value);
+
+  return (
+    <LiveCtx.Provider value={value}>
+      <Ctx.Provider value={dragging ? held : value}>{children}</Ctx.Provider>
+    </LiveCtx.Provider>
+  );
 }
 
+/** The live result, for the map: it follows a corner while it is dragged. */
+export function useLiveFeasibility(): Feasibility {
+  const v = useContext(LiveCtx);
+  if (!v) throw new Error("useLiveFeasibility needs FeasibilityProvider");
+  return v;
+}
+
+/** The result for the panels: held at the last one while a corner is dragged. */
 export function useFeasibility(): Feasibility {
   const v = useContext(Ctx);
   if (!v) throw new Error("useFeasibility needs FeasibilityProvider");

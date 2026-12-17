@@ -12,7 +12,10 @@ SRC="${2:-$(cd "$(dirname "$0")" && pwd)}"
 APP_DIR=/opt/plotline
 IMAGE="ghcr.io/sushankthatipally/plotline:${TAG}"
 # Time for requests already on the old colour to finish before it stops.
-DRAIN_SECONDS="${DRAIN_SECONDS:-15}"
+DRAIN_SECONDS="${DRAIN_SECONDS:-10}"
+# Removing old images is off until Sushank approves it (see docs/ops.md).
+PRUNE_IMAGES="${PRUNE_IMAGES:-0}"
+KEEP_IMAGES=5
 
 if [[ ! "$TAG" =~ ^[A-Za-z0-9_.-]+$ ]]; then
   echo "Bad image tag: $TAG" >&2
@@ -120,6 +123,22 @@ fi
 if [[ "$(docker inspect --type container -f '{{.State.Running}}' plotline 2>/dev/null)" == "true" ]]; then
   docker stop plotline >/dev/null
   echo "Stopped the old single container 'plotline' (not removed)"
+fi
+
+# Old images: one is left per deploy. Keep the newest $KEEP_IMAGES tags and the two in release.env.
+repo="ghcr.io/sushankthatipally/plotline"
+old_images=()
+while read -r ref; do
+  grep -qxF "$ref" <(sed -n 's/^PLOTLINE_[A-Z]*_IMAGE=//p' release.env) || old_images+=("$ref")
+done < <(docker image ls "$repo" --format '{{.Repository}}:{{.Tag}}' \
+  | grep -vE ':(latest|<none>)$' | tail -n +"$((KEEP_IMAGES + 1))")
+if [[ ${#old_images[@]} -gt 0 ]]; then
+  if [[ "$PRUNE_IMAGES" == 1 ]]; then
+    docker image rm "${old_images[@]}" >/dev/null || true
+    echo "Removed ${#old_images[@]} old images"
+  else
+    echo "Old images kept (PRUNE_IMAGES is off): ${old_images[*]##*:}"
+  fi
 fi
 
 docker ps --filter name=plotline --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}'
