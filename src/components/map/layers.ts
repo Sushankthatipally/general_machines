@@ -428,8 +428,27 @@ export function addAppLayers(map: MlMap) {
   }
 }
 
+/** Collections up to this size are compared before sending; bigger ones always go (comparing costs more). */
+const COMPARE_MAX_FEATURES = 400;
+/** What each source was last given, keyed by the source object, so a style swap's fresh sources start empty. */
+const lastSent = new WeakMap<GeoJSONSource, string>();
+
+/**
+ * Sets a GeoJSON source's data, skipping it when a small collection is unchanged: every setData
+ * re-tiles the source and repaints the map with its transitions, which is most of the cost of switching
+ * building type or design when the plot, edges or envelope stay the same.
+ */
 export function setData(map: MlMap, id: string, data: GeoJSON.FeatureCollection) {
-  map.getSource<GeoJSONSource>(id)?.setData(data);
+  const src = map.getSource<GeoJSONSource>(id);
+  if (!src) return;
+  if (data.features.length <= COMPARE_MAX_FEATURES) {
+    const key = JSON.stringify(data);
+    if (lastSent.get(src) === key) return;
+    lastSent.set(src, key);
+  } else {
+    lastSent.delete(src);
+  }
+  src.setData(data);
 }
 
 export const STYLE_URLS = {

@@ -364,26 +364,40 @@ export function createBuildingsLayer(
 
   let currentLook = look;
   let heightTint = false;
+  // Built designs, newest last. Switching between the designs (or the legal limit) and back reuses them,
+  // geometry already on the GPU, instead of rebuilding the facade each time.
+  const designCache = new Map<string, THREE.Object3D>();
+  const DESIGN_CACHE_MAX = 4;
   const buildDesign = () => {
-    for (const child of [...designHolder.children]) {
-      designHolder.remove(child);
-      disposeDesignObject(child);
-    }
+    for (const child of [...designHolder.children]) designHolder.remove(child);
     if (!designArgs) return;
     const [design, type, ring, opts] = designArgs;
     if (!design || !ring || ring.length < 3 || !design.floors.length) return;
-    const obj = buildDesignObject(design, type ?? "condo", ring, {
+    const options: DesignObjectOptions = {
       ...opts,
       dark: opts?.dark ?? currentLook === "dark",
       tint: opts?.tint ?? (design.isReference ? REFERENCE_TINT : undefined),
-    });
-    obj.traverse((o) => {
-      if (o instanceof THREE.Mesh) {
-        // See-through rails would cast solid shadows.
-        o.castShadow = o.name !== "facade-balustrade";
-        o.receiveShadow = true;
-      }
-    });
+    };
+    const key = JSON.stringify([design, type ?? "condo", ring, options]);
+    let obj = designCache.get(key);
+    if (obj) {
+      designCache.delete(key);
+    } else {
+      obj = buildDesignObject(design, type ?? "condo", ring, options);
+      obj.traverse((o) => {
+        if (o instanceof THREE.Mesh) {
+          // See-through rails would cast solid shadows.
+          o.castShadow = o.name !== "facade-balustrade";
+          o.receiveShadow = true;
+        }
+      });
+    }
+    designCache.set(key, obj);
+    while (designCache.size > DESIGN_CACHE_MAX) {
+      const [oldKey, old] = designCache.entries().next().value as [string, THREE.Object3D];
+      designCache.delete(oldKey);
+      disposeDesignObject(old);
+    }
     designHolder.add(obj);
     const [x, y] = local(makeFrame(ring).origin);
     designHolder.position.set(x, y, 0);
@@ -484,6 +498,8 @@ export function createBuildingsLayer(
       shadowPass.dispose();
       designArgs = null;
       buildDesign();
+      for (const o of designCache.values()) disposeDesignObject(o);
+      designCache.clear();
     },
     render(gl, options) {
       if (!renderer) return;

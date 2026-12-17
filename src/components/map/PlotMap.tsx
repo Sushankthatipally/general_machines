@@ -21,6 +21,7 @@ import { setRoadLineSource } from "@/lib/roadsNearby";
 import { roadEdgeOf } from "@/lib/ar/model";
 import { useLandSearch } from "@/lib/landsearch/state";
 import { openLandGeoJSON } from "@/lib/landsearch/search";
+import { useMapGoto } from "@/lib/geocode/state";
 
 // The bundler breaks MapLibre's own worker lookup, so point it at the worker file directly.
 setWorkerUrl(new URL("../../../node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url).href);
@@ -229,14 +230,20 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
     // Buildings on the plot are left out too (drawn as ghosts instead) and handed back for the site checks.
     let demoBox: [number, number, number, number] | null = null;
     let scanTimer: ReturnType<typeof setTimeout> | undefined;
+    // The split buildings, worked out again only when new tiles load; plot edits reuse them.
+    let parts: GeoJSON.Feature<GeoJSON.Polygon>[] | null = null;
+    // What was last drawn: the same plot and the same buildings on it need no new data (a corner drag).
+    let drawnKey: string | null = null;
+    let drawnSrc: unknown = null;
     const rebuildBase = (): GeoJSON.Feature[] => {
       if (!map.getSource(SRC.baseBuildings)) return [];
+      parts ??= basemapBuildingParts(map);
       const ring = useStore.getState().ring;
       const plot = ring.length >= 3 ? turfPolygon([[...ring, ring[0]]]) : null;
       const [pw, ps, pe, pn] = plot ? turfBbox(plot) : [0, 0, 0, 0];
       const shown: GeoJSON.Feature[] = [];
       const onPlot: GeoJSON.Feature[] = [];
-      for (const f of basemapBuildingParts(map)) {
+      for (const f of parts) {
         const { cx, cy } = f.properties as { cx: number; cy: number };
         if (demoBox && cx > demoBox[0] && cx < demoBox[2] && cy > demoBox[1] && cy < demoBox[3]) continue;
         if (plot) {
@@ -248,14 +255,24 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
         }
         shown.push(f);
       }
-      setData(map, SRC.baseBuildings, { type: "FeatureCollection", features: shown });
+      const key = `${demoBox?.join(",") ?? ""}|${parts.length}|${onPlot.map((f) => `${f.properties?.cx},${f.properties?.cy}`).join(";")}`;
+      // A style swap makes a fresh, empty source, which always gets the data.
+      const src = map.getSource(SRC.baseBuildings);
+      if (key !== drawnKey || src !== drawnSrc) {
+        drawnKey = key;
+        drawnSrc = src;
+        setData(map, SRC.baseBuildings, { type: "FeatureCollection", features: shown });
+      }
       return onPlot;
     };
     rebuildBaseRef.current = rebuildBase;
     map.on("sourcedata", (e) => {
       if (e.sourceId !== "openmaptiles" || !e.isSourceLoaded) return;
       clearTimeout(scanTimer);
-      scanTimer = setTimeout(rebuildBase, 250);
+      scanTimer = setTimeout(() => {
+        parts = null;
+        rebuildBase();
+      }, 250);
     });
     map.on("moveend", () => useStore.getState().setMapCenter(map.getCenter().toArray() as LngLat));
     // Code outside the map (make a plot here, the chat) finds roads in what the map has loaded:
@@ -719,6 +736,22 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
     };
     draw(useLandSearch.getState());
     return useLandSearch.subscribe(draw);
+  }, [ready]);
+
+  // Place search and the chat ask the map to fly somewhere: go there and drop a pin. A target set before
+  // the map was ready (a quick search on load) is taken as soon as it is.
+  const lastGotoRef = useRef(0);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !styleOkRef.current || !map) return;
+    const fly = (target: ReturnType<typeof useMapGoto.getState>["target"]) => {
+      if (!target || target.at === lastGotoRef.current) return;
+      lastGotoRef.current = target.at;
+      map.flyTo({ center: [target.lng, target.lat], zoom: target.zoom ?? 17, essential: true });
+      useStore.getState().setPin([target.lng, target.lat]);
+    };
+    fly(useMapGoto.getState().target);
+    return useMapGoto.subscribe((st) => fly(st.target));
   }, [ready]);
 
   // Nearby places, when the Nearby tab shows them on the map.
