@@ -2,6 +2,7 @@
 .env*
 !.env.example
 .gm-access-key
+.gm-start-response.txt
 node_modules/
 .next/
 dist/
@@ -9,3 +10,6 @@ dist/
 .DS_Store
 __pycache__/
 .venv/
+.uv-cache/
+.worktrees/
+.pnpm-store/
