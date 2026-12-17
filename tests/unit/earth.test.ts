@@ -106,6 +106,13 @@ describe("photoreal placement", () => {
     expect(groundFromHits([null, null])).toBeNull();
     expect(groundFromHits([])).toBeNull();
   });
+
+  it("ignores hits on coarse globe tiles far below any real ground", () => {
+    // Early, low-detail tiles cut the globe with flat facets that sit kilometres under the surface.
+    expect(groundFromHits([-119131, -27.4, -26.9])).toBe(-27.4);
+    expect(groundFromHits([-119131, -5400])).toBeNull();
+    expect(groundFromHits([12000])).toBeNull();
+  });
 });
 
 describe("photoreal overlay", () => {

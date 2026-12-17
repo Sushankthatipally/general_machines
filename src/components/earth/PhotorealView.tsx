@@ -155,6 +155,7 @@ function EarthCanvas({ apiKey, ring, design, buildingType, roadEdge, envelope, r
   const needleRef = useRef<SVGSVGElement>(null);
   const [ready, setReady] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [tiles, setTiles] = useState(0);
   const [credits, setCredits] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [showEnvelope, setShowEnvelope] = useState(false);
@@ -186,6 +187,7 @@ function EarthCanvas({ apiKey, ring, design, buildingType, roadEdge, envelope, r
         onAttributions: setCredits,
         onError: setError,
         onLoading: setLoading,
+        onTiles: setTiles,
         // Turned straight on the DOM: a React render per camera frame would be wasted work.
         onHeading: (deg) => needleRef.current?.style.setProperty("transform", `rotate(${-deg}deg)`),
       });
@@ -307,7 +309,7 @@ function EarthCanvas({ apiKey, ring, design, buildingType, roadEdge, envelope, r
         <div className="pointer-events-none absolute left-1/2 top-20 z-10 -translate-x-1/2">
           <span className="glass inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs shadow">
             <Loader2 className="size-3.5 animate-spin" />
-            Loading 3D city
+            Loading the real city...{tiles > 0 && <span className="tabular-nums text-muted-foreground">{tiles} tiles</span>}
           </span>
         </div>
       )}

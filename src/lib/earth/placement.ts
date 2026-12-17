@@ -33,12 +33,23 @@ export function toScene(frame: Frame, p: LngLat, heightM: number): Vector3 {
 }
 
 /**
- * Ground height from rays cast straight down over the plot. The lowest hit wins, since
- * higher hits land on trees or an existing building. Null when every ray missed.
+ * Heights a real ground can have in the tiles frame, whose origin is on the ellipsoid under the
+ * plot: the geoid sits within about 110 m of it and no city is higher than this. Hits outside
+ * come from coarse early tiles, whose flat facets cut kilometres under the surface.
+ */
+const GROUND_MIN_M = -150;
+const GROUND_MAX_M = 6000;
+
+/**
+ * Ground height from rays cast straight down over the plot. The lowest plausible hit wins,
+ * since higher hits land on trees or an existing building. Null when no ray found real ground.
  */
 export function groundFromHits(ys: (number | null)[]): number | null {
   let min: number | null = null;
-  for (const y of ys) if (y !== null && (min === null || y < min)) min = y;
+  for (const y of ys) {
+    if (y === null || y < GROUND_MIN_M || y > GROUND_MAX_M) continue;
+    if (min === null || y < min) min = y;
+  }
   return min;
 }
 

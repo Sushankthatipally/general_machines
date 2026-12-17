@@ -39,6 +39,8 @@ export interface EarthSceneCallbacks {
   /** The root tileset failed: usually a bad key, a missing API or a blocked referrer. */
   onError: (message: string) => void;
   onLoading: (loading: boolean) => void;
+  /** Tiles loaded so far, for the progress hint. */
+  onTiles?: (loaded: number) => void;
   /** Compass heading of the camera, degrees clockwise from north. Called when it changes by half a degree or more. */
   onHeading?: (deg: number) => void;
 }
@@ -80,6 +82,9 @@ export class EarthScene {
   private userMoved = false;
   private lastCredits = "";
   private frame = 0;
+  private started = performance.now();
+  private firstShown = false;
+  private lastLoaded = -1;
   private disposed = false;
 
   constructor(
@@ -117,6 +122,8 @@ export class EarthScene {
     this.tiles.registerPlugin(new UnloadTilesPlugin());
     this.tiles.registerPlugin(new ReorientationPlugin({ lat: origin.latRad, lon: origin.lonRad, recenter: true }));
     this.tiles.errorTarget = ERROR_TARGET;
+    // Only tiles in view load, not their off-screen siblings: far fewer requests before the first picture.
+    this.tiles.loadSiblings = false;
     this.tiles.lruCache.minBytesSize = CACHE_MIN_BYTES;
     this.tiles.lruCache.maxBytesSize = CACHE_MAX_BYTES;
     this.tiles.setCamera(this.camera);
@@ -268,6 +275,17 @@ export class EarthScene {
     }
     // Credits change only as tiles come and go; reading them a few times a second is plenty.
     if (this.frame++ % 15 === 0) {
+      const { loaded, visible } = this.stats();
+      if (loaded !== this.lastLoaded) {
+        this.lastLoaded = loaded;
+        this.cb.onTiles?.(loaded);
+      }
+      // Seat the model as soon as tiles under the plot arrive, not only when the whole wave ends.
+      if (this.ground === null && visible > 0) this.probeGround();
+      if (!this.firstShown && visible > 0) {
+        this.firstShown = true;
+        console.info(`[photoreal] first tiles on screen after ${Math.round(performance.now() - this.started)} ms (${loaded} loaded)`);
+      }
       const list = this.tiles.getAttributions([]) as { type: string; value: unknown }[];
       const text = list
         .filter((a) => a.type === "string" && typeof a.value === "string")
@@ -297,15 +315,19 @@ export class EarthScene {
 
   private onLoadStart = (): void => this.cb.onLoading(true);
 
+  /** The library keeps these counters but does not declare them in its types. */
+  private stats(): Record<"loaded" | "failed" | "visible" | "active", number> {
+    return (this.tiles as unknown as { stats: Record<"loaded" | "failed" | "visible" | "active", number> }).stats;
+  }
+
   private onLoadEnd = (): void => {
     this.cb.onLoading(false);
     this.probeGround();
     // A short line per load wave, so a view that stays empty can be told apart from one still loading.
-    // The library keeps these counters but does not declare them in its types.
-    const { loaded, failed, visible, active } = (this.tiles as unknown as { stats: Record<"loaded" | "failed" | "visible" | "active", number> }).stats;
+    const { loaded, failed, visible, active } = this.stats();
     const size = this.renderer.getSize(new THREE.Vector2());
     this.container.dataset.tilesVisible = String(visible);
-    console.info(`[photoreal] tiles loaded ${loaded}, visible ${visible}, active ${active}, failed ${failed}, canvas ${size.x}x${size.y}, ground ${this.ground === null ? "not found" : "found"}`);
+    console.info(`[photoreal] ${Math.round(performance.now() - this.started)} ms: tiles loaded ${loaded}, visible ${visible}, active ${active}, failed ${failed}, canvas ${size.x}x${size.y}, ground ${this.ground === null ? "not found" : "found"}`);
   };
 
   private onLoadError = (e: { tile: unknown; url: string | URL }): void => {
