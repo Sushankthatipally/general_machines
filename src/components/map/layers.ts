@@ -50,26 +50,31 @@ function polys(mp: MultiPolygon): GeoJSON.Polygon[] {
     .map((p) => ({ type: "Polygon", coordinates: p.map(closeRing) }));
 }
 
+/** Sloped parts of the envelope are drawn in bands this tall, so the translucent volume does not stripe. */
+const ENVELOPE_BAND_M = 2;
+
 /**
- * Envelope slices as extrusion blocks. Consecutive slices with the same plate are merged,
- * so a straight wall is one block and the translucent volume reads cleanly.
+ * Envelope slices as extrusion blocks. Runs of identical plates become one block. Where the plate
+ * changes a little every metre (a sloped height limit), slices are grouped into bands and each band uses
+ * the plate at its top, which is the smallest, so the drawing never shows more room than the rules allow.
  */
 export function envelopeFeatures(env: Envelope | null | undefined): GeoJSON.FeatureCollection {
   if (!env || !env.available || env.slices.length === 0) return EMPTY;
   const features: GeoJSON.Feature[] = [];
   const s = env.slices;
-  let start = 0;
-  for (let i = 1; i <= s.length; i++) {
-    const top = i < s.length ? s[i].heightM : env.maxHeightM;
-    const changes = i === s.length || JSON.stringify(s[i].polygons) !== JSON.stringify(s[start].polygons);
-    if (!changes) continue;
-    const base = s[start].heightM;
+  const key = s.map((sl) => JSON.stringify(sl.polygons));
+  let i = 0;
+  while (i < s.length) {
+    const base = s[i].heightM;
+    let j = i;
+    // Group small steps only; a real breakpoint (a big drop in area, like 9 m or 23 m) starts a new band.
+    while (j + 1 < s.length && s[j + 1].heightM < base + ENVELOPE_BAND_M && s[j + 1].areaSqm >= 0.95 * s[j].areaSqm) j++;
+    while (j + 1 < s.length && key[j + 1] === key[j]) j++;
+    const top = j + 1 < s.length ? s[j + 1].heightM : env.maxHeightM;
     if (top > base) {
-      for (const g of polys(s[start].polygons)) {
-        features.push({ type: "Feature", geometry: g, properties: { base, top } });
-      }
+      for (const g of polys(s[j].polygons)) features.push({ type: "Feature", geometry: g, properties: { base, top } });
     }
-    start = i;
+    i = j + 1;
   }
   return { type: "FeatureCollection", features };
 }
