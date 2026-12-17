@@ -33,12 +33,11 @@ function ThemeToggle() {
 }
 
 function PlotSummary() {
-  const ring = useStore((s) => s.ring);
   const zone = useStore((s) => s.zone);
   const site = useStore((s) => s.site);
   const showExisting = useStore((s) => s.layers.existing);
   const setLayer = useStore((s) => s.setLayer);
-  const { result } = useFeasibility();
+  const { ring, result } = useFeasibility();
   if (ring.length < 3) {
     return (
       <p className="rounded-2xl border border-dashed p-3 text-sm text-muted-foreground">

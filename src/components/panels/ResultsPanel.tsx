@@ -235,9 +235,8 @@ function StateNotices({ shown }: { shown: OkResult | null }) {
 
 /** Notices, design cards, the selected design's checklist and floor table. */
 export function DesignsTab({ withRules = false }: { withRules?: boolean }) {
-  const { input, result, lastGood, selectedDesign } = useFeasibility();
-  const ring = useStore((s) => s.ring);
-  const hasPlot = ring.length >= 3;
+  const { ring, input, result, lastGood, selectedDesign } = useFeasibility();
+  const hasPlot = useStore((s) => s.ring.length >= 3);
   const selectDesign = useStore((s) => s.selectDesign);
   const shown = result?.ok ? result : lastGood;
   const siteBlocked = useStore((s) => s.site.roadsCrossing.length > 0 || s.site.water);
