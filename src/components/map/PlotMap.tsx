@@ -1,0 +1,445 @@
+"use client";
+
+import "maplibre-gl/dist/maplibre-gl.css";
+import { useEffect, useRef, useState } from "react";
+import { Map as MlMap, setWorkerUrl, type MapLayerMouseEvent, type MapMouseEvent } from "maplibre-gl";
+import { TerraDraw, TerraDrawPolygonMode, TerraDrawSelectMode } from "terra-draw";
+import { TerraDrawMapLibreGLAdapter } from "terra-draw-maplibre-gl-adapter";
+import { booleanIntersects, polygon as turfPolygon } from "@turf/turf";
+import { useStore } from "@/lib/store";
+import type { LngLat } from "@/lib/types";
+import { useFeasibility } from "../use-feasibility";
+import { COLORS, LYR, SRC, addAppLayers, designFeatures, edgeFeatures, envelopeFeatures, plotFeature, setData } from "./layers";
+import { remapRoads } from "./geo";
+import { demoRoadLines, prePickRoad, roadsNearEdges, type RoadLine } from "./roads";
+
+// The bundler breaks MapLibre's own worker lookup, so point it at the worker file directly.
+setWorkerUrl(new URL("../../../node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url).href);
+
+export const START_CENTER: LngLat = [100.5735, 13.7705];
+const STYLE_URL = "https://tiles.openfreemap.org/styles/positron";
+const PITCH_3D = 55;
+const BEARING_3D = -25;
+/** Grab radius for corners and midpoints, shared with the drawing tool so edge clicks do not insert corners. */
+const VERTEX_PX = 14;
+
+export interface HoverInfo {
+  x: number;
+  y: number;
+  heightM: number;
+  source: string;
+}
+
+async function loadJson(url: string): Promise<GeoJSON.FeatureCollection | null> {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    return (await res.json()) as GeoJSON.FeatureCollection;
+  } catch {
+    return null;
+  }
+}
+
+function ringFromFeature(geom: GeoJSON.Geometry | undefined): LngLat[] | null {
+  if (!geom || geom.type !== "Polygon") return null;
+  const outer = geom.coordinates[0] as LngLat[];
+  return outer.slice(0, -1).map((p) => [p[0], p[1]] as LngLat);
+}
+
+function heightSourceLabel(src: unknown): string {
+  switch (src) {
+    case "osm-height":
+      return "Mapped height (OpenStreetMap)";
+    case "osm-levels":
+      return "Estimated from floor count";
+    case "class-default":
+      return "Estimated from building type";
+    default:
+      return typeof src === "string" && src ? `Estimated (${src})` : "Basemap, often estimated";
+  }
+}
+
+export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) => void }) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<MlMap | null>(null);
+  const drawRef = useRef<TerraDraw | null>(null);
+  const featureIdRef = useRef<string | number | null>(null);
+  const ringFromDrawRef = useRef<LngLat[] | null>(null);
+  const demoRoadsRef = useRef<RoadLine[]>([]);
+  const demoBuildingsRef = useRef<GeoJSON.FeatureCollection | null>(null);
+  const [ready, setReady] = useState(false);
+
+  const ring = useStore((s) => s.ring);
+  const roads = useStore((s) => s.roads);
+  const mode = useStore((s) => s.mode);
+  const layers = useStore((s) => s.layers);
+  const cameraRequest = useStore((s) => s.cameraRequest);
+  const selectedVertex = useStore((s) => s.selectedVertex);
+  const { result, lastGood, fullRules, selectedDesign } = useFeasibility();
+
+  // Map and drawing setup, once.
+  useEffect(() => {
+    if (!containerRef.current) return;
+    const map = new MlMap({
+      container: containerRef.current,
+      style: STYLE_URL,
+      center: START_CENTER,
+      zoom: 16.4,
+      pitch: PITCH_3D,
+      bearing: BEARING_3D,
+      maxPitch: 75,
+      attributionControl: { compact: true },
+      canvasContextAttributes: { antialias: true },
+    });
+    mapRef.current = map;
+
+    map.on("load", async () => {
+      addAppLayers(map);
+      map.addSource("gm-vertex", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({
+        id: "gm-vertex-selected",
+        type: "circle",
+        source: "gm-vertex",
+        paint: { "circle-radius": 8, "circle-color": "#fff", "circle-stroke-color": COLORS.invalid, "circle-stroke-width": 3 },
+      });
+
+      const draw = new TerraDraw({
+        adapter: new TerraDrawMapLibreGLAdapter({ map }),
+        modes: [
+          new TerraDrawPolygonMode({
+            pointerDistance: 30,
+            keyEvents: { cancel: "Escape", finish: "Enter" },
+            styles: {
+              fillColor: "#2f45d8",
+              fillOpacity: 0.12,
+              outlineColor: "#2f45d8",
+              outlineWidth: 2,
+              closingPointColor: "#ffffff",
+              closingPointOutlineColor: "#2f45d8",
+              closingPointWidth: 6,
+              closingPointOutlineWidth: 2,
+            },
+          }),
+          new TerraDrawSelectMode({
+            pointerDistance: VERTEX_PX,
+            allowManualDeselection: false,
+            keyEvents: { deselect: null, delete: null, rotate: null, scale: null },
+            flags: {
+              polygon: {
+                feature: {
+                  draggable: false,
+                  selfIntersectable: true,
+                  coordinates: { draggable: true, midpoints: true, deletable: true },
+                },
+              },
+            },
+            styles: {
+              selectedPolygonColor: "#2f45d8",
+              selectedPolygonFillOpacity: 0.06,
+              selectedPolygonOutlineColor: "#2f45d8",
+              selectedPolygonOutlineWidth: 1,
+              selectionPointColor: "#ffffff",
+              selectionPointOutlineColor: "#2f45d8",
+              selectionPointWidth: 6,
+              selectionPointOutlineWidth: 2,
+              midPointColor: "#2f45d8",
+              midPointOutlineColor: "#ffffff",
+              midPointWidth: 4,
+              midPointOutlineWidth: 1,
+            },
+          }),
+        ],
+      });
+      draw.start();
+      drawRef.current = draw;
+
+      draw.on("finish", (id, ctx) => {
+        if (ctx.mode !== "polygon") return;
+        const feat = draw.getSnapshotFeature(id);
+        const newRing = ringFromFeature(feat?.geometry);
+        if (!newRing) return;
+        featureIdRef.current = id;
+        ringFromDrawRef.current = newRing;
+        const s = useStore.getState();
+        s.setRing(newRing);
+        const pick = prePickRoad(roadsNearEdges(map, newRing, demoRoadsRef.current));
+        s.setRoads(pick ? [pick] : []);
+        s.setMode("editing");
+        s.requestCamera("reset");
+      });
+
+      let frame = 0;
+      draw.on("change", (ids, type) => {
+        if (type !== "update" || featureIdRef.current === null || !ids.includes(featureIdRef.current)) return;
+        if (draw.getMode() !== "select") return;
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(() => {
+          const feat = draw.getSnapshotFeature(featureIdRef.current!);
+          const newRing = ringFromFeature(feat?.geometry);
+          if (!newRing) return;
+          const s = useStore.getState();
+          ringFromDrawRef.current = newRing;
+          const nextRoads = remapRoads(s.ring, newRing, s.roads);
+          if (nextRoads !== s.roads) s.setRoads(nextRoads);
+          s.setRing(newRing);
+        });
+      });
+
+      setReady(true);
+
+      // Demo area data is optional: the map works on basemap buildings without it.
+      const [buildings, roadsFc, zone] = await Promise.all([
+        loadJson("/data/buildings.geojson"),
+        loadJson("/data/roads.geojson"),
+        loadJson("/data/zone-y8.geojson"),
+      ]);
+      demoBuildingsRef.current = buildings;
+      demoRoadsRef.current = demoRoadLines(roadsFc);
+      if (buildings) setData(map, SRC.demoBuildings, buildings);
+      if (zone) setData(map, SRC.zone, zone);
+    });
+
+    // Picking: a click near a corner selects it; a click on an edge toggles it as a road edge.
+    const nearVertex = (e: MapMouseEvent): number | null => {
+      const r = useStore.getState().ring;
+      let best: number | null = null;
+      let bestD = VERTEX_PX;
+      r.forEach((p, i) => {
+        const pt = map.project(p);
+        const d = Math.hypot(pt.x - e.point.x, pt.y - e.point.y);
+        if (d < bestD) {
+          bestD = d;
+          best = i;
+        }
+      });
+      return best;
+    };
+    const nearMidpoint = (e: MapMouseEvent): boolean => {
+      const r = useStore.getState().ring;
+      return r.some((p, i) => {
+        const q = r[(i + 1) % r.length];
+        const a = map.project(p);
+        const b = map.project(q);
+        return Math.hypot((a.x + b.x) / 2 - e.point.x, (a.y + b.y) / 2 - e.point.y) < VERTEX_PX;
+      });
+    };
+
+    map.on("click", (e) => {
+      const s = useStore.getState();
+      if (s.mode !== "editing") return;
+      s.selectVertex(nearVertex(e));
+    });
+    map.on("click", LYR.edgesHit, (e: MapLayerMouseEvent) => {
+      const s = useStore.getState();
+      if (s.mode !== "editing" || nearVertex(e) !== null || nearMidpoint(e)) return;
+      const idx = e.features?.[0]?.properties?.edgeIndex;
+      if (typeof idx !== "number") return;
+      const hit = roadsNearEdges(map, s.ring, demoRoadsRef.current)[idx];
+      s.toggleRoadEdge(idx, hit ? { widthM: hit.widthM, widthSource: hit.widthSource, roadName: hit.roadName } : undefined);
+    });
+    map.on("mouseenter", LYR.edgesHit, () => {
+      if (useStore.getState().mode === "editing") map.getCanvas().style.cursor = "pointer";
+    });
+    map.on("mouseleave", LYR.edgesHit, () => {
+      map.getCanvas().style.cursor = "";
+    });
+
+    // Building tooltip.
+    const hover = (e: MapLayerMouseEvent) => {
+      const f = e.features?.[0];
+      if (!f || useStore.getState().mode === "drawing") return onHover(null);
+      const p = f.properties ?? {};
+      const fromDemo = f.layer.id === LYR.demoBuildings;
+      const heightM = Number(fromDemo ? (p.height_m ?? p.height) : p.render_height) || 0;
+      onHover({ x: e.point.x, y: e.point.y, heightM, source: heightSourceLabel(fromDemo ? p.height_source : null) });
+    };
+    for (const id of [LYR.baseBuildings, LYR.demoBuildings]) {
+      map.on("mousemove", id, hover);
+      map.on("mouseleave", id, () => onHover(null));
+    }
+
+    return () => {
+      drawRef.current?.stop();
+      drawRef.current = null;
+      map.remove();
+      mapRef.current = null;
+    };
+  }, [onHover]);
+
+  // Keyboard: Delete removes the selected corner; Escape leaves drawing.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+      const s = useStore.getState();
+      if ((e.key === "Delete" || e.key === "Backspace") && s.mode === "editing" && s.selectedVertex !== null) {
+        if (s.ring.length <= 3) return;
+        const next = s.ring.filter((_, i) => i !== s.selectedVertex);
+        s.setRoads(remapRoads(s.ring, next, s.roads));
+        s.setRing(next);
+        s.selectVertex(null);
+        e.preventDefault();
+      }
+      if (e.key === "Escape" && s.mode === "drawing") {
+        s.setMode(s.ring.length >= 3 ? "editing" : "idle");
+        s.requestCamera("reset");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // Drawing mode follows the store.
+  useEffect(() => {
+    const draw = drawRef.current;
+    const map = mapRef.current;
+    if (!ready || !draw || !map) return;
+    if (mode === "drawing") {
+      draw.clear();
+      featureIdRef.current = null;
+      draw.setMode("polygon");
+      map.easeTo({ pitch: 0, bearing: 0, duration: 500 });
+    } else if (mode === "editing") {
+      const r = useStore.getState().ring;
+      if (featureIdRef.current === null || !draw.hasFeature(featureIdRef.current)) {
+        draw.clear();
+        const [id] = draw.addFeatures([
+          { type: "Feature", geometry: { type: "Polygon", coordinates: [[...r, r[0]]] }, properties: { mode: "polygon" } },
+        ]).map((v) => v.id);
+        featureIdRef.current = id ?? null;
+        ringFromDrawRef.current = r;
+        // A plot loaded from outside (the sample) gets the same road pre-pick as a drawn one.
+        if (useStore.getState().roads.length === 0) {
+          const pick = prePickRoad(roadsNearEdges(map, r, demoRoadsRef.current));
+          if (pick) useStore.getState().setRoads([pick]);
+        }
+      }
+      draw.setMode("select");
+      if (featureIdRef.current !== null) draw.selectFeature(featureIdRef.current);
+    } else {
+      draw.clear();
+      featureIdRef.current = null;
+      draw.setMode("static");
+    }
+  }, [mode, ready]);
+
+  // Ring changed outside the drawing tool (corner deleted, sample loaded): push it in.
+  useEffect(() => {
+    const draw = drawRef.current;
+    const id = featureIdRef.current;
+    if (!ready || !draw || id === null || ring.length < 3 || ring === ringFromDrawRef.current) return;
+    if (!draw.hasFeature(id)) return;
+    ringFromDrawRef.current = ring;
+    draw.deselectFeature(id);
+    draw.updateFeatureGeometry(id, { type: "Polygon", coordinates: [[...ring, ring[0]]] });
+    draw.selectFeature(id);
+  }, [ring, ready]);
+
+  // Plot, edges and the selected corner.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    const bad = result && !result.ok ? (result.error.edges ?? []) : [];
+    setData(map, SRC.plot, plotFeature(ring));
+    setData(map, SRC.edges, edgeFeatures(ring, roads, bad));
+    const v = selectedVertex !== null ? ring[selectedVertex] : null;
+    setData(map, "gm-vertex", {
+      type: "FeatureCollection",
+      features: v ? [{ type: "Feature", geometry: { type: "Point", coordinates: v }, properties: {} }] : [],
+    });
+  }, [ring, roads, result, selectedVertex, ready]);
+
+  // Envelope and design.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    const shown = result?.ok ? result : lastGood;
+    const invalid = !!result && !result.ok;
+    const regime = selectedDesign?.regime ?? (shown?.metrics.regimeAvailable["high-rise"] ? "high-rise" : "low-rise");
+    setData(map, SRC.envelope, envelopeFeatures(shown?.envelopes[regime]));
+    setData(map, SRC.envelopeFull, envelopeFeatures(fullRules?.envelopes[regime]));
+    const design = result?.ok ? selectedDesign : null;
+    setData(map, SRC.design, designFeatures(design));
+    const hideEnvelope = design?.isReference;
+    map.setPaintProperty(LYR.envelope, "fill-extrusion-opacity", hideEnvelope ? 0 : invalid ? 0.08 : 0.22);
+  }, [result, lastGood, fullRules, selectedDesign, ready]);
+
+  // Hide neighbour buildings that sit on the plot.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    const t = setTimeout(() => {
+      if (ring.length < 3) {
+        map.setFilter(LYR.baseBuildings, ["!=", ["get", "hide_3d"], true]);
+        if (demoBuildingsRef.current) setData(map, SRC.demoBuildings, demoBuildingsRef.current);
+        return;
+      }
+      const plot = turfPolygon([[...ring, ring[0]]]);
+      const pts = ring.map((p) => map.project(p));
+      const xs = pts.map((p) => p.x);
+      const ys = pts.map((p) => p.y);
+      const box: [[number, number], [number, number]] = [
+        [Math.min(...xs) - 4, Math.min(...ys) - 4],
+        [Math.max(...xs) + 4, Math.max(...ys) + 4],
+      ];
+      const ids = new Set<string | number>();
+      for (const f of map.queryRenderedFeatures(box, { layers: [LYR.baseBuildings] })) {
+        if (f.id !== undefined && booleanIntersects(f.geometry as GeoJSON.Polygon, plot)) ids.add(f.id);
+      }
+      map.setFilter(LYR.baseBuildings, [
+        "all",
+        ["!=", ["get", "hide_3d"], true],
+        ["!", ["in", ["id"], ["literal", [...ids]]]],
+      ]);
+      const demo = demoBuildingsRef.current;
+      if (demo) {
+        setData(map, SRC.demoBuildings, {
+          type: "FeatureCollection",
+          features: demo.features.filter((f) => !booleanIntersects(f, plot)),
+        });
+      }
+    }, 120);
+    return () => clearTimeout(t);
+  }, [ring, ready]);
+
+  // Layer toggles.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    const vis = (on: boolean) => (on ? "visible" : "none");
+    map.setLayoutProperty(LYR.envelope, "visibility", vis(layers.envelope));
+    map.setLayoutProperty(LYR.envelopeFull, "visibility", vis(layers.envelope));
+    map.setLayoutProperty(LYR.baseBuildings, "visibility", vis(layers.neighbours));
+    map.setLayoutProperty(LYR.demoBuildings, "visibility", vis(layers.neighbours));
+  }, [layers, ready]);
+
+  // Camera requests from the controls: frame the plot, top-down or in 3D.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map || !cameraRequest) return;
+    const r = useStore.getState().ring;
+    const pitch = cameraRequest.kind === "top" ? 0 : PITCH_3D;
+    const bearing = cameraRequest.kind === "top" ? 0 : BEARING_3D;
+    if (r.length < 3) {
+      map.easeTo({ pitch, bearing, duration: 600 });
+      return;
+    }
+    const lngs = r.map((p) => p[0]);
+    const lats = r.map((p) => p[1]);
+    const { width, height } = map.getCanvas().getBoundingClientRect();
+    const pad = Math.round(Math.min(width, height) * 0.3);
+    map.fitBounds(
+      [
+        [Math.min(...lngs), Math.min(...lats)],
+        [Math.max(...lngs), Math.max(...lats)],
+      ],
+      { padding: pad, pitch, bearing, maxZoom: 18.6, duration: 800 },
+    );
+  }, [cameraRequest, ready]);
+
+  return (
+    <div className="absolute inset-0" aria-label="Map of the plot and its neighbours" role="region">
+      <div ref={containerRef} className="h-full w-full" />
+    </div>
+  );
+}
