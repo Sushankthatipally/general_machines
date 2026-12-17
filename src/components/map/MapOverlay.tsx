@@ -3,9 +3,9 @@
 import { toast } from "sonner";
 import { useStore, type RoadEdgeDraft } from "@/lib/store";
 import type { LngLat } from "@/lib/types";
-import { useTheme } from "next-themes";
-import { COLORS, THEME } from "./layers";
+import { COLORS } from "./layers";
 import type { HoverInfo } from "./PlotMap";
+import { Link2 } from "lucide-react";
 import { CubeIcon, LayersIcon, PenIcon, SparkIcon, TopViewIcon, TrashIcon } from "../icons";
 
 /**
@@ -27,6 +27,15 @@ export function loadSample() {
   s.setMode("editing");
   s.requestCamera("reset");
   toast.success("Sample plot loaded", { description: "45 x 40 m on Nakhon Chai Si Road, zone ย.8." });
+}
+
+async function copyLink() {
+  try {
+    await navigator.clipboard.writeText(window.location.href);
+    toast.success("Link copied", { description: "It opens this plot, road and design." });
+  } catch {
+    toast.error("Could not copy the link", { description: "Copy it from the address bar instead." });
+  }
 }
 
 const btn =
@@ -64,6 +73,11 @@ export function DrawToolbar() {
           {!hasPlot && (
             <button type="button" className={`${btn} hover:bg-muted`} onClick={loadSample}>
               <SparkIcon /> Try a sample plot
+            </button>
+          )}
+          {hasPlot && (
+            <button type="button" className={`${btn} hover:bg-muted`} onClick={copyLink}>
+              <Link2 size={16} aria-hidden="true" /> Copy link
             </button>
           )}
           {hasPlot && (
@@ -124,8 +138,6 @@ export function Legend() {
   const layers = useStore((s) => s.layers);
   const setLayer = useStore((s) => s.setLayer);
   const disabled = useStore((s) => s.disabledRules.length > 0);
-  const { resolvedTheme } = useTheme();
-  const t = resolvedTheme === "dark" ? THEME.dark : THEME.light;
   return (
     <div className="pointer-events-auto glass w-56 rounded-2xl border p-3 text-xs shadow-sm">
       <p className="mb-2 flex items-center gap-1.5 font-medium text-foreground">
@@ -147,10 +159,10 @@ export function Legend() {
           <Swatch color={COLORS.road} line /> Road edge
         </li>
         <li className="flex items-center gap-2">
-          <Swatch color={t.mapped} /> Building, mapped height
+          <Swatch color="var(--bld-mapped)" /> Building, mapped height
         </li>
         <li className="flex items-center gap-2">
-          <Swatch color={t.estimated} /> Building, estimated height
+          <Swatch color="var(--bld-estimated)" /> Building, estimated height
         </li>
       </ul>
       <div className="mt-3 space-y-1.5 border-t pt-2.5">

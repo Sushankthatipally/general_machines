@@ -57,9 +57,14 @@
   --overdue: oklch(0.6 0.21 25);
   --good: oklch(0.62 0.15 155);
   --radius: 0.8rem;
+  /* Map building colours for the legend; keep in step with THEME in components/map/layers.ts. */
+  --bld-mapped: #a99f91;
+  --bld-estimated: #d3ccc1;
 }
 
 .dark {
+  --bld-mapped: #6e7389;
+  --bld-estimated: #3d4256;
   --background: oklch(0.16 0.012 270);
   --foreground: oklch(0.96 0.004 95);
   --card: oklch(0.2 0.014 270);

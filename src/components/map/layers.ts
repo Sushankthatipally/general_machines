@@ -265,7 +265,8 @@ export const STYLE_URLS = {
   dark: "https://tiles.openfreemap.org/styles/dark",
 } as const;
 
-export const THEME = {
+/** Map colours per theme. The legend reads the building colours from --bld-* in globals.css. */
+const THEME = {
   light: { background: null, mapped: COLORS.mapped, estimated: COLORS.estimated, edge: COLORS.edge, label: "#8a4f06", halo: "#ffffff" },
   dark: { background: "#141826", mapped: "#6e7389", estimated: "#3d4256", edge: "#c9cde0", label: "#f2b25c", halo: "#141826" },
 } as const;

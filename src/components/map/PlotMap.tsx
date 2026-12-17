@@ -128,6 +128,10 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       map.setLayoutProperty(LYR.baseBuildings, "visibility", on ? "visible" : "none");
     };
     map.on("moveend", syncBasemapBuildings);
+    // Some basemap styles reference sprite images they do not ship; stand in a blank one.
+    map.setMissingStyleImageResolver((id) => {
+      if (!map.hasImage(id)) map.addImage(id, { width: 1, height: 1, data: new Uint8Array(4) });
+    });
 
     map.on("load", async () => {
       addAppLayers(map);

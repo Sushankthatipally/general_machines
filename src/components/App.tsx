@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import { useCallback, useState } from "react";
 import { FeasibilityProvider } from "./use-feasibility";
+import { UrlState } from "./UrlState";
 import { BuildingTooltip, CameraControls, DrawToolbar, EditHint, Legend } from "./map/MapOverlay";
 import type { HoverInfo } from "./map/PlotMap";
 import { InputsPanel } from "./panels/InputsPanel";
@@ -22,6 +23,7 @@ export function App() {
 
   return (
     <FeasibilityProvider>
+      <UrlState />
       <div className="flex min-h-full flex-col min-[1280px]:h-full min-[1280px]:flex-row">
         <InputsPanel />
         <main className="relative order-first h-[70vh] min-h-[420px] min-w-0 shrink-0 overflow-hidden min-[1280px]:order-none min-[1280px]:h-full min-[1280px]:flex-1 min-[1280px]:shrink">
