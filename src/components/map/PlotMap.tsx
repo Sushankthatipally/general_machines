@@ -174,6 +174,12 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
   const buildingsLayerRef = useRef<BuildingsLayer | null>(null);
   /** Bounding boxes of the demo buildings, for a cheap first test against the plot. */
   const demoBoxesRef = useRef<[number, number, number, number][]>([]);
+  /**
+   * True only while the map's style is loaded. A style swap clears it at once, before React sees ready go
+   * false, so effects later in the same commit do not touch a style that is still loading (that throws and
+   * would take the whole app to the error screen). Effects skipped that way run again when ready returns.
+   */
+  const styleOkRef = useRef(false);
   /** Redraws the basemap buildings and returns the ones standing on the plot. */
   const rebuildBaseRef = useRef<(() => GeoJSON.Feature[]) | null>(null);
   const sunRef = useRef(shadingSun());
@@ -510,6 +516,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
         });
       });
 
+      styleOkRef.current = true;
       setReady(true);
 
       // Demo area data is optional: the map works on basemap buildings without it.
@@ -521,6 +528,11 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
         loadJson("/data/rail-lines.geojson"),
         loadJson("/data/stations.geojson"),
       ]);
+      // A basemap swap may have started while the files loaded; adding layers mid-swap throws.
+      while (!styleOkRef.current) {
+        if (!mapRef.current) return;
+        await new Promise((r) => setTimeout(r, 50));
+      }
       if (rail) setData(map, SRC.rail, rail);
       if (stations) {
         setData(map, SRC.stations, stations);
@@ -676,6 +688,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
 
     return () => {
       // A new map starts unloaded, so every effect waits for it again (matters on hot reload).
+      styleOkRef.current = false;
       setReady(false);
       document.removeEventListener("pointerdown", onDocDown);
       clearTimeout(scanTimer);
@@ -694,7 +707,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
   // Open land from the land search: draw the matches, and fly to the one the user asks to see.
   useEffect(() => {
     const map = mapRef.current;
-    if (!ready || !map) return;
+    if (!ready || !styleOkRef.current || !map) return;
     let lastAt = useLandSearch.getState().focus?.at ?? 0;
     const draw = (st: ReturnType<typeof useLandSearch.getState>) => {
       setData(map, SRC.openLand, openLandGeoJSON(st.matches, st.focus?.id ?? null));
@@ -712,14 +725,14 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
   const contextPoints = useStore((s) => s.contextPoints);
   useEffect(() => {
     const map = mapRef.current;
-    if (!ready || !map) return;
+    if (!ready || !styleOkRef.current || !map) return;
     setData(map, SRC.context, contextPoints ?? { type: "FeatureCollection", features: [] });
   }, [contextPoints, ready]);
 
   // Sun and shadows, from the Sun control in the bottom bar (null: the fixed shading sun, no shadows).
   const sunTime = useStore((s) => s.sunTime);
   useEffect(() => {
-    if (ready) buildingsLayerRef.current?.setSunTime(sunTime);
+    if (ready && styleOkRef.current) buildingsLayerRef.current?.setSunTime(sunTime);
   }, [sunTime, ready]);
 
   // The pin the user marked, as a marker, and a crosshair while placing one.
@@ -727,7 +740,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
   const pinMode = useStore((s) => s.pinMode);
   useEffect(() => {
     const map = mapRef.current;
-    if (!ready || !map || !pin) return;
+    if (!ready || !styleOkRef.current || !map || !pin) return;
     const el = document.createElement("div");
     el.className = "plot-pin";
     el.setAttribute("aria-label", "Marked location");
@@ -749,7 +762,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
   useEffect(() => {
     const map = mapRef.current;
     const draw = drawRef.current;
-    if (!ready || !map || !draw || resolvedTheme === undefined) return;
+    if (!ready || !styleOkRef.current || !map || !draw || resolvedTheme === undefined) return;
     const satellite = mapView === "satellite";
     const dark = mapView === "dark" || satellite || (mapView === "auto" && resolvedTheme === "dark");
     if (dark === styleDarkRef.current) {
@@ -759,6 +772,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       return;
     }
     styleDarkRef.current = dark;
+    styleOkRef.current = false;
     setReady(false);
     draw.stop();
     featureIdRef.current = null;
@@ -772,6 +786,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
         buildingsLayer.setLook(lookFor(dark, satellite));
       }
       draw.start();
+      styleOkRef.current = true;
       setReady(true);
       map.fire("moveend");
       ensurePlotInView(map);
@@ -781,7 +796,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
   // Transit overlay, with 500 m rings around stations near the plot.
   useEffect(() => {
     const map = mapRef.current;
-    if (!ready || !map) return;
+    if (!ready || !styleOkRef.current || !map) return;
     for (const id of TRANSIT_LAYERS) map.setLayoutProperty(id, "visibility", layers.transit ? "visible" : "none");
     const stations = stationsRef.current;
     if (!layers.transit || !stations) return setData(map, SRC.stationRings, { type: "FeatureCollection", features: [] });
@@ -799,7 +814,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
   const finishRequest = useStore((s) => s.finishRequest);
   useEffect(() => {
     const map = mapRef.current;
-    if (!ready || !map || finishRequest === 0 || useStore.getState().mode !== "drawing") return;
+    if (!ready || !styleOkRef.current || !map || finishRequest === 0 || useStore.getState().mode !== "drawing") return;
     map.getCanvas().dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", bubbles: true }));
     const t = setTimeout(() => {
       if (useStore.getState().mode === "drawing") toast.error("Add at least 3 corners first");
@@ -843,7 +858,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
   useEffect(() => {
     const map = mapRef.current;
     const draw = drawRef.current;
-    if (!ready || !map || !draw) return;
+    if (!ready || !styleOkRef.current || !map || !draw) return;
     if (orbit) {
       map.dragPan.disable();
       map.scrollZoom.enable({ around: "center" });
@@ -863,7 +878,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
   useEffect(() => {
     const draw = drawRef.current;
     const map = mapRef.current;
-    if (!ready || !draw || !map) return;
+    if (!ready || !styleOkRef.current || !draw || !map) return;
     if (mode === "drawing") {
       useStore.getState().setOrbit(false);
       draw.clear();
@@ -900,7 +915,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
   useEffect(() => {
     const draw = drawRef.current;
     const id = featureIdRef.current;
-    if (!ready || !draw || id === null || ring.length < 3 || ring === ringFromDrawRef.current) return;
+    if (!ready || !styleOkRef.current || !draw || id === null || ring.length < 3 || ring === ringFromDrawRef.current) return;
     if (!draw.hasFeature(id)) return;
     ringFromDrawRef.current = ring;
     try {
@@ -918,7 +933,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
   // Plot, edges and the selected corner.
   useEffect(() => {
     const map = mapRef.current;
-    if (!ready || !map) return;
+    if (!ready || !styleOkRef.current || !map) return;
     const bad = result && !result.ok ? (result.error.edges ?? []) : [];
     setData(map, SRC.plot, plotFeature(ring));
     setData(map, SRC.edges, edgeFeatures(ring, layers.roads ? roads : [], bad));
@@ -934,7 +949,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
   const designOn = useStore((s) => s.layers.design);
   useEffect(() => {
     const map = mapRef.current;
-    if (!ready || !map) return;
+    if (!ready || !styleOkRef.current || !map) return;
     const shown = result?.ok ? result : lastGood;
     const invalid = !!result && !result.ok;
     const regime = selectedDesign?.regime ?? (shown?.metrics.regimeAvailable["high-rise"] ? "high-rise" : "low-rise");
@@ -963,7 +978,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
   // Debounced so dragging a corner stays smooth.
   useEffect(() => {
     const map = mapRef.current;
-    if (!ready || !map) return;
+    if (!ready || !styleOkRef.current || !map) return;
     const t = setTimeout(() => {
       if (ring.length < 3) {
         rebuildBaseRef.current?.();
@@ -1008,7 +1023,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
   // Layer toggles.
   useEffect(() => {
     const map = mapRef.current;
-    if (!ready || !map) return;
+    if (!ready || !styleOkRef.current || !map) return;
     const vis = (on: boolean) => (on ? "visible" : "none");
     map.setLayoutProperty(LYR.envelope, "visibility", vis(layers.envelope));
     map.setLayoutProperty(LYR.envelopeFull, "visibility", vis(layers.envelope));
@@ -1032,7 +1047,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
   // Camera requests from the controls: frame the plot, top-down or in 3D.
   useEffect(() => {
     const map = mapRef.current;
-    if (!ready || !map || !cameraRequest) return;
+    if (!ready || !styleOkRef.current || !map || !cameraRequest) return;
     const r = useStore.getState().ring;
     if (r.length < 3) {
       const top = cameraRequest.kind === "top";
