@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { computeFeasibility } from "@/lib/engine";
+import { explainLimits } from "@/lib/explain";
+import { permitsFor } from "@/lib/permits";
 import { suggestUses } from "@/lib/suggest";
 import type { BuildingTypeId, EngineResult, PlotInput } from "@/lib/types";
 import { SQ40, input, road } from "./helpers";
@@ -18,6 +20,20 @@ const SQ100: [number, number][] = [
   [100, 100],
   [0, 100],
 ];
+/** The sample plot in the app: about 1,788 sqm on Nakhon Chai Si Road, 12.5 m. */
+const sample = (type: BuildingTypeId = "condo"): PlotInput => ({
+  ring: [
+    [100.513674, 13.784391],
+    [100.514036, 13.784191],
+    [100.514219, 13.784503],
+    [100.513858, 13.784703],
+  ],
+  roads: [{ edgeIndex: 0, widthM: 12.5, widthSource: "osm-lanes", roadName: "Nakhon Chai Si Road" }],
+  buildingType: type,
+  disabledRules: [],
+});
+const explain = (inp: PlotInput) => explainLimits(computeFeasibility(inp), inp);
+
 const ids = (r: Ok) => r.ruleRecords.map((x) => x.id);
 const check = (r: Ok, i: number, id: string) => r.designs[i].checks.find((c) => c.ruleId === id)!;
 
@@ -132,5 +148,57 @@ describe("suggestUses", () => {
       expect(x.floorAreaSqm).toBe(0);
       expect(x.reason).toMatch(/^[A-Z][^:]+: no floor fits/);
     }
+  });
+});
+
+describe("explanations and permits read right for every type", () => {
+  it("mixed-use explains the shop floors and their road limit", () => {
+    const inp = sample("mixed-use");
+    const r = computeFeasibility(inp);
+    if (!r.ok) throw new Error("plot");
+    const tower = r.designs[0];
+    const e = explain(inp).find((x) => x.ruleId === "commerce-floor-area" && x.designId === "tower-podium")!;
+    expect(e.topic).toBe("floor-area");
+    expect(e.text).toBe(
+      `Tower has ${tower.retailSqm!.toLocaleString("en-US")} sqm of shops on its bottom 2 floors, within the 5,000 sqm allowed on a 12.5 m road. Homes take the floors above.`,
+    );
+  });
+
+  it("serviced apartment explains the hotel licence question, with the road problem when there is one", () => {
+    const narrow = explain(sample("serviced-apartment")).find((x) => x.ruleId === "serviced-licence" && x.designId === "tower-podium")!;
+    expect(narrow.text).toMatch(/^Tower has \d{3} units\. Let by the day or week it needs a hotel licence, and then over 50 rooms needs a 16 m road; this road is 12\.5 m\.$/);
+    const wide = explain(input(SQ40, [road(0, 30)], { buildingType: "serviced-apartment" })).find(
+      (x) => x.ruleId === "serviced-licence" && x.designId === "tower-podium",
+    )!;
+    expect(wide.text).toMatch(/^Tower has \d{3} units\. Let by the day or week it needs a hotel licence; the 30\.0 m road allows over 50 rooms\.$/);
+  });
+
+  it("the completion step only mentions condo registration for types sold as condo units", () => {
+    const reason = (t: BuildingTypeId) => {
+      const inp = sample(t);
+      return permitsFor(computeFeasibility(inp), inp).find((p) => p.id === "completion")!.reason;
+    };
+    expect(reason("condo")).toBe("Needed before anyone moves in, and before a condo can be registered.");
+    expect(reason("mixed-use")).toBe("Needed before anyone moves in, and before a condo can be registered.");
+    for (const t of ["hotel", "office", "serviced-apartment"] as BuildingTypeId[]) {
+      expect(reason(t)).toBe("Needed before anyone moves in or the building opens.");
+    }
+  });
+
+  it("suggestUses on the sample plot: 5 passing entries, homes first, then the 50-room hotel, then the 2,000 sqm office", () => {
+    const s = suggestUses(sample());
+    expect(s).toHaveLength(5);
+    expect(s.every((x) => x.passes)).toBe(true);
+    expect(s.slice(0, 3).map((x) => x.buildingType).sort()).toEqual(["condo", "mixed-use", "serviced-apartment"]);
+    for (const x of s.slice(0, 3)) {
+      expect(x.floorAreaSqm).toBeGreaterThan(10_700);
+      expect(x.floorAreaSqm).toBeLessThanOrEqual(10_728);
+      expect(x.countLabel).toBe("units");
+      expect(x.reason).toBe(`${x.label}: FAR 6 on 1,788 sqm of land.`);
+    }
+    expect(s[3]).toMatchObject({ buildingType: "hotel", count: 50, countLabel: "rooms", limitRuleId: "hotel-rooms" });
+    expect(s[3].reason).toBe("Hotel: over 50 rooms needs a 16 m road; this road is 12.5 m, so 50 rooms at most.");
+    expect(s[4]).toMatchObject({ buildingType: "office", count: 0, countLabel: null, limitRuleId: "office-floor-area" });
+    expect(s[4].reason).toBe("Office: up to 2,000 sqm on a 12.5 m road; more needs a 16 m road.");
   });
 });
