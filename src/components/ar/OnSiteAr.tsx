@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ArrowLeft, ArrowUp, Camera, Compass, LocateFixed, RotateCcw } from "lucide-react";
 import * as THREE from "three";
-import { buildArScene, REAL_SCALE } from "@/lib/ar/model";
+import { buildArScene, REAL_SCALE, roadEdgeOf } from "@/lib/ar/model";
 import {
   bearingDeg,
   cameraFovDeg,
@@ -22,13 +22,15 @@ import {
   type OrientationReading,
 } from "@/lib/ar/geo";
 import { makeFrame } from "@/lib/geometry/frame";
-import type { Design, Envelope, LngLat } from "@/lib/types";
+import type { Design, Envelope, LngLat, PlotInput } from "@/lib/types";
 
 interface Props {
   design: Design;
   plotRing: LngLat[];
   /** Drawn see-through around the building when given. */
   envelope?: Envelope;
+  /** Picks the building's look and which side faces the road. */
+  input?: PlotInput;
   onClose: () => void;
 }
 
@@ -58,7 +60,7 @@ const TEST_STEPS = [
 ];
 
 /** "See it on site": the design at its real spot, through the phone camera. */
-export default function OnSiteAr({ design, plotRing, envelope, onClose }: Props) {
+export default function OnSiteAr({ design, plotRing, envelope, input, onClose }: Props) {
   const reduce = useReducedMotion();
   const [phase, setPhase] = useState<Phase>("intro");
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -207,13 +209,12 @@ export default function OnSiteAr({ design, plotRing, envelope, onClose }: Props)
     sun.position.set(-60, 120, 40);
     scene.add(sun);
 
-    const model = buildArScene(design, plotRing, { scale: REAL_SCALE, envelope });
-    const edgeMat = new THREE.LineBasicMaterial({ color: 0x3b3f8f });
-    for (const child of [...model.children]) {
-      if (child instanceof THREE.Mesh && child.name.startsWith("floor-")) {
-        child.add(new THREE.LineSegments(new THREE.EdgesGeometry(child.geometry, 30), edgeMat));
-      }
-    }
+    const model = buildArScene(design, plotRing, {
+      scale: REAL_SCALE,
+      envelope,
+      buildingType: input?.buildingType,
+      roadEdge: input ? roadEdgeOf(input.ring, input.roads) : undefined,
+    });
     scene.add(model);
 
     const target = new THREE.Quaternion();
@@ -275,7 +276,7 @@ export default function OnSiteAr({ design, plotRing, envelope, onClose }: Props)
       });
       renderer.dispose();
     };
-  }, [phase, design, plotRing, envelope, plotOrigin]);
+  }, [phase, design, plotRing, envelope, input, plotOrigin]);
 
   // Drag to line the building up: sideways turns it around you, up and down moves it away or closer.
   const drag = useRef<{ x: number; y: number; axis: "turn" | "move" | null } | null>(null);

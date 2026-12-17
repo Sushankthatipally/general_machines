@@ -5,7 +5,7 @@
 import { computeFeasibility } from "../engine";
 import { decodeInput } from "../share";
 import type { DesignId } from "../types";
-import { buildArScene, exportGlb, REAL_SCALE, TABLETOP_SCALE } from "./model";
+import { buildArScene, exportGlb, REAL_SCALE, roadEdgeOf, TABLETOP_SCALE } from "./model";
 
 export type ArScale = "real" | "tabletop";
 
@@ -42,6 +42,8 @@ export async function glbForShareCode(q: ArQuery): Promise<GlbResult> {
   const root = buildArScene(design, input.ring, {
     scale: q.scale === "real" ? REAL_SCALE : TABLETOP_SCALE,
     envelope: q.envelope ? result.envelopes[design.regime] : undefined,
+    buildingType: input.buildingType,
+    roadEdge: roadEdgeOf(input.ring, input.roads),
   });
   return { ok: true, glb: await exportGlb(root) };
 }

@@ -128,10 +128,12 @@ function ArModal({ design, plotRing, envelope, input, onClose }: Omit<Props, "cl
     let live = true;
     let url: string | null = null;
     import("@/lib/ar/model")
-      .then(async ({ designGlbUrl, REAL_SCALE, TABLETOP_SCALE }) => {
+      .then(async ({ designGlbUrl, REAL_SCALE, roadEdgeOf, TABLETOP_SCALE }) => {
         url = await designGlbUrl(design, plotRing, {
           scale: size === "real" ? REAL_SCALE : TABLETOP_SCALE,
           envelope: showEnvelope ? envelope : undefined,
+          buildingType: input?.buildingType,
+          roadEdge: input ? roadEdgeOf(input.ring, input.roads) : undefined,
         });
         if (live) {
           setBlobSrc(url);
@@ -144,7 +146,7 @@ function ArModal({ design, plotRing, envelope, input, onClose }: Omit<Props, "cl
       live = false;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [remoteSrc, design, plotRing, envelope, size, showEnvelope]);
+  }, [remoteSrc, design, plotRing, envelope, size, showEnvelope, input]);
 
   // On a device without AR, offer a QR code that opens this design's AR view on a phone.
   useEffect(() => {
@@ -338,6 +340,7 @@ function ArModal({ design, plotRing, envelope, input, onClose }: Omit<Props, "cl
             design={design}
             plotRing={plotRing}
             envelope={showEnvelope ? envelope : undefined}
+            input={input}
             onClose={() => setOnSite(false)}
           />
         </Suspense>
