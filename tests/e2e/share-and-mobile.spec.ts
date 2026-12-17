@@ -1,13 +1,14 @@
 import { expect, test } from "@playwright/test";
 import { decodeInput, encodeInput } from "../../src/lib/share";
-import { mapHandle, notices, openInput, preset, readDesigns, roadInput, watchErrors } from "./helpers";
+import { answerLine, chooseType, currentType, mapHandle, notices, openInput, preset, readDesigns, roadInput, setRoadWidth, watchErrors } from "./helpers";
 
 test("share link round trip restores the plot, road, type and design", async ({ page, browser }) => {
   const errors = watchErrors(page);
   await openInput(page, preset("corner").input);
-  await page.getByRole("radio", { name: /Office/ }).click();
-  await roadInput(page, 0).fill("20");
-  await page.getByRole("region", { name: "Concept designs" }).locator("button[aria-pressed]").nth(1).click();
+  await chooseType(page, "Office");
+  await setRoadWidth(page, "20", 0);
+  const picker = (p: typeof page) => p.getByRole("region", { name: "Concept designs" }).locator("section[aria-label=Designs] button[aria-pressed]");
+  await picker(page).nth(1).click();
   // The address bar is written after a short delay; wait until it holds every edit.
   await expect
     .poll(() => {
@@ -18,17 +19,20 @@ test("share link round trip restores the plot, road, type and design", async ({ 
     .toBe("office|20|slab");
   const url = page.url();
   const designs = await readDesigns(page);
+  await picker(page).nth(1).click();
 
   const ctx = await browser.newContext();
   const other = await ctx.newPage();
   const errors2 = watchErrors(other);
   await other.goto(url);
-  await expect(other.getByRole("region", { name: "Concept designs" })).toBeVisible();
+  await expect(other.getByRole("region", { name: "Concept designs" })).toBeVisible({ timeout: 20_000 });
+  expect(await currentType(other)).toBe("Office");
+  await expect(picker(other).nth(1)).toHaveAttribute("aria-pressed", "true");
+  await expect(picker(other).nth(1)).toContainText("Mid-rise slab");
   // The restore applies the plot first and the edits after it, so give the numbers a moment to settle.
   await expect.poll(async () => (await readDesigns(other)).map((d) => d.floorArea), { timeout: 10_000 }).toEqual(designs.map((d) => d.floorArea));
-  await expect(other.getByRole("radio", { name: /Office/ })).toHaveAttribute("aria-checked", "true");
+  await other.getByRole("list", { name: "Road frontage" }).getByRole("button", { name: "Edit" }).first().click();
   await expect(roadInput(other, 0)).toHaveValue("20");
-  await expect(other.getByRole("region", { name: "Concept designs" }).locator("button[aria-pressed=true]")).toContainText("Mid-rise slab");
   expect(errors).toEqual([]);
   expect(errors2).toEqual([]);
   await ctx.close();
@@ -76,30 +80,47 @@ test("a zero-area plot in a link is rejected or explained", async ({ page }) => 
 test.describe("phone width 390x844", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
+  const noSideScroll = (page: import("@playwright/test").Page) =>
+    page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth && document.body.scrollWidth <= window.innerWidth);
+
   test("bottom sheet tabs work and nothing scrolls sideways", async ({ page }) => {
     const errors = watchErrors(page);
-    await openInput(page, preset("wide-road").input).catch(async () => {
-      // On mobile the designs region may be collapsed; the sheet tabs are the proof.
-    });
+    await page.goto(`/?p=${encodeInput(preset("wide-road").input)}`);
     const sheet = page.getByRole("region", { name: "Results" });
-    await expect(sheet).toBeVisible();
-    const noSideScroll = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth && document.body.scrollWidth <= window.innerWidth);
-    expect(await noSideScroll()).toBe(true);
+    await expect(sheet).toBeVisible({ timeout: 20_000 });
+    expect(await noSideScroll(page)).toBe(true);
 
-    for (const tab of ["Plot", "Designs", "Rules"]) {
-      await page.getByRole("tab", { name: tab }).click();
-      await expect(page.getByRole("tab", { name: tab })).toHaveAttribute("aria-selected", "true");
+    await page.getByRole("button", { name: "Open the results" }).first().click();
+    await expect(sheet.getByRole("heading", { name: "You can build about" })).toBeVisible();
+    for (const tab of ["Your plot", "Answer"]) {
+      await sheet.getByRole("tab", { name: tab, exact: true }).click();
+      await expect(sheet.getByRole("tab", { name: tab, exact: true })).toHaveAttribute("aria-selected", "true");
       await page.waitForTimeout(400);
-      expect(await noSideScroll(), `after ${tab}`).toBe(true);
+      expect(await noSideScroll(page), `after ${tab}`).toBe(true);
     }
-    await page.getByRole("tab", { name: "Plot" }).click();
-    await expect(page.getByText("What the rules allow")).toBeVisible();
-    await page.getByRole("tab", { name: "Designs" }).click();
-    await expect(page.getByText("Concept designs")).toBeVisible();
-    await expect(page.getByText("Mid-rise slab").first()).toBeVisible();
-    await page.getByRole("tab", { name: "Rules" }).click();
-    await expect(page.getByText("Floor area ratio").first()).toBeVisible();
-    await page.screenshot({ path: "test-results/mobile-rules.png" });
+    await sheet.getByRole("tab", { name: "Your plot", exact: true }).click();
+    await expect(sheet.getByRole("heading", { name: "Your plot" })).toBeVisible();
+    await expect(sheet.locator("button[aria-haspopup=listbox]")).toBeVisible();
+    await sheet.getByRole("tab", { name: "Answer", exact: true }).click();
+    for (const detail of [/^Checks/, /^Rules/, /^Permits/]) {
+      await sheet.getByRole("tablist", { name: "Details" }).getByRole("tab", { name: detail }).click();
+      await page.waitForTimeout(400);
+      expect(await noSideScroll(page), `after ${detail}`).toBe(true);
+    }
+    await page.screenshot({ path: "test-results/mobile-details.png" });
+    expect(errors).toEqual([]);
+  });
+
+  test("building type opens as a bottom sheet on a phone", async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto(`/?p=${encodeInput(preset("wide-road").input)}`);
+    const sheet = page.getByRole("region", { name: "Results" });
+    await expect(sheet).toBeVisible({ timeout: 20_000 });
+    await page.getByRole("button", { name: "Open the results" }).first().click();
+    await sheet.getByRole("tab", { name: "Your plot", exact: true }).click();
+    await sheet.locator("button[aria-haspopup=listbox]").click();
+    await page.getByRole("option", { name: /^Hotel/ }).click();
+    expect(await currentType(page)).toBe("Hotel");
     expect(errors).toEqual([]);
   });
 
@@ -109,9 +130,10 @@ test.describe("phone width 390x844", () => {
     await mapHandle(page);
     await page.getByRole("button", { name: "Try a sample plot" }).click();
     await expect(page.getByRole("region", { name: "Results" })).toContainText("sqm");
-    await page.getByRole("button", { name: "Open the results" }).click();
+    await page.getByRole("button", { name: "Open the results" }).first().click();
     await expect(page.getByRole("button", { name: "Lower the results" })).toBeVisible();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    expect(await noSideScroll(page)).toBe(true);
+    expect(await answerLine(page)).toMatch(/floors/);
     expect(errors).toEqual([]);
   });
 });

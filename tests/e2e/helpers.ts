@@ -42,77 +42,125 @@ export async function openSample(page: Page) {
   await expect(page.getByRole("region", { name: "Concept designs" })).toBeVisible({ timeout: 20_000 });
 }
 
-export interface Card {
-  name: string;
-  reference: boolean;
-  pass: number | null;
-  total: number | null;
-  floorArea: number;
-  far: number;
-  heightM: number;
-  floors: number;
-  text: string;
-}
-
 const num = (s: string) => Number(s.replace(/[^0-9.\-]/g, ""));
 
-/** Numbers roll when they change; wait until the card text stops changing before reading it. */
-async function settled(page: Page) {
-  const region = page.getByRole("region", { name: "Concept designs" });
+/** Numbers roll when they change; wait until the text stops changing before reading it. */
+export async function settled(locator: Locator): Promise<string> {
   let last = "";
   for (let i = 0; i < 20; i++) {
-    const now = await region.innerText();
-    if (now === last) return;
+    const now = await locator.innerText();
+    if (now === last) return now;
     last = now;
-    await page.waitForTimeout(250);
+    await locator.page().waitForTimeout(250);
   }
+  return last;
 }
 
-export async function readCards(page: Page): Promise<Card[]> {
-  await settled(page);
+const answerSection = (page: Page) => page.locator("section[aria-labelledby=answer-h]");
+
+/** The floor area in the answer card, "You can build about N sqm". */
+export async function answerArea(page: Page): Promise<number> {
+  const t = await settled(answerSection(page).locator("p.font-heading"));
+  return num(t.replace(/sqm/, ""));
+}
+
+/** The sentence under it, for example "16 floors, 51.2 m tall (high-rise), 212 units, condo." */
+export const answerLine = async (page: Page) => (await settled(answerSection(page).locator("p").nth(1))).trim();
+
+export interface Design {
+  name: string;
+  passes: boolean;
+  floors: number;
+  heightM: number;
+  floorArea: number;
+  line: string;
+}
+
+/** The two designs. Each is selected in turn to read its floor area from the answer card; the first is selected again at the end. */
+export async function readDesigns(page: Page): Promise<Design[]> {
   const region = page.getByRole("region", { name: "Concept designs" });
-  const buttons = region.locator("button[aria-pressed]");
+  const buttons = region.locator("section[aria-label=Designs] button[aria-pressed]");
   const n = await buttons.count();
-  const out: Card[] = [];
+  const out: Design[] = [];
   for (let i = 0; i < n; i++) {
     const b = buttons.nth(i);
-    const text = await b.innerText();
-    const dd = await b.locator("dd").allInnerTexts();
-    const m = text.match(/(\d+) of (\d+) pass/);
+    if ((await b.getAttribute("aria-pressed")) !== "true") await b.click();
+    await expect(b).toHaveAttribute("aria-pressed", "true");
+    const text = await settled(b);
+    const line = await answerLine(page);
+    const m = line.match(/^(\d+) floors?, ([\d,.]+) m tall/);
     out.push({
-      name: (await b.locator("p").first().innerText()).trim(),
-      reference: text.includes("For comparison"),
-      pass: m ? Number(m[1]) : null,
-      total: m ? Number(m[2]) : null,
-      floorArea: num(dd[0]),
-      far: num(dd[1]),
-      heightM: num(dd[2]),
-      floors: num(dd[3]),
-      text,
+      name: (await b.locator("span").first().innerText()).replace(/\s+(Fits|Fails)\s*$/, "").trim(),
+      passes: /Fits/.test(text),
+      floors: m ? Number(m[1]) : 0,
+      heightM: m ? num(m[2]) : 0,
+      floorArea: await answerArea(page),
+      line,
     });
   }
+  if (n > 0) await buttons.first().click();
   return out;
 }
 
-/** The two concept designs (without the comparison envelope). */
-export async function readDesigns(page: Page) {
-  return (await readCards(page)).filter((c) => !c.reference);
+/** The legal limit in sqm, from the switch label "The most the setbacks and height allow: N sqm". */
+export async function legalLimit(page: Page): Promise<number> {
+  const t = await page.getByText(/The most the setbacks and height allow/).first().innerText();
+  return num(t.split(":")[1].replace(/sqm.*/, ""));
 }
 
-/** Value text of a headline stat on the desktop left panel, for example "Max floor area". */
-export async function headline(page: Page, label: string): Promise<string> {
-  const value = page.getByText(label, { exact: true }).locator("xpath=preceding-sibling::p[1]");
-  return (await value.innerText()).trim();
+/** The plot area in sqm from step 1 of the left panel. */
+export async function plotArea(page: Page): Promise<number> {
+  return num((await settled(page.locator("section[aria-labelledby=step-1-h] p.font-heading").first())).split("sqm")[0]);
 }
 
-export const headlineNum = async (page: Page, label: string) => num(await headline(page, label));
+export const plotAreaText = async (page: Page) => (await settled(page.locator("section[aria-labelledby=step-1-h] p.font-heading").first())).split("(")[0].trim();
+
+/** Opens a details tab (Checks, Rules, Permits) if it is not open; clicking an open tab would close it. */
+export async function openTab(page: Page, name: RegExp | string) {
+  const tab = page.getByRole("tablist", { name: "Details" }).getByRole("tab", { name });
+  if ((await tab.getAttribute("aria-selected")) !== "true") await tab.click();
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+  return page.getByRole("tabpanel").last();
+}
+
+const TYPE_LABEL: Record<string, string> = {
+  condo: "Condo",
+  "serviced-apartment": "Serviced apartment",
+  "mixed-use": "Mixed-use",
+  hotel: "Hotel",
+  office: "Office",
+};
+export const typeLabel = (id: string) => TYPE_LABEL[id];
+
+export const typeTrigger = (page: Page) => page.locator("button[aria-haspopup=listbox]").first();
+
+/** The building type shown on the picker button. */
+export async function currentType(page: Page): Promise<string> {
+  const label = (await typeTrigger(page).getAttribute("aria-label")) ?? "";
+  return label.replace(/^Building type: /, "").split(".")[0];
+}
+
+export async function chooseType(page: Page, label: string) {
+  await typeTrigger(page).click();
+  await page.getByRole("option", { name: new RegExp(`^${label}`) }).click();
+  await expect.poll(() => currentType(page)).toBe(label);
+}
+
+/** Sets a road width. The field sits behind the Edit button unless the width is missing. */
+export async function setRoadWidth(page: Page, value: string, nth = 0) {
+  const input = page.locator("input[id^=road-width-]").nth(nth);
+  if (!(await input.isVisible())) {
+    await page.getByRole("list", { name: "Road frontage" }).getByRole("button", { name: "Edit" }).nth(nth).click();
+  }
+  await input.fill(value);
+}
+
+export const roadInput = (page: Page, nth = 0): Locator => page.locator("input[id^=road-width-]").nth(nth);
 
 /** Every visible alert or status notice in the results panel. */
 export async function notices(page: Page): Promise<string[]> {
   return page.locator("aside [role=alert], aside [role=status]").allInnerTexts();
 }
-
-export const roadInput = (page: Page, nth = 0): Locator => page.locator("input[id^=road-width-]").nth(nth);
 
 /** Reaches the MapLibre map instance through React internals. Test helper only. */
 export async function mapHandle(page: Page) {
@@ -178,6 +226,9 @@ export async function mapBox(page: Page) {
 export async function drawPolygon(page: Page, offsets: [number, number][], finish: "done" | "none" = "done") {
   await page.goto("/");
   await mapHandle(page);
+  // Zoom in so the clicks make a plot about the size of one rai, small enough to sit inside a block (a plot over a road is blocked).
+  await page.evaluate(() => (window as unknown as { __map: { jumpTo(o: object): void } }).__map.jumpTo({ zoom: 19.3 }));
+  await page.waitForTimeout(1200);
   await page.getByRole("button", { name: "Draw your plot" }).first().click();
   await page.waitForTimeout(300);
   const box = await mapBox(page);

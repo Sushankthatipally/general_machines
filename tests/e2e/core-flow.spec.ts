@@ -1,62 +1,64 @@
 import { expect, test } from "@playwright/test";
-import { headlineNum, openSample, readCards, readDesigns, watchErrors } from "./helpers";
+import { answerArea, answerLine, chooseType, legalLimit, openSample, openTab, plotArea, readDesigns, settled, typeTrigger, watchErrors } from "./helpers";
 
-test("sample plot: two designs with pass counts, checklist, floor table and FAR add up", async ({ page }) => {
+test("sample plot: the answer, two designs with Fits or Fails, checks, floor table and FAR add up", async ({ page }) => {
   const errors = watchErrors(page);
   await openSample(page);
+
+  // The answer card.
+  await expect(page.getByRole("heading", { name: "You can build about" })).toBeVisible();
+  expect(await answerArea(page)).toBeGreaterThan(0);
+  expect(await answerLine(page)).toMatch(/\d+ floors?, [\d.,]+ m tall/);
 
   const designs = await readDesigns(page);
   expect(designs.length).toBeGreaterThanOrEqual(2);
   for (const d of designs) {
-    expect(d.pass).not.toBeNull();
-    expect(d.total).toBeGreaterThan(0);
-    expect(d.pass).toBeLessThanOrEqual(d.total!);
     expect(d.floorArea).toBeGreaterThan(0);
     expect(d.floors).toBeGreaterThan(0);
+    expect(d.name.length).toBeGreaterThan(0);
   }
+  await expect(page.getByRole("region", { name: "Concept designs" }).locator("section[aria-label=Designs]")).toContainText(/Fits|Fails/);
 
-  // Checklist rows for the selected design.
-  const checklist = page.locator("section[aria-labelledby=checks-h] li");
-  expect(await checklist.count()).toBeGreaterThanOrEqual(5);
-  await expect(checklist.first()).toContainText(/Pass|Fail|Ignored|Needs input|Not checked|Check/);
+  // Nothing above the legal limit.
+  const legal = await legalLimit(page);
+  for (const d of designs) expect(d.floorArea).toBeLessThanOrEqual(legal + 1);
 
-  // Plot area from the left panel (sqm).
-  const plotArea = Number((await page.locator("section[aria-labelledby=plot-h] p.font-heading").innerText()).replace(/[^0-9]/g, ""));
-  expect(plotArea).toBeGreaterThan(1000);
+  // Checks tab: rows in groups, with a status word.
+  const checks = await openTab(page, /^Checks/);
+  const rows = checks.locator("section[aria-labelledby^=checks-] li");
+  expect(await rows.count()).toBeGreaterThanOrEqual(5);
+  await expect(rows.first()).toContainText(/Pass|Fail|Ignored|Check/);
+  await expect(checks.locator("h3#checks-decided-h")).toContainText(/Pass or fail \(\d+\)/);
 
-  // Floor table: rows add up to the total, and FAR is total over plot area, for every card.
-  const cards = await readCards(page);
-  for (let i = 0; i < cards.length; i++) {
-    await page.getByRole("region", { name: "Concept designs" }).locator("button[aria-pressed]").nth(i).click();
-    const table = page.locator("section", { has: page.getByRole("button", { name: /Floor areas/ }) });
-    await table.getByRole("button", { name: /Floor areas/ }).click();
-    const rows = await table.locator("tbody tr td:last-child").allInnerTexts();
-    const sum = rows.reduce((s, t) => s + Number(t.replace(/,/g, "")), 0);
-    const total = Number((await table.locator("tfoot td:last-child").innerText()).replace(/,/g, ""));
+  // Floor table: rows add up to the total, FAR is total over plot area, for each design.
+  const area = await plotArea(page);
+  const buttons = page.getByRole("region", { name: "Concept designs" }).locator("section[aria-label=Designs] button[aria-pressed]");
+  for (let i = 0; i < (await buttons.count()); i++) {
+    await buttons.nth(i).click();
+    const shownArea = await answerArea(page);
+    const panel = await openTab(page, /^Checks/);
+    const toggle = panel.getByRole("button", { name: /Floor areas/ });
+    if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+    const table = panel.locator("section", { has: page.getByRole("button", { name: /Floor areas/ }) });
+    const rowsText = await table.locator("tbody tr td:last-child").allInnerTexts();
+    const sum = rowsText.reduce((s, t) => s + Number(t.replace(/,/g, "")), 0);
+    const total = Number((await settled(table.locator("tfoot td:last-child"))).replace(/,/g, ""));
     expect(total).toBe(sum);
-    expect(Math.abs(total - cards[i].floorArea)).toBeLessThanOrEqual(1);
-    // Card FAR is shown to 2 decimals, so allow half a unit of rounding.
-    expect(Math.abs(cards[i].far - total / plotArea)).toBeLessThan(0.02);
-    expect(rows.length).toBe(cards[i].floors);
-    // The engine-mismatch warning must not appear.
+    expect(Math.abs(total - shownArea)).toBeLessThanOrEqual(1);
+    const far = Number((await table.innerText()).match(/is FAR ([\d.]+)/)![1]);
+    expect(Math.abs(far - total / area)).toBeLessThan(0.02);
     await expect(table.getByText(/The engine reported/)).toHaveCount(0);
   }
-
-  // Headline never exceeds the legal maximum.
-  const max = await headlineNum(page, "Max floor area");
-  for (const d of designs) expect(d.floorArea).toBeLessThanOrEqual(max + 1);
-
   expect(errors).toEqual([]);
 });
 
-test("changing building type to office changes the designs without a reload", async ({ page }) => {
+test("changing the building type changes the answer without a reload", async ({ page }) => {
   const errors = watchErrors(page);
   await openSample(page);
-  const before = await readDesigns(page);
-  await page.getByRole("radio", { name: /Office/ }).click();
-  await expect(page.getByRole("radio", { name: /Office/ })).toHaveAttribute("aria-checked", "true");
-  await expect(page.getByText("Office size by road width").first()).toBeVisible();
-  const after = await readDesigns(page);
-  expect(after.map((d) => d.floorArea)).not.toEqual(before.map((d) => d.floorArea));
+  const before = await answerLine(page);
+  await chooseType(page, "Office");
+  await expect(typeTrigger(page)).toHaveAttribute("aria-label", /^Building type: Office/);
+  await expect.poll(() => answerLine(page)).not.toBe(before);
+  await expect(page.locator("section[aria-labelledby=answer-h]")).toContainText("office");
   expect(errors).toEqual([]);
 });

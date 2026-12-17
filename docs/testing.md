@@ -15,25 +15,28 @@ NEXT_PUBLIC_CHAT=1 PLAYWRIGHT_BROWSERS_PATH=0 pnpm test:e2e
 PLAYWRIGHT_BROWSERS_PATH=0 SMOKE_URL=https://plotline.sushank.dev pnpm test:e2e
 ```
 
-Playwright reuses whatever is already listening on port 3100, so stop an old local server before a run or you will test stale code. The live site no longer refuses script files (fixed 17 Dec); the helpers still print any 429 URL they see. For a clean frame count run `stress` with `--workers=1`.
+Playwright reuses whatever is already listening on port 3100, so stop an old local server before a run or you will test stale code. The live site no longer refuses script files (fixed 17 Dec); the helpers still print any 429 URL they see. For a real frame count run `E2E_PERF=1 pnpm exec playwright test stress --workers=1`; in a shared run the stress tests only catch a freeze.
 
 ## What is covered
 
 | File | What it checks |
 | --- | --- |
 | `smoke.spec.ts` | health answers, sample plot gives two designs with no console errors |
-| `core-flow.spec.ts` | sample plot: pass counts, checklist rows, floor table adds up to the total, FAR is total over plot area, nothing above the legal maximum; office switch changes the designs |
+| `core-flow.spec.ts` | sample plot: the answer card, two designs with Fits or Fails, Checks tab rows, floor table adds up to the total, FAR is total over plot area, nothing above the legal limit; type switch changes the answer |
 | `presets.spec.ts` | every preset loads from a share link; narrow soi under 23 m; wide road reaches FAR 6; tiny plot says no buildable area; office capped at 2,000 sqm on a 12.5 m road; corner plot shows two roads and the wider-road rule |
 | `drawing.spec.ts` | draw a square and an L with real pointer clicks; fewer than 3 corners; drag a corner and the numbers change with no reload; bow tie by drawing and by dragging; clear and redraw; clockwise and counter-clockwise; very thin plot; collinear corners |
 | `rules-and-roads.spec.ts` | side setback off shows the ignored banner and grows the envelope; road width 8 m; road width 0, 8, 12.5, 500, empty, -5, 1e2; unmark the road edge; toggles survive a type switch |
 | `share-and-mobile.spec.ts` | share link round trip; junk `?p` values; 390 x 844 bottom sheet tabs and no sideways scroll |
-| `types-and-chat.spec.ts` | five-type picker; "What you could build here" rows switch the type and show Fits, Fails or Blocked; hotel, mixed-use and serviced-apartment links survive a reload; chat dock opens with suggestion cards, answers one and closes (skipped when the build has no chat) |
+| `types-and-chat.spec.ts` | type picker lists five types with Fits or Blocked and each loads; hotel, mixed-use and serviced-apartment links survive a reload; chat dock (cards, answer, close, and "Make a 1 rai plot here" then Make it); Real-life view opens on Street; client report sections 1 to 4 and 3b; report with no plot |
 | `api.spec.ts` | `/api/health`; `/api/ar` gives a GLB for every design and scale, 400 for junk |
 | `stress.spec.ts` | 10 s of corner drags and road edits, and 10 s of type, design and rule toggles: no console errors, frame times measured with `requestAnimationFrame` |
 
 `helpers.ts` holds the shared pieces. Two are worth knowing:
 
 - The drawing tool only starts after the map style has loaded. Clicking sooner is ignored, so `mapHandle` waits for it.
+- The details (Checks, Rules, Permits) are tabs under the answer and closed at first; `openTab` opens one without closing it again. The building type is a dropdown (`chooseType`), and a road width field sits behind the Edit button (`setRoadWidth`).
+- `readDesigns` clicks each design to read its floor area from the answer card, then selects the first again.
+- A plot over a road or water is blocked and its answer is disabled, so drawn plots are drawn zoomed in, about one rai.
 - To drag a corner the test needs its pixel position. `mapHandle` finds the MapLibre map through React's internal fibers and stores it on `window.__map`. This is test-only and may need a fix if the map component changes shape.
 
 ## What broke
