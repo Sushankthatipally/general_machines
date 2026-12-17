@@ -36,7 +36,9 @@ const MIN_FLOOR_SQM = 30;
 const MIN_PLAN_SHARE = 0.6;
 const PODIUM_FLOORS = 3;
 /** Smallest tower floor worth a lift core and stairs. */
-const MIN_TOWER_SQM = 400;
+const MIN_TOWER_SQM = 600;
+/** A tower is at most this many times as tall as its floor plate is wide. */
+const MAX_SLENDERNESS = 8;
 /** Depth of a double-loaded slab block. */
 const SLAB_DEPTH_M = 18;
 
@@ -120,10 +122,10 @@ function convexHull(pts: Pt[]): Pt[] {
   return [...lower.slice(0, -1), ...upper.slice(0, -1)];
 }
 
-/** Direction of the long side of the smallest rectangle around the shape. */
-function longAxis(s: Shape): Pt {
+/** The smallest rectangle around the shape: direction of its long side and its short side. */
+function minRect(s: Shape): { u: Pt; width: number } {
   const hull = convexHull(shapePoints(s));
-  let best = { area: Infinity, u: { x: 1, y: 0 } };
+  let best = { area: Infinity, u: { x: 1, y: 0 }, width: 0 };
   for (let i = 0; i < hull.length; i++) {
     const a = hull[i];
     const b = hull[(i + 1) % hull.length];
@@ -138,10 +140,15 @@ function longAxis(s: Shape): Pt {
       minN = Math.min(minN, sn); maxN = Math.max(maxN, sn);
     }
     const area = (maxU - minU) * (maxN - minN);
-    if (area < best.area) best = { area, u: maxU - minU >= maxN - minN ? u : { x: -u.y, y: u.x } };
+    if (area < best.area) {
+      best = { area, u: maxU - minU >= maxN - minN ? u : { x: -u.y, y: u.x }, width: Math.min(maxU - minU, maxN - minN) };
+    }
   }
-  return best.u;
+  return best;
 }
+
+/** Direction of the long side of the smallest rectangle around the shape. */
+const longAxis = (s: Shape): Pt => minRect(s).u;
 
 interface StackSpec {
   regime: Regime;
@@ -254,7 +261,8 @@ function towerPodiumIn(ctx: Context, inp: DesignInputs, regime: Regime): LocalDe
   const plateAt = (h: number, topM: number) => slice(h, { buildingTopM: regime === "high-rise" ? Math.max(topM, Y8.highRiseM) : topM });
   const lowest = regime === "high-rise" ? Math.ceil(Y8.highRiseM / f - 1e-9) : 1;
 
-  // The tallest tower whose top plate still holds an even share of the cap on every floor.
+  // The tallest tower whose top plate still holds an even share of the cap on every floor,
+  // no taller than MAX_SLENDERNESS times its plate width.
   for (let n = Math.floor(topLimitM / f + 1e-9); n >= lowest; n--) {
     const topM = n * f;
     const plate = plateAt(topM, topM);
@@ -263,6 +271,7 @@ function towerPodiumIn(ctx: Context, inp: DesignInputs, regime: Regime): LocalDe
     const c = shapeCentroid(plate);
     const u = longAxis(plate);
     const tower = squareIn(plate, c, u, target);
+    if (topM > MAX_SLENDERNESS * minRect(tower).width + 1e-6) continue;
     const t = shapeArea(tower);
     // A podium only where the tower alone falls short of the cap and a wider base adds area.
     let podiumFloors = 0;
