@@ -1,43 +1,135 @@
 "use client";
 
-import type { Design } from "@/lib/types";
-import { StatusPill } from "./ui";
+import { useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import type { Check, Design } from "@/lib/types";
+import { ChevronIcon } from "../icons";
+import { EASE } from "../motion";
+import { STATUS_ORDER, StatusPill, sameText } from "./ui";
+
+interface Measure {
+  /** Short "actual / limit unit" text for the collapsed row. */
+  compact: string;
+  /** How close the design is to the limit, 0 to 1 (more than 1 means past it). */
+  ratio: number;
+}
+
+const numberIn = (s: string): number | null => {
+  const m = s.replace(/,/g, "").match(/-?\d+(\.\d+)?/);
+  return m ? Number(m[0]) : null;
+};
+
+const unitIn = (s: string): string => {
+  const m = s.replace(/,/g, "").match(/-?\d+(?:\.\d+)?\s*([a-zA-Z%]+)/);
+  return m ? m[1] : "";
+};
+
+/**
+ * Reads "9,902 sqm (FAR 5.54)" against "max 10,728 sqm" as 9,902 / 10,728 sqm and 92%.
+ * Only when both sides are plain amounts in the same unit, and only for rows that pass or fail;
+ * formulas ("2 x ..."), rates ("1 per unit") and rows still to check show their text instead.
+ * A minimum ("at least 495 sqm", or a passing value above its limit) fills as the design nears it.
+ */
+function measure(c: Check): Measure | null {
+  if (c.status !== "pass" && c.status !== "fail") return null;
+  const actual = numberIn(c.actual);
+  const limit = numberIn(c.limit);
+  if (actual === null || limit === null || limit <= 0) return null;
+  const unit = unitIn(c.limit);
+  if (!unit || unit !== unitIn(c.actual)) return null;
+  const isMin = /at least|min/i.test(c.limit) || (c.status === "pass" && actual > limit);
+  const show = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: n < 100 ? 1 : 0 });
+  return {
+    compact: `${show(actual)} / ${show(limit)} ${unit}`,
+    ratio: isMin ? (actual > 0 ? limit / actual : 1) : actual / limit,
+  };
+}
+
+function CheckRow({ c }: { c: Check }) {
+  const [open, setOpen] = useState(false);
+  const m = measure(c);
+  const ignored = c.status === "ignored";
+  const detailId = `check-${c.ruleId}-${c.label}`.replace(/\W+/g, "-");
+  const barTone = c.status === "fail" || (m && m.ratio > 1) ? "bg-[color:var(--overdue)]" : c.binding ? "bg-primary" : "bg-[color:var(--good)]";
+  return (
+    <li className={`${c.binding ? "bg-primary/5" : ""} ${ignored ? "opacity-60" : ""}`}>
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        aria-controls={detailId}
+        className="flex w-full flex-wrap items-center gap-x-2.5 gap-y-1 px-3 py-2.5 text-left"
+      >
+        <span className={`line-clamp-2 min-w-0 flex-1 text-sm max-sm:basis-full ${ignored ? "line-through" : ""}`}>
+          {c.label}
+          {c.binding && (
+            <span className="ml-1.5 rounded-full bg-primary/12 px-1.5 py-px align-middle text-[10px] font-semibold text-primary">Binding</span>
+          )}
+        </span>
+        <span
+          className={`flex min-w-0 shrink-0 items-center justify-end gap-2 max-sm:w-full max-sm:justify-start ${m ? "" : "max-w-[58%] max-sm:max-w-none"}`}
+        >
+          <span className={`font-heading text-sm font-bold tabular-nums max-sm:flex-1 ${m ? "whitespace-nowrap" : "truncate"}`}>
+            {m ? m.compact : c.actual}
+          </span>
+          <StatusPill status={c.status} />
+          <ChevronIcon width={14} height={14} className={`shrink-0 text-muted-foreground transition-transform ${open ? "rotate-90" : ""}`} />
+        </span>
+        {m && (
+          <span className="h-1 w-full overflow-hidden rounded-full bg-muted" aria-hidden="true">
+            <span className={`block h-full rounded-full ${barTone}`} style={{ width: `${Math.min(100, Math.round(m.ratio * 100))}%` }} />
+          </span>
+        )}
+      </button>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            id={detailId}
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.22, ease: EASE }}
+            className="overflow-hidden"
+          >
+            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 px-3 pb-3 text-xs">
+              <dt className="text-muted-foreground">Design</dt>
+              <dd>{c.actual}</dd>
+              {c.limit && (
+                <>
+                  <dt className="text-muted-foreground">Rule</dt>
+                  <dd>{c.limit}</dd>
+                </>
+              )}
+              {m && (
+                <>
+                  <dt className="text-muted-foreground">Used</dt>
+                  <dd className="tabular-nums">{Math.round(m.ratio * 100)}% of the limit</dd>
+                </>
+              )}
+              {c.note && !sameText(c.note, c.actual) && !sameText(c.note, c.limit) && (
+                <dd className="col-span-2 pt-1 text-muted-foreground">{c.note}</dd>
+              )}
+            </dl>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </li>
+  );
+}
 
 export function Checklist({ design }: { design: Design }) {
+  const sorted = [...design.checks].sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status]);
   return (
     <section aria-labelledby="checks-h">
       <h2 id="checks-h" className="mb-2 text-sm font-semibold">
-        Checklist for {design.name.toLowerCase()}
+        Checklist for {design.name.toLowerCase()} ({design.checks.length})
       </h2>
-      {design.checks.length === 0 ? (
+      {sorted.length === 0 ? (
         <p className="text-sm text-muted-foreground">No checks for this design.</p>
       ) : (
-        <ul className="divide-y rounded-2xl border bg-card">
-          {design.checks.map((c) => (
-            <li key={`${c.ruleId}-${c.label}`} className="flex items-start justify-between gap-3 p-3">
-              <div className="min-w-0">
-                <p className={`text-sm ${c.status === "ignored" ? "text-muted-foreground line-through" : ""}`}>
-                  {c.label}
-                  {c.binding && (
-                    <span className="ml-1.5 rounded-full bg-primary/10 px-1.5 py-px align-middle text-[10px] font-semibold text-primary">
-                      Binding
-                    </span>
-                  )}
-                </p>
-                <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-2 text-xs tabular-nums">
-                  <dt className="text-muted-foreground">Design</dt>
-                  <dd>{c.actual}</dd>
-                  {c.limit && (
-                    <>
-                      <dt className="text-muted-foreground">Rule</dt>
-                      <dd>{c.limit}</dd>
-                    </>
-                  )}
-                </dl>
-                {c.note && <p className="mt-0.5 text-xs text-muted-foreground">{c.note}</p>}
-              </div>
-              <StatusPill status={c.status} />
-            </li>
+        <ul className="divide-y overflow-hidden rounded-2xl border bg-card">
+          {sorted.map((c) => (
+            <CheckRow key={`${c.ruleId}-${c.label}`} c={c} />
           ))}
         </ul>
       )}

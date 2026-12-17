@@ -9,13 +9,22 @@ type AnyStatus = RuleStatus | CheckStatus;
 const STATUS: Record<AnyStatus, { label: string; cls: string; Icon: typeof CheckIcon }> = {
   pass: { label: "Pass", cls: "bg-good/12 text-[color:var(--good)]", Icon: CheckIcon },
   fail: { label: "Fail", cls: "bg-overdue/12 text-[color:var(--overdue)]", Icon: XIcon },
-  ignored: { label: "Ignored by you", cls: "bg-muted text-muted-foreground", Icon: MinusIcon },
-  "needs-input": { label: "Needs input", cls: "bg-soon/15 text-[color:oklch(0.5_0.13_65)]", Icon: AlertIcon },
-  "not-checked": { label: "Not checked", cls: "bg-muted text-muted-foreground", Icon: InfoIcon },
-  info: { label: "Applies", cls: "bg-primary/10 text-primary", Icon: InfoIcon },
+  ignored: { label: "Ignored", cls: "bg-muted text-muted-foreground", Icon: MinusIcon },
+  "needs-input": { label: "Check", cls: "bg-soon/15 text-[color:oklch(0.5_0.13_65)]", Icon: AlertIcon },
+  "not-checked": { label: "Check", cls: "bg-soon/15 text-[color:oklch(0.5_0.13_65)]", Icon: AlertIcon },
+  info: { label: "Info", cls: "bg-primary/10 text-primary", Icon: InfoIcon },
 };
 
 /** Status shown with an icon and a word, never colour alone. */
+/** Sort order within a group: failures first, then things to check, then passes, info, ignored. */
+export const STATUS_ORDER: Record<AnyStatus, number> = { fail: 0, "needs-input": 1, "not-checked": 1, pass: 2, info: 3, ignored: 4 };
+
+/** True when two strings say the same thing (case, spacing and punctuation aside). */
+export function sameText(a?: string, b?: string): boolean {
+  const norm = (x?: string) => (x ?? "").toLowerCase().replace(/[^a-z0-9\u0e00-\u0e7f]+/g, "");
+  return !!a && !!b && norm(a) === norm(b);
+}
+
 export function StatusPill({ status }: { status: AnyStatus }) {
   const s = STATUS[status];
   return (
