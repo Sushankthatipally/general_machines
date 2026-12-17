@@ -2,6 +2,7 @@
 
 import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
+import { LandPlot } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { useFeasibility, type OkResult } from "../use-feasibility";
 import { loadSample } from "../map/MapOverlay";
@@ -33,6 +34,14 @@ function EmptyState() {
         </button>
         <button type="button" onClick={loadSample} className="inline-flex h-9 items-center gap-2 rounded-full border px-4 text-sm transition-colors hover:bg-muted">
           <SparkIcon /> {t("results.trySample")}
+        </button>
+        {/* The third way in: opens the size search in the plot step on the left. */}
+        <button
+          type="button"
+          onClick={() => useStore.getState().requestFindLand()}
+          className="inline-flex h-9 items-center gap-2 rounded-full border px-4 text-sm transition-colors hover:bg-muted"
+        >
+          <LandPlot size={15} aria-hidden="true" /> {t("find.open")}
         </button>
       </div>
     </div>

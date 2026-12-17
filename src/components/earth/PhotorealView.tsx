@@ -56,9 +56,24 @@ export function PhotorealView({ onClose }: PhotorealViewProps) {
   // With no plot the city opens where the map was looking; read once so the view does not drift.
   const [center] = useState<LngLat>(() => useStore.getState().mapCenter ?? FALLBACK_CENTER);
 
+  // Keyboard users land in the view (its first control) and go back to the button that opened it on close.
+  const sectionRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    // The view loads lazily, so by now focus may already have fallen to the page body: that is no opener.
+    const active = document.activeElement;
+    const opener = active instanceof HTMLElement && active !== document.body ? active : null;
+    const t = setTimeout(() => sectionRef.current?.querySelector<HTMLElement>("button, [href], input")?.focus(), 0);
+    return () => {
+      clearTimeout(t);
+      // The opening button may have been unmounted while the view was open: find it again once it is back.
+      setTimeout(() => (opener?.isConnected ? opener : document.querySelector<HTMLElement>("[data-city-button]"))?.focus(), 0);
+    };
+  }, []);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement | null;
+      // A key event's target can be the document itself, which has no closest().
+      const t = e.target instanceof HTMLElement ? e.target : null;
       if (e.key !== "Escape" || t?.closest("input, textarea, select, [contenteditable='true']")) return;
       onClose();
     };
@@ -69,7 +84,7 @@ export function PhotorealView({ onClose }: PhotorealViewProps) {
   // Client only (the app loads this view without server rendering), so the document is there.
   const mapBox = document.querySelector("main");
   const view = (
-    <section aria-label="Photoreal 3D" className="absolute inset-0 z-20 flex flex-col overflow-hidden bg-[#c9d6e3] text-foreground">
+    <section ref={sectionRef} aria-label="Photoreal 3D" className="absolute inset-0 z-20 flex flex-col overflow-hidden bg-[#c9d6e3] text-foreground">
       {!apiKey ? (
         <Message title="Photoreal 3D needs a Google Maps key" onClose={onClose}>
           This view shows Google&apos;s photoreal 3D city around your plot. It turns on once the site has a Google Maps

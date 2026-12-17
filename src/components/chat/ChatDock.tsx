@@ -87,6 +87,7 @@ function Dock() {
   const extras = useExtras(input, ring, plotAreaSqm);
   const designId = selectedDesign?.id;
   const hasPin = useStore((s) => s.pin !== null);
+  const hasPlot = useStore((s) => s.ring.length >= 3);
   // What the last question was sent with, for the code answer if the AI fails.
   const asked = useRef<{
     /** The question as the code answers read it (a chip's English text). */
@@ -194,7 +195,8 @@ function Dock() {
           <span className="grid size-7 place-items-center rounded-full bg-primary-foreground/15">
             <MessageCircle className="size-4" aria-hidden />
           </span>
-          {t("chat.launcher")}
+          {/* "About this plot" only once there is one; before that the chat can make one. */}
+          {t(hasPlot ? "chat.launcher" : "chat.launcherNoPlot")}
         </motion.button>
       ) : (
         <motion.section

@@ -105,7 +105,8 @@ export function MobileSheet() {
           type="button"
           onClick={() => setSnap(peek ? "half" : "peek")}
           aria-label={t(peek ? "sheet.open" : "sheet.lower")}
-          className="mb-1.5 h-5 w-14 rounded-full"
+          // A 44 px tall, wide target for a thumb; the visible grip stays small.
+          className="-mt-2 mb-0 grid h-11 w-24 place-items-center rounded-full"
         >
           <span className="mx-auto block h-1.5 w-10 rounded-full bg-muted-foreground/30" />
         </button>

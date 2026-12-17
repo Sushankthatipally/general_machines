@@ -204,7 +204,7 @@ export function CameraControls() {
     dismissHint();
     setPhotoreal(true);
   };
-  const seg = "relative inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-sm transition-colors";
+  const seg = "touch-44 relative inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-sm transition-colors";
   return (
     <div className="pointer-events-auto relative flex flex-col items-end gap-2">
       <AnimatePresence>
@@ -212,7 +212,8 @@ export function CameraControls() {
           // On phones it sits higher and shorter, clear of the chat button and the zoom control.
           <motion.div
             {...rise}
-            className="glass flex items-center gap-1 rounded-full border py-1 pr-1 pl-3 text-xs shadow-lg max-sm:mr-11 max-sm:mb-12"
+            // Desktop: at the bar's left end, clear of the map credits "i" at the right edge.
+            className="glass flex items-center gap-1 self-start rounded-full border py-1 pr-1 pl-3 text-xs shadow-lg max-sm:mr-11 max-sm:mb-12 max-sm:self-end"
           >
             <button type="button" onClick={openCity} className="inline-flex items-center gap-1.5 font-medium text-foreground">
               <Globe size={14} aria-hidden="true" className="text-primary" />
@@ -223,7 +224,7 @@ export function CameraControls() {
               type="button"
               onClick={dismissHint}
               aria-label={t("map.dismiss")}
-              className="grid size-6 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              className="touch-44 grid size-6 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
               <X size={13} aria-hidden="true" />
             </button>
@@ -296,6 +297,7 @@ export function CameraControls() {
         <button
           type="button"
           onClick={openCity}
+          data-city-button
           title={t("map.cityTitle")}
           className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary/10 px-3 text-sm font-medium whitespace-nowrap text-primary transition-colors hover:bg-primary/15"
         >
