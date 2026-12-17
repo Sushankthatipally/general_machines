@@ -1,32 +1,53 @@
 # Plotline on the shared server. Lives in /opt/plotline.
 # The shared Caddy reaches plotline-edge:8080 over the external "mp" network; no host ports.
+#
+# Two app colours (blue and green) let a deploy start the new release next to the old one,
+# switch nginx to it and only then stop the old one. Normally one colour runs.
+# Use remote-deploy.sh, not a bare "docker compose up -d", which would start both colours.
 name: plotline
 
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-app: &app
+  restart: unless-stopped
+  env_file: .env
+  mem_limit: 192m
+  healthcheck:
+    test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+    interval: 30s
+    timeout: 5s
+    retries: 3
+    start_period: 60s
+    start_interval: 2s
+  logging: *logging
+  networks: [mp]
+
 services:
-  plotline:
-    image: ${PLOTLINE_IMAGE:-ghcr.io/sushankthatipally/plotline:latest}
-    container_name: plotline
-    restart: unless-stopped
-    env_file: .env
-    mem_limit: 192m
-    healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
-      interval: 10s
-      timeout: 5s
-      retries: 3
-      start_period: 30s
-    networks: [mp]
+  plotline-blue:
+    <<: *app
+    image: ${PLOTLINE_BLUE_IMAGE:-ghcr.io/sushankthatipally/plotline:latest}
+    container_name: plotline-blue
+
+  plotline-green:
+    <<: *app
+    image: ${PLOTLINE_GREEN_IMAGE:-ghcr.io/sushankthatipally/plotline:latest}
+    container_name: plotline-green
 
   plotline-edge:
     image: nginx:alpine
     container_name: plotline-edge
     restart: unless-stopped
     mem_limit: 32m
+    # The whole edge directory is mounted, so a changed nginx.conf or a colour switch
+    # is picked up by "nginx -s reload" without restarting the container.
+    command: ["nginx", "-c", "/etc/nginx/plotline/nginx.conf", "-g", "daemon off;"]
     volumes:
-      - ./nginx.conf:/etc/nginx/nginx.conf:ro
-    depends_on:
-      plotline:
-        condition: service_healthy
+      - ./edge:/etc/nginx/plotline:ro
+    logging: *logging
     networks: [mp]
 
 networks:
