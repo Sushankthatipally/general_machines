@@ -147,6 +147,8 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
   const gestureCleanupRef = useRef<(() => void) | null>(null);
   const [ready, setReady] = useState(false);
   const [transitLoaded, setTransitLoaded] = useState(false);
+  // The demo-area buildings arrive after the map; the site checks run again once they do.
+  const [demoLoaded, setDemoLoaded] = useState(false);
 
   const ring = useStore((s) => s.ring);
   const roads = useStore((s) => s.roads);
@@ -466,6 +468,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       demoBuildingsRef.current = buildings;
       demoBoxesRef.current = (buildings?.features ?? []).map((f) => turfBbox(f) as [number, number, number, number]);
       demoRoadsRef.current = demoRoadLines(roadsFc);
+      setDemoLoaded(true);
       useStore.getState().setMapCenter(map.getCenter().toArray() as LngLat);
       if (buildings) {
         setData(map, SRC.demoBuildings, buildings);
@@ -898,7 +901,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       useStore.getState().setSite(checkSite({ map, ring, demoRoads: demoRoadsRef.current, demoOnPlot, baseOnPlot }));
     }, 200);
     return () => clearTimeout(t);
-  }, [ring, ready]);
+  }, [ring, ready, demoLoaded]);
 
   // Layer toggles.
   useEffect(() => {
