@@ -113,25 +113,29 @@ describe("photoreal overlay", () => {
   const plateWest = -(10 - 20);
   const plateEast = -(30 - 20);
 
-  it("stands each floor on the ground at its real height and plan position", () => {
+  it("stands the shared facade building on the ground at its plan position, turned into the tiles frame", () => {
     const groundY = -27.5;
-    const root = buildOverlay(PLOT, DESIGN, { groundY });
-    const f1 = root.getObjectByName("floor-1");
-    expect(f1).toBeDefined();
-    const box = worldBox(f1!);
-    expect(box.min.y).toBeCloseTo(groundY + 3.2, 3);
-    expect(box.max.y).toBeCloseTo(groundY + 6.4, 3);
-    expect(box.min.x).toBeCloseTo(plateEast, 1);
-    expect(box.max.x).toBeCloseTo(plateWest, 1);
-    expect(box.min.z).toBeCloseTo(15 - 20, 1);
-    expect(box.max.z).toBeCloseTo(25 - 20, 1);
+    const root = buildOverlay(PLOT, DESIGN, { groundY, buildingType: "condo" });
+    const obj = root.getObjectByName("design");
+    expect(obj).toBeDefined();
+    const box = worldBox(obj!);
+    expect(box.min.y).toBeCloseTo(groundY, 1);
+    expect(box.max.y).toBeGreaterThanOrEqual(groundY + 9.6 - 0.01);
+    // Facades never grow past the floor outline (roof parapets and canopies aside, within a metre).
+    expect(box.min.x).toBeGreaterThan(plateEast - 1.5);
+    expect(box.max.x).toBeLessThan(plateWest + 1.5);
+    expect(box.min.z).toBeGreaterThan(15 - 20 - 1.5);
+    expect(box.max.z).toBeLessThan(25 - 20 + 1.5);
+    // East of the plate centre is -X, north is +Z.
+    expect((box.min.x + box.max.x) / 2).toBeCloseTo(-(20 - 20), 0);
+    expect((box.min.z + box.max.z) / 2).toBeCloseTo(20 - 20, 0);
   });
 
   it("draws the plot outline and only adds the envelope when asked", () => {
-    const without = buildOverlay(PLOT, DESIGN, { groundY: 0 });
+    const without = buildOverlay(PLOT, DESIGN, { groundY: 0, buildingType: "condo" });
     expect(without.getObjectByName("plot-outline")).toBeDefined();
     expect(without.getObjectByName("envelope")).toBeUndefined();
-    const withEnv = buildOverlay(PLOT, DESIGN, { groundY: 0, envelope: ENVELOPE });
+    const withEnv = buildOverlay(PLOT, DESIGN, { groundY: 0, buildingType: "condo", envelope: ENVELOPE });
     const env = withEnv.getObjectByName("envelope");
     expect(env).toBeDefined();
     const box = worldBox(env!);
@@ -142,7 +146,7 @@ describe("photoreal overlay", () => {
   });
 
   it("draws the envelope as a see-through shell with a wireframe", () => {
-    const root = buildOverlay(PLOT, DESIGN, { groundY: 0, envelope: ENVELOPE });
+    const root = buildOverlay(PLOT, DESIGN, { groundY: 0, buildingType: "condo", envelope: ENVELOPE });
     const env = root.getObjectByName("envelope") as THREE.Mesh;
     const mat = env.material as THREE.MeshStandardMaterial;
     expect(mat.transparent).toBe(true);
@@ -150,22 +154,24 @@ describe("photoreal overlay", () => {
     expect(root.getObjectByName("envelope-wire")).toBeDefined();
   });
 
-  it("colours the floors cobalt like the main map, or natural, with teal shop floors either way", () => {
-    const mixed: Design = { ...DESIGN, floors: [{ ...floor(0), use: "retail" }, floor(1)] };
-    const colourOf = (root: THREE.Object3D, name: string) =>
-      ((root.getObjectByName(name) as THREE.Mesh).material as THREE.MeshStandardMaterial).color.getHex();
-    const cobalt = buildOverlay(PLOT, mixed, { groundY: 0, tint: "cobalt" });
-    expect(colourOf(cobalt, "floor-1")).toBe(0x2f45d8);
-    expect(colourOf(cobalt, "floor-0")).toBe(0x0e9f8a);
-    const natural = buildOverlay(PLOT, mixed, { groundY: 0, tint: "natural" });
-    expect(colourOf(natural, "floor-1")).not.toBe(0x2f45d8);
-    expect(colourOf(natural, "floor-0")).toBe(0x0e9f8a);
+  it("tints the walls toward cobalt when asked and leaves them natural otherwise", () => {
+    const wallColours = (root: THREE.Object3D) => {
+      const out: number[] = [];
+      root.getObjectByName("design")!.traverse((o) => {
+        const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+        if (m?.color) out.push(m.color.getHex());
+      });
+      return out.sort().join(",");
+    };
+    const natural = buildOverlay(PLOT, DESIGN, { groundY: 0, buildingType: "condo", tint: "natural" });
+    const cobalt = buildOverlay(PLOT, DESIGN, { groundY: 0, buildingType: "condo", tint: "cobalt" });
+    expect(wallColours(cobalt)).not.toBe(wallColours(natural));
   });
 
   it("draws the plot alone when there is no design", () => {
-    const root = buildOverlay(PLOT, null, { groundY: 0 });
+    const root = buildOverlay(PLOT, null, { groundY: 0, buildingType: "condo" });
     expect(root.getObjectByName("plot-outline")).toBeDefined();
-    expect(root.getObjectByName("floor-0")).toBeUndefined();
+    expect(root.getObjectByName("design")).toBeUndefined();
   });
 });
 

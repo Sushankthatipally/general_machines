@@ -13,7 +13,7 @@ import {
   UnloadTilesPlugin,
 } from "3d-tiles-renderer/plugins";
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
-import type { Design, Envelope, LngLat } from "../types";
+import type { BuildingTypeId, Design, Envelope, LngLat } from "../types";
 import { buildOverlay, disposeTree, type Tint } from "./overlay";
 import { LabelLayer } from "./label-layer";
 import { headingDeg, type SceneLabel } from "./labels";
@@ -46,9 +46,12 @@ export interface EarthSceneCallbacks {
 export interface OverlayInput {
   ring: LngLat[];
   design: Design | null;
+  buildingType: BuildingTypeId;
   envelope?: Envelope;
   /** Ring edges on a road; the opening view faces the first one. */
   roadEdges?: number[];
+  /** The plot edge on the widest road, so the lobby faces it. */
+  roadEdge?: [LngLat, LngLat];
   tint?: Tint;
 }
 
@@ -141,12 +144,12 @@ export class EarthScene {
   }
 
   /** Replaces our plot, design and envelope. */
-  setOverlay({ ring, design, envelope, roadEdges = [], tint }: OverlayInput): void {
+  setOverlay({ ring, design, buildingType, envelope, roadEdges = [], roadEdge, tint }: OverlayInput): void {
     if (this.overlay) {
       this.scene.remove(this.overlay);
       disposeTree(this.overlay);
     }
-    this.overlay = buildOverlay(ring, design, { groundY: 0, envelope, tint });
+    this.overlay = buildOverlay(ring, design, { groundY: 0, buildingType, envelope, tint, roadEdge });
     this.topM = Math.max(design?.heightM ?? 0, 10);
     const metric = makeFrame(ring);
     this.footprint = ring.map((p) => {
