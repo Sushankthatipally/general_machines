@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { computeFeasibility } from "@/lib/engine";
 import { explainLimits } from "@/lib/explain";
 import { STATIONS } from "@/lib/rules/stations";
+import { suggestUses } from "@/lib/suggest";
 import { nearestStation } from "@/lib/rules/evaluate";
 import type { BuildingTypeId, EngineResult, LngLat } from "@/lib/types";
 import { inputAt, road } from "./helpers";
@@ -85,5 +86,42 @@ describe("stations", () => {
     expect(check(near, "commerce-floor-area").limit).toMatch(/^No limit within 500 m of /);
     const ex = explainLimits(near, plotEast(300, "mixed-use", 6)).find((e) => e.ruleId === "commerce-floor-area");
     expect(ex!.text).toMatch(/with no shop size limit within 500 m of /);
+  });
+
+  it("suggestions say when a station unlocks a hotel or office, and what then limits it", () => {
+    // 40 x 40 m plot about 90 m from BTS Saphan Khwai
+    const at = (w: number) =>
+      suggestUses(
+        inputAt(
+          [100.5498, 13.7937],
+          [
+            [60, -20],
+            [100, -20],
+            [100, 20],
+            [60, 20],
+          ],
+          [road(0, w)],
+        ),
+      );
+    const wide = at(12);
+    const hotel = wide.find((x) => x.buildingType === "hotel")!;
+    expect(hotel.count).toBeGreaterThan(50);
+    expect(hotel.reason).toBe("Hotel: over 50 rooms allowed within 500 m of Saphan Khwai (90 m). FAR 6 on 1,600 sqm of land.");
+    expect(wide.find((x) => x.buildingType === "office")!.reason).toBe(
+      "Office: up to 10,000 sqm allowed within 500 m of Saphan Khwai (90 m). FAR 6 on 1,600 sqm of land.",
+    );
+    expect(wide.find((x) => x.buildingType === "mixed-use")!.reason).toBe(
+      "Shops with condo above: no shop size limit within 500 m of Saphan Khwai (90 m). FAR 6 on 1,600 sqm of land.",
+    );
+    expect(wide.find((x) => x.buildingType === "condo")!.reason).toBe("Condo: FAR 6 on 1,600 sqm of land.");
+
+    // on an 8 m road no high-rise is allowed, so height, not FAR, stops every type
+    const narrow = at(8);
+    expect(narrow.find((x) => x.buildingType === "hotel")!.reason).toBe(
+      "Hotel: over 50 rooms allowed within 500 m of Saphan Khwai (90 m). Tower stops at 19.8 m (6 floors, 6,720 sqm). Another floor would reach 23 m and make it a high-rise.",
+    );
+    expect(narrow.find((x) => x.buildingType === "condo")!.reason).toBe(
+      "Condo: tower stops at 22.4 m (7 floors, 7,840 sqm). Another floor would reach 23 m and make it a high-rise.",
+    );
   });
 });
