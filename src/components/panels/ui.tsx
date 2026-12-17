@@ -1,18 +1,20 @@
 import type { CheckStatus, Confidence, RuleStatus } from "@/lib/types";
 import { AlertIcon, CheckIcon, InfoIcon, MinusIcon, XIcon } from "../icons";
+import { useI18n } from "@/lib/i18n/useI18n";
+import type { MessageKey } from "@/lib/i18n";
 
 export const fmt = (n: number, digits = 0) =>
   n.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
 type AnyStatus = RuleStatus | CheckStatus;
 
-const STATUS: Record<AnyStatus, { label: string; cls: string; Icon: typeof CheckIcon }> = {
-  pass: { label: "Pass", cls: "bg-good/12 text-[color:var(--good)]", Icon: CheckIcon },
-  fail: { label: "Fail", cls: "bg-overdue/12 text-[color:var(--overdue)]", Icon: XIcon },
-  ignored: { label: "Ignored", cls: "bg-muted text-muted-foreground", Icon: MinusIcon },
-  "needs-input": { label: "Check", cls: "bg-soon/15 text-[color:oklch(0.5_0.13_65)]", Icon: AlertIcon },
-  "not-checked": { label: "Check", cls: "bg-soon/15 text-[color:oklch(0.5_0.13_65)]", Icon: AlertIcon },
-  info: { label: "Info", cls: "bg-primary/10 text-primary", Icon: InfoIcon },
+const STATUS: Record<AnyStatus, { label: MessageKey; cls: string; Icon: typeof CheckIcon }> = {
+  pass: { label: "status.pass", cls: "bg-good/12 text-[color:var(--good)]", Icon: CheckIcon },
+  fail: { label: "status.fail", cls: "bg-overdue/12 text-[color:var(--overdue)]", Icon: XIcon },
+  ignored: { label: "status.ignored", cls: "bg-muted text-muted-foreground", Icon: MinusIcon },
+  "needs-input": { label: "status.check", cls: "bg-soon/15 text-[color:oklch(0.5_0.13_65)]", Icon: AlertIcon },
+  "not-checked": { label: "status.check", cls: "bg-soon/15 text-[color:oklch(0.5_0.13_65)]", Icon: AlertIcon },
+  info: { label: "status.info", cls: "bg-primary/10 text-primary", Icon: InfoIcon },
 };
 
 /** Status shown with an icon and a word, never colour alone. */
@@ -27,25 +29,26 @@ export function sameText(a?: string, b?: string): boolean {
 
 export function StatusPill({ status, label }: { status: AnyStatus; label?: string }) {
   const s = STATUS[status];
+  const { t } = useI18n();
   return (
     <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${s.cls}`}>
       <s.Icon width={12} height={12} strokeWidth={2.6} />
-      {label ?? s.label}
+      {label ?? t(s.label)}
     </span>
   );
 }
 
-const CONF: Record<Confidence, { label: string; cls: string; title: string }> = {
-  verified: { label: "Verified", cls: "border-good/40 text-[color:var(--good)]", title: "Checked against the law or Gazette text" },
-  secondary: { label: "Secondary source", cls: "border-soon/50 text-[color:oklch(0.5_0.13_65)]", title: "From a secondary source, not yet checked against the law text" },
-  assumption: { label: "Assumption", cls: "border-border text-muted-foreground", title: "Our reading where the law is unclear, logged in DECISIONS.md" },
+const CONF: Record<Confidence, string> = {
+  verified: "border-good/40 text-[color:var(--good)]",
+  secondary: "border-soon/50 text-[color:oklch(0.5_0.13_65)]",
+  assumption: "border-border text-muted-foreground",
 };
 
 export function ConfidenceBadge({ confidence }: { confidence: Confidence }) {
-  const c = CONF[confidence];
+  const { t } = useI18n();
   return (
-    <span title={c.title} className={`inline-flex items-center rounded-full border px-1.5 py-px text-[10px] font-medium ${c.cls}`}>
-      {c.label}
+    <span title={t(`conf.${confidence}Title` as MessageKey)} className={`inline-flex items-center rounded-full border px-1.5 py-px text-[10px] font-medium ${CONF[confidence]}`}>
+      {t(`conf.${confidence}` as MessageKey)}
     </span>
   );
 }

@@ -8,6 +8,8 @@ import { Brand, Disclaimer, PlotTab } from "./panels/InputsPanel";
 import { DesignsTab } from "./panels/ResultsPanel";
 import { fmt } from "./panels/ui";
 import { AnimatedValue, EASE } from "./motion";
+import { useI18n } from "@/lib/i18n/useI18n";
+import type { MessageKey } from "@/lib/i18n";
 
 type Snap = "peek" | "half" | "full";
 type Tab = "answer" | "plot";
@@ -18,33 +20,35 @@ export const SHEET_PEEK_PX = 132;
 const HEIGHTS: Record<Snap, string> = { peek: `${SHEET_PEEK_PX}px`, half: "52dvh", full: "88dvh" };
 const ORDER: Snap[] = ["peek", "half", "full"];
 
-const TABS: { id: Tab; label: string }[] = [
-  { id: "answer", label: "Answer" },
-  { id: "plot", label: "Your plot" },
+const TABS: { id: Tab; label: MessageKey }[] = [
+  { id: "answer", label: "sheet.answer" },
+  { id: "plot", label: "ui.yourPlot" },
 ];
 
 /** The answer, peeking: what you can build, as one big number. */
 function PeekAnswer() {
   const { result, lastGood, selectedDesign } = useFeasibility();
   const hasPlot = useStore((s) => s.ring.length >= 3);
-  if (!hasPlot) return <p className="text-sm text-muted-foreground">Draw your plot, or try a sample plot.</p>;
+  const { t, locale, metres } = useI18n();
+  if (!hasPlot) return <p className="text-sm text-muted-foreground">{t("ui.drawOrSample")}</p>;
   const shown = result?.ok ? result : lastGood;
   const d = selectedDesign && !selectedDesign.isReference ? selectedDesign : shown?.designs[0];
-  if (!result?.ok || !d) return <p className="text-sm text-muted-foreground">Fix the plot shape to see what you can build.</p>;
+  if (!result?.ok || !d) return <p className="text-sm text-muted-foreground">{t("ui.fixShape")}</p>;
   return (
     <div className="min-w-0">
-      <p className="text-xs text-muted-foreground">You can build about</p>
+      <p className="text-xs text-muted-foreground">{t("ui.youCanBuild")}</p>
       <p className="font-heading text-3xl leading-tight font-extrabold tabular-nums">
-        <AnimatedValue value={fmt(d.totalFloorAreaSqm)} /> <span className="text-base font-bold text-muted-foreground">sqm</span>
+        <AnimatedValue value={fmt(d.totalFloorAreaSqm)} /> <span className="text-base font-bold text-muted-foreground">{locale === "th" ? "ตร.ม." : "sqm"}</span>
       </p>
       <p className="truncate text-xs text-muted-foreground">
-        {d.floors.length} floors, {fmt(d.heightM, 1)} m tall. Swipe up for details.
+        {t("sheet.peekLine", { floors: d.floors.length, height: metres(d.heightM, 1) })}
       </p>
     </div>
   );
 }
 
 export function MobileSheet() {
+  const { t } = useI18n();
   const [snap, setSnap] = useState<Snap>("peek");
   const [tab, setTab] = useState<Tab>("answer");
   // A "see the rule" link opens the answer tall enough to read the rule (its Rules tab opens itself).
@@ -76,7 +80,7 @@ export function MobileSheet() {
 
   return (
     <motion.section
-      aria-label="Results"
+      aria-label={t("sheet.results")}
       className="fixed inset-x-0 bottom-0 z-30 flex flex-col rounded-t-3xl border-t bg-card shadow-[0_-8px_30px_rgba(0,0,0,0.12)]"
       initial={false}
       animate={{ height: HEIGHTS[snap] }}
@@ -92,26 +96,26 @@ export function MobileSheet() {
         <button
           type="button"
           onClick={() => setSnap(peek ? "half" : "peek")}
-          aria-label={peek ? "Open the results" : "Lower the results"}
+          aria-label={t(peek ? "sheet.open" : "sheet.lower")}
           className="mb-1.5 h-5 w-14 rounded-full"
         >
           <span className="mx-auto block h-1.5 w-10 rounded-full bg-muted-foreground/30" />
         </button>
         {peek ? (
-          <button type="button" onClick={() => setSnap("half")} className="w-full text-left" aria-label="Open the results">
+          <button type="button" onClick={() => setSnap("half")} className="w-full text-left" aria-label={t("sheet.open")}>
             <PeekAnswer />
           </button>
         ) : (
-          <div role="tablist" aria-label="Sections" className="grid w-full grid-cols-2 rounded-full bg-muted p-1">
-            {TABS.map((t) => {
-              const on = tab === t.id;
+          <div role="tablist" aria-label={t("sheet.sections")} className="grid w-full grid-cols-2 rounded-full bg-muted p-1">
+            {TABS.map((x) => {
+              const on = tab === x.id;
               return (
                 <button
-                  key={t.id}
+                  key={x.id}
                   role="tab"
                   type="button"
                   aria-selected={on}
-                  onClick={() => setTab(t.id)}
+                  onClick={() => setTab(x.id)}
                   className={`relative rounded-full py-1.5 text-sm transition-colors ${on ? "font-medium text-foreground" : "text-muted-foreground"}`}
                 >
                   {on && (
@@ -122,7 +126,7 @@ export function MobileSheet() {
                       transition={{ duration: 0.22, ease: EASE }}
                     />
                   )}
-                  <span className="relative">{t.label}</span>
+                  <span className="relative">{t(x.label)}</span>
                 </button>
               );
             })}
