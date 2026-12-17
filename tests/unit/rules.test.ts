@@ -41,6 +41,48 @@ describe("ya-8 rules for a condo", () => {
     expect(rule(r, "far").valueText).toBe("max 9,600 sqm");
   });
 
+  it("the headline floor area is the binding cap: under 10,000 sqm on a 6 m road, with FAR kept for reference", () => {
+    const r = run(
+      [
+        [0, 0],
+        [100, 0],
+        [100, 100],
+        [0, 100],
+      ],
+      [road(0, 6)],
+    );
+    expect(r.metrics.maxFloorAreaSqm).toBe(9999);
+    expect(r.metrics.farCapSqm).toBe(60000);
+    expect(r.metrics.maxFloorAreaRuleId).toBe("high-rise-frontage");
+    expect(r.metrics.maxFloorAreaReason).toMatch(/under 10,000 sqm/);
+    expect(r.metrics.maxFloorAreaReason).toMatch(/6\.0 m/);
+    for (const d of r.designs) expect(d.totalFloorAreaSqm).toBeLessThanOrEqual(r.metrics.maxFloorAreaSqm);
+  });
+
+  it("FAR is the binding cap on 1 rai on a 30 m road", () => {
+    const r = run(SQ40, [road(0, 30)]);
+    expect(r.metrics.maxFloorAreaSqm).toBe(9600);
+    expect(r.metrics.farCapSqm).toBe(9600);
+    expect(r.metrics.maxFloorAreaRuleId).toBe("far");
+    expect(r.metrics.maxFloorAreaReason).toMatch(/FAR 6/);
+  });
+
+  it("a high-rise plot on a road under 18 m is capped at 30,000 sqm", () => {
+    const r = run(
+      [
+        [0, 0],
+        [100, 0],
+        [100, 100],
+        [0, 100],
+      ],
+      [road(0, 12)],
+    );
+    expect(r.metrics.maxFloorAreaSqm).toBe(30000);
+    expect(r.metrics.farCapSqm).toBe(60000);
+    expect(r.metrics.maxFloorAreaRuleId).toBe("high-rise-frontage");
+    expect(r.metrics.maxFloorAreaReason).toMatch(/18 m/);
+  });
+
   it("AE2: an 8 m road rules out high-rise and the envelope stays under 23 m", () => {
     const r = run(SQ40, [road(0, 8)]);
     expect(r.metrics.regimeAvailable["high-rise"]).toBe(false);
