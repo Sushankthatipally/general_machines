@@ -14,7 +14,7 @@ export type PolygonRings = LngLat[][];
 /** One or more polygons (a setback can split a plate into pieces). */
 export type MultiPolygon = PolygonRings[];
 
-export type BuildingTypeId = "condo" | "office";
+export type BuildingTypeId = "condo" | "office" | "hotel" | "mixed-use" | "serviced-apartment";
 
 export type WidthSource = "osm-width" | "osm-lanes" | "road-class" | "manual";
 
@@ -122,6 +122,8 @@ export interface Floor {
   polygons: MultiPolygon;
   /** Whole square metres, as displayed. */
   areaSqm: number;
+  /** Set on mixed-use podium floors. */
+  use?: "retail";
 }
 
 export type CheckStatus = "pass" | "fail" | "ignored" | "not-checked";
@@ -160,6 +162,10 @@ export interface Design {
   sellableSqm?: number;
   /** Unit mix with counts for this design (residential). */
   unitMix?: (UnitMixEntry & { count: number })[];
+  /** Hotel rooms (hotel only). */
+  rooms?: number;
+  /** Retail floor area in square metres (mixed-use only). */
+  retailSqm?: number;
   checks: Check[];
   passes: boolean;
   failReason?: string;

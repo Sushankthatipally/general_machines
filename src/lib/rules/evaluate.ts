@@ -6,13 +6,24 @@ import type { Frontage } from "../geometry/frontage";
 import { shapeArea, type PlotGeom, type Shape } from "../geometry/shape";
 import { createSlicer, type Depths, type Slicer } from "../geometry/slicer";
 import type { Assumptions, BuildingTypeId, Regime, RuleId, RuleResult, UnitMixEntry } from "../types";
-import { DEFAULT_FLOOR_TO_FLOOR_M, RULES, Y8, clearSpaceM, frontSetbackM, officeCapSqm, sideSetbackM } from "./y8";
-
-export const DEFAULT_ASSUMPTIONS: Assumptions = { floorToFloorM: DEFAULT_FLOOR_TO_FLOOR_M.condo, avgUnitSqm: 35, netToGross: 0.75 };
+import {
+  RULES,
+  USES,
+  Y8,
+  clearSpaceM,
+  commerceCapSqm,
+  frontSetbackM,
+  hotelSmallCapSqm,
+  officeCapSqm,
+  sideSetbackM,
+} from "./y8";
 
 export function defaultAssumptions(type: BuildingTypeId): Assumptions {
-  return { ...DEFAULT_ASSUMPTIONS, floorToFloorM: DEFAULT_FLOOR_TO_FLOOR_M[type] };
+  const u = USES[type];
+  return { floorToFloorM: u.floorToFloorM, avgUnitSqm: u.avgUnitSqm, netToGross: u.netToGross };
 }
+
+export const DEFAULT_ASSUMPTIONS: Assumptions = defaultAssumptions("condo");
 
 /** Low-rise buildings must stay under 23 m. */
 export const LOW_RISE_TOP_M = Y8.highRiseM - 0.01;
@@ -165,8 +176,9 @@ export function openSpaceNeeds(
   largestFloorSqm: number,
   type: BuildingTypeId = "condo",
 ): OpenSpaceNeeds {
-  const os = Y8.openSpace[type];
-  const suffix = type === "office" ? "-office" : "";
+  const basis = USES[type].openSpace;
+  const os = Y8.openSpace[basis];
+  const suffix = basis === "other" ? "-office" : "";
   const raw = [
     { id: "osr" as OpenSpaceRowId, needSqm: Y8.osrOfFloorArea * floorAreaSqm },
     { id: `open-space-land${suffix}` as OpenSpaceRowId, needSqm: os.land * plotAreaSqm },
@@ -182,7 +194,7 @@ export function openSpaceNeeds(
 
 /** Largest footprint the open-space rules allow for a given total floor area. */
 export function maxFootprintSqm(plotAreaSqm: number, floorAreaSqm: number, type: BuildingTypeId = "condo"): number {
-  const os = Y8.openSpace[type];
+  const os = Y8.openSpace[USES[type].openSpace];
   return Math.min(plotAreaSqm - Y8.osrOfFloorArea * floorAreaSqm, plotAreaSqm * (1 - os.land), plotAreaSqm / (1 + os.largestFloor));
 }
 
@@ -191,10 +203,17 @@ export function widestRoadM(ctx: Context): number {
   return Math.max(0, ...ctx.frontages.map((f) => f.widthM));
 }
 
-/** Total floor area the zone allows for this building type: FAR, and for an office the road-width tier. */
+/** Largest hotel floor area on this plot's road: no limit from 16 m, else 50 rooms' worth. */
+export function hotelCapSqm(ctx: Context): number {
+  return widestRoadM(ctx) >= Y8.hotel.roadM ? Infinity : hotelSmallCapSqm(ctx.assumptions.avgUnitSqm, ctx.assumptions.netToGross);
+}
+
+/** Total floor area the zone allows for this building type: FAR, the office road tier, or the hotel room limit. */
 export function zoneCapSqm(ctx: Context, plotAreaSqm: number): number {
   const far = Y8.far * plotAreaSqm;
-  return ctx.buildingType === "office" ? Math.min(far, officeCapSqm(widestRoadM(ctx))) : far;
+  if (ctx.buildingType === "office") return Math.min(far, officeCapSqm(widestRoadM(ctx)));
+  if (ctx.buildingType === "hotel") return Math.min(far, hotelCapSqm(ctx));
+  return far;
 }
 
 export interface FloorAreaCap {
@@ -204,6 +223,14 @@ export interface FloorAreaCap {
   farSqm: number;
   ruleId: RuleId;
   reason: string;
+}
+
+function officeReason(w: number): string {
+  const cap = officeCapSqm(w);
+  const next = [...Y8.officeTiers].reverse().find((t) => t.roadM > w);
+  return next
+    ? `Up to ${fmt0(cap)} sqm on a ${fmt1(w)} m road; more needs a ${next.roadM} m road.`
+    : `Up to ${fmt0(cap)} sqm, the most an office may have in ย.8.`;
 }
 
 /** The total floor area any design can reach on this plot, and the rule that sets it. */
@@ -229,7 +256,18 @@ export function floorAreaCap(ctx: Context, plotAreaSqm: number, status: Frontage
   const options: Omit<FloorAreaCap, "farSqm">[] = [
     { sqm: farSqm, ruleId: "far", reason: `FAR ${Y8.far} on ${fmt0(plotAreaSqm)} sqm of land.` },
     ...(ctx.buildingType === "office"
-      ? [{ sqm: officeCapSqm(w), ruleId: "office-floor-area", reason: `Office limit on a ${fmt1(w)} m road.` }]
+      ? [{ sqm: officeCapSqm(w), ruleId: "office-floor-area", reason: officeReason(w) }]
+      : []),
+    ...(ctx.buildingType === "hotel"
+      ? [
+          {
+            sqm: hotelCapSqm(ctx),
+            ruleId: "hotel-rooms",
+            reason: ctx.frontages.length
+              ? `Over ${Y8.hotel.maxRooms} rooms needs a ${Y8.hotel.roadM} m road; this road is ${fmt1(w)} m, so ${Y8.hotel.maxRooms} rooms at most.`
+              : `Up to ${Y8.hotel.maxRooms} rooms until you pick the road your plot faces.`,
+          },
+        ]
       : []),
     size,
   ];
@@ -317,9 +355,9 @@ export function evaluateRules(ctx: Context, plotAreaSqm: number, status: Frontag
     far: { ruleId: "far", status: "info", valueText: `max ${fmt0(maxFloor)} sqm` },
     osr: { ruleId: "osr", status: "info", valueText: `at least ${fmt0(Y8.osrOfFloorArea * cap)} sqm at full floor area` },
     permeable: { ruleId: "permeable", status: "info", valueText: `at least ${fmt0(needs.permeableSqm)} sqm` },
-    "open-space-land": { ruleId: "open-space-land", status: "info", valueText: `at least ${fmt0(Y8.openSpace.condo.land * plotAreaSqm)} sqm` },
+    "open-space-land": { ruleId: "open-space-land", status: "info", valueText: `at least ${fmt0(Y8.openSpace.residential.land * plotAreaSqm)} sqm` },
     "open-space-floor": { ruleId: "open-space-floor", status: "info", valueText: "30% of the largest floor" },
-    "open-space-land-office": { ruleId: "open-space-land-office", status: "info", valueText: `at least ${fmt0(Y8.openSpace.office.land * plotAreaSqm)} sqm` },
+    "open-space-land-office": { ruleId: "open-space-land-office", status: "info", valueText: `at least ${fmt0(Y8.openSpace.other.land * plotAreaSqm)} sqm` },
     "open-space-floor-office": { ruleId: "open-space-floor-office", status: "info", valueText: "10% of the largest floor" },
     "office-floor-area": noRoad
       ? { ruleId: "office-floor-area", status: "needs-input", valueText: "max 1,000 sqm until a road is picked" }
@@ -330,6 +368,33 @@ export function evaluateRules(ctx: Context, plotAreaSqm: number, status: Frontag
           detail: "A station within 500 m would allow up to 10,000 sqm; not checked.",
         },
     "office-station": { ruleId: "office-station", status: "info", valueText: "Not checked: no station data" },
+    "hotel-rooms": noRoad
+      ? { ruleId: "hotel-rooms", status: "needs-input", valueText: "Up to 50 rooms until a road is picked" }
+      : widestRoadM(ctx) >= Y8.hotel.roadM
+        ? { ruleId: "hotel-rooms", status: "pass", valueText: `Over 50 rooms allowed on a ${fmt1(widestRoadM(ctx))} m road` }
+        : {
+            ruleId: "hotel-rooms",
+            status: "info",
+            valueText: `Up to 50 rooms (${fmt0(hotelCapSqm(ctx))} sqm) on a ${fmt1(widestRoadM(ctx))} m road`,
+            detail: "A station within 500 m would allow more; not checked.",
+          },
+    "hotel-parking": { ruleId: "hotel-parking", status: "info", valueText: "Not counted: check by hand" },
+    "hotel-eia": { ruleId: "hotel-eia", status: "info", valueText: "Likely needed from 80 rooms, check" },
+    "commerce-floor-area": noRoad
+      ? { ruleId: "commerce-floor-area", status: "needs-input", valueText: "Shops up to 5,000 sqm until a road is picked" }
+      : {
+          ruleId: "commerce-floor-area",
+          status: "info",
+          valueText: Number.isFinite(commerceCapSqm(widestRoadM(ctx)))
+            ? `Shops up to ${fmt0(commerceCapSqm(widestRoadM(ctx)))} sqm on a ${fmt1(widestRoadM(ctx))} m road`
+            : `No shop size limit on a ${fmt1(widestRoadM(ctx))} m road`,
+        },
+    "serviced-licence": {
+      ruleId: "serviced-licence",
+      status: "info",
+      valueText: "Not checked: stays under a month need a hotel licence",
+      detail: "With a hotel licence, over 50 rooms needs a 16 m road.",
+    },
     "parking-office": { ruleId: "parking-office", status: "info", valueText: "Not counted: check by hand" },
     "front-setback": noRoad
       ? { ruleId: "front-setback", status: "needs-input", valueText: "Pick the road your plot faces" }

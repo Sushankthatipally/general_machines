@@ -117,9 +117,9 @@ function moreUnits(input: PlotInput, r: Ok): Answer {
   return { text: lines.join("\n") };
 }
 
-function permits(input: PlotInput, r: Ok): Answer {
-  const steps = permitsFor(r, input);
-  const d = r.designs[0];
+function permits(input: PlotInput, r: Ok, designId?: string): Answer {
+  const d = r.designs.find((x) => x.id === designId) ?? r.designs[0];
+  const steps = permitsFor(r, input, d?.id);
   const needed = steps
     .filter((s) => s.applies !== "no")
     .map((s, i) => `${i + 1}. ${s.title}${s.applies === "check" ? " (check)" : ""}, ${s.agency}: ${s.reason}`);
@@ -140,7 +140,7 @@ function widthFrom(question: string | undefined): number | null {
   return x ? Number(x[1]) : null;
 }
 
-export function fallbackAnswer(id: ChipId, input: PlotInput, result: EngineResult, question?: string): Answer {
+export function fallbackAnswer(id: ChipId, input: PlotInput, result: EngineResult, question?: string, designId?: string): Answer {
   if (!result.ok) return { text: `The plot does not compute yet: ${result.error.message}` };
   switch (id) {
     case "why-height":
@@ -152,6 +152,6 @@ export function fallbackAnswer(id: ChipId, input: PlotInput, result: EngineResul
     case "more-units":
       return moreUnits(input, result);
     case "permits":
-      return permits(input, result);
+      return permits(input, result, designId);
   }
 }

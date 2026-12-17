@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { Box, Smartphone, X } from "lucide-react";
+import { Box, MapPin, Smartphone, X } from "lucide-react";
 import type { ModelViewerElement } from "@google/model-viewer";
 import { encodeInput } from "@/lib/share";
 import type { Design, Envelope, LngLat, PlotInput } from "@/lib/types";
@@ -26,6 +26,9 @@ declare module "react" {
 }
 
 type Size = "tabletop" | "real";
+
+// Camera, sensors and three.js load only when someone opens the on-site view.
+const OnSiteAr = lazy(() => import("./OnSiteAr"));
 
 interface Props {
   design: Design;
@@ -98,6 +101,7 @@ function ArModal({ design, plotRing, envelope, input, onClose }: Omit<Props, "cl
   const [qr, setQr] = useState<string | null>(null);
   // Set when the served model fails to load; the model is then built in the browser instead.
   const [remoteFailed, setRemoteFailed] = useState(false);
+  const [onSite, setOnSite] = useState(false);
 
   const code = useMemo(() => (input ? encodeInput(input) : null), [input]);
   const remoteSrc = useMemo(() => {
@@ -172,15 +176,28 @@ function ArModal({ design, plotRing, envelope, input, onClose }: Omit<Props, "cl
   }, []);
 
   useEffect(() => {
+    if (onSite) return;
     closeRef.current?.focus();
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, onSite]);
+
+  useEffect(() => {
+    if (!onSite) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOnSite(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onSite]);
 
   const heightLabel = size === "real" ? `${Math.round(design.heightM)} m tall` : `${Math.round(design.heightM * 5)} mm tall`;
+  const sizeHelp =
+    size === "real"
+      ? "Real size places the building at full scale wherever you point. Best in an open space."
+      : "Tabletop puts a 1:200 model on a table or the floor. Tap View in your space on a phone.";
 
   return (
+    <>
     <motion.div
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-6"
       initial={{ opacity: 0 }}
@@ -249,7 +266,22 @@ function ArModal({ design, plotRing, envelope, input, onClose }: Omit<Props, "cl
           )}
         </div>
 
-        <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3">
+        <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <button
+            type="button"
+            onClick={() => setOnSite(true)}
+            className="flex w-full items-center gap-3 rounded-xl border border-primary/30 bg-primary/5 px-3 py-2.5 text-left transition-colors hover:bg-primary/10"
+          >
+            <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground">
+              <MapPin className="size-4" aria-hidden="true" />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-sm font-semibold">See it on site</span>
+              <span className="block text-xs text-muted-foreground">
+                At the plot, point your phone camera at it to see the building where it would stand.
+              </span>
+            </span>
+          </button>
           <div role="radiogroup" aria-label="Model size" className="inline-flex rounded-full bg-muted p-0.5 text-sm">
             {(
               [
@@ -271,6 +303,7 @@ function ArModal({ design, plotRing, envelope, input, onClose }: Omit<Props, "cl
               </button>
             ))}
           </div>
+          <p className="w-full text-xs text-muted-foreground">{sizeHelp}</p>
           {envelope?.available && (
             <label className="inline-flex items-center gap-2 text-sm text-muted-foreground">
               <input
@@ -298,5 +331,18 @@ function ArModal({ design, plotRing, envelope, input, onClose }: Omit<Props, "cl
         </footer>
       </motion.div>
     </motion.div>
+    <AnimatePresence>
+      {onSite && (
+        <Suspense fallback={null}>
+          <OnSiteAr
+            design={design}
+            plotRing={plotRing}
+            envelope={showEnvelope ? envelope : undefined}
+            onClose={() => setOnSite(false)}
+          />
+        </Suspense>
+      )}
+    </AnimatePresence>
+    </>
   );
 }

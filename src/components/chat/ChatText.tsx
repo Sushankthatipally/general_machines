@@ -1,29 +1,88 @@
 "use client";
 
+import { parseAnswer, type Inline } from "@/lib/chat/markdown";
 import { RULES } from "@/lib/rules/y8";
 
 const BY_ID = new Map(RULES.map((r) => [r.id, r]));
 
-/** Answer text with [rule-id] citations turned into chips that name the rule and its clause. */
-export function ChatText({ text }: { text: string }) {
-  const pieces = text.replace(/\*\*/g, "").split(/(\[[a-z0-9-]+\])/g);
+function Cite({ ruleId }: { ruleId: string }) {
+  const rule = BY_ID.get(ruleId);
+  if (!rule) return null;
   return (
-    <p className="leading-relaxed whitespace-pre-wrap">
-      {pieces.map((piece, i) => {
-        const rule = BY_ID.get(piece.slice(1, -1));
-        if (!rule || !piece.startsWith("[")) return piece;
+    <button
+      type="button"
+      title={`${rule.source.document}, ${rule.source.clause}`}
+      onClick={() => document.getElementById(`rule-${rule.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" })}
+      className="mx-0.5 inline-flex translate-y-[-1px] items-center rounded-full bg-primary/10 px-1.5 py-px align-middle text-[11px] leading-4 font-medium text-primary transition-colors hover:bg-primary hover:text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+    >
+      {rule.nameEn}
+    </button>
+  );
+}
+
+function Inlines({ items }: { items: Inline[] }) {
+  return items.map((x, i) => {
+    switch (x.kind) {
+      case "text":
+        return <span key={i}>{x.text}</span>;
+      case "bold":
         return (
-          <button
-            key={i}
-            type="button"
-            title={`${rule.source.document}, ${rule.source.clause}`}
-            onClick={() => document.getElementById(`rule-${rule.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" })}
-            className="mx-0.5 inline-flex items-center rounded-full border border-primary/30 bg-accent px-1.5 py-px align-baseline text-[11px] font-medium text-accent-foreground hover:bg-primary hover:text-primary-foreground"
-          >
-            {rule.nameEn}
-          </button>
+          <strong key={i} className="font-semibold text-foreground">
+            {x.text}
+          </strong>
         );
+      case "num":
+        return (
+          <strong key={i} className="font-semibold whitespace-nowrap text-foreground tabular-nums">
+            {x.text}
+          </strong>
+        );
+      case "cite":
+        return <Cite key={i} ruleId={x.ruleId} />;
+    }
+  });
+}
+
+/** An answer with light markdown: paragraphs, lists, bold numbers and rule chips. The permits note sits apart. */
+export function ChatText({ text }: { text: string }) {
+  return (
+    <div className="space-y-2 leading-relaxed text-foreground/90">
+      {parseAnswer(text).map((b, i) => {
+        switch (b.kind) {
+          case "p":
+            return (
+              <p key={i}>
+                <Inlines items={b.inlines} />
+              </p>
+            );
+          case "ul":
+            return (
+              <ul key={i} className="space-y-1.5 pl-4 marker:text-primary/60 [list-style:disc]">
+                {b.items.map((item, j) => (
+                  <li key={j} className="pl-0.5">
+                    <Inlines items={item} />
+                  </li>
+                ))}
+              </ul>
+            );
+          case "ol":
+            return (
+              <ol key={i} start={b.start} className="space-y-1.5 pl-5 marker:font-medium marker:text-muted-foreground [list-style:decimal]">
+                {b.items.map((item, j) => (
+                  <li key={j} className="pl-0.5">
+                    <Inlines items={item} />
+                  </li>
+                ))}
+              </ol>
+            );
+          case "note":
+            return (
+              <p key={i} className="border-t pt-2 text-xs text-muted-foreground">
+                {b.text}
+              </p>
+            );
+        }
       })}
-    </p>
+    </div>
   );
 }
