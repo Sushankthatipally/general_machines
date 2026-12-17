@@ -12,7 +12,7 @@ import { makeFrame } from "./geometry/frame";
 import { buildFrontages, type Frontage } from "./geometry/frontage";
 import { preparePlot } from "./geometry/plot";
 import { ENVELOPE_CAP_M, LOW_RISE_TOP_M, cornerRelief, defaultAssumptions, hotelCapSqm, type Context } from "./rules/evaluate";
-import { RULES, Y8, officeCapSqm } from "./rules/y8";
+import { RULES, Y8, commerceCapSqm, officeCapSqm } from "./rules/y8";
 import type { Design, DesignId, EngineResult, PlotInput, RuleId, RuleRecord } from "./types";
 
 export type ExplanationTopic = "error" | "regime" | "height" | "floor-area" | "footprint" | "failing-check";
@@ -138,6 +138,37 @@ function explainDesign(d: Design, result: Extract<EngineResult, { ok: true }>, c
         ruleId: "road-height",
         source: sourceOf("road-height"),
         text: `${d.name} stops at ${n1(d.heightM)} m (${n0(gfa)} sqm): above that the road height rule and setbacks leave too small a floor.`,
+      });
+    }
+
+    if (ctx.buildingType === "mixed-use" && d.retailSqm) {
+      const cap = commerceCapSqm(widest);
+      out.push({
+        topic: "floor-area",
+        designId: d.id,
+        ruleId: "commerce-floor-area",
+        source: sourceOf("commerce-floor-area"),
+        text:
+          `${d.name} has ${n0(d.retailSqm)} sqm of shops on its bottom ${Y8.retailFloors} floors, ` +
+          (Number.isFinite(cap)
+            ? `${d.retailSqm <= cap ? "within" : "over"} the ${n0(cap)} sqm allowed on a ${n1(widest)} m road.`
+            : `with no shop size limit on a ${n1(widest)} m road.`) +
+          " Homes take the floors above.",
+      });
+    }
+    if (ctx.buildingType === "serviced-apartment" && d.units) {
+      out.push({
+        topic: "floor-area",
+        designId: d.id,
+        ruleId: "serviced-licence",
+        source: sourceOf("serviced-licence"),
+        text:
+          `${d.name} has ${n0(d.units)} units. Let by the day or week it needs a hotel licence` +
+          (d.units > Y8.hotel.maxRooms && widest < Y8.hotel.roadM
+            ? `, and then over ${Y8.hotel.maxRooms} rooms needs a ${Y8.hotel.roadM} m road; this road is ${n1(widest)} m.`
+            : widest >= Y8.hotel.roadM
+              ? `; the ${n1(widest)} m road allows over ${Y8.hotel.maxRooms} rooms.`
+              : "."),
       });
     }
 

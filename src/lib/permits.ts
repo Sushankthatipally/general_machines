@@ -235,7 +235,7 @@ export function permitsFor(result: EngineResult, input: PlotInput, designId?: De
     agencyTh: "กองควบคุมอาคาร สำนักการโยธา",
     stage: "completion",
     applies: "yes",
-    reason: "Needed before anyone moves in, and before a condo can be registered.",
+    reason: condo ? "Needed before anyone moves in, and before a condo can be registered." : "Needed before anyone moves in or the building opens.",
     documents: [
       "Notification letter",
       "Company registration",
