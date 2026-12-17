@@ -64,11 +64,13 @@ export function SunControls({ onChange, at = BANGKOK }: Props) {
       </button>
       <AnimatePresence>
         {on && (
-          <div className="absolute bottom-full left-1/2 z-10 mb-2 -translate-x-1/2">
+          // Right-aligned to the button: the bar sits at the map's right edge, so a centred panel would be cut off.
+          // On phones the bar is on the left, so the panel spans the screen above it and above the chat button.
+          <div className="absolute right-0 bottom-full z-10 mb-2 max-sm:fixed max-sm:inset-x-4 max-sm:right-4 max-sm:bottom-[252px] max-sm:mb-0">
             <motion.div
               role="group"
               aria-label="Sun and shadows"
-              className="glass w-[min(18rem,calc(100vw-2rem))] rounded-2xl border p-3 shadow-lg"
+              className="glass w-[min(18rem,calc(100vw-2rem))] rounded-2xl border p-3 shadow-lg max-sm:w-full"
               initial={reduce ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.98 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={reduce ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.98 }}
