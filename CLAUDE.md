@@ -34,6 +34,14 @@ Job page: https://generalmachines.ai/careers/generalist-engineer/
 - No questions answered. Make a call and log it in `DECISIONS.md`.
 - Submission: one doc with seven parts (section 5 of the brief), a live link open to anyone, a public repo, a resume link, and raw AI session transcripts starting with the session the assignment was started in (`~/.claude/projects/-Users-sushank-general-machines/`).
 
+## Team workflow (tmux teammates)
+
+- The controller (main session) owns `src/lib/types.ts`, `package.json`, the lockfile, configs and the `build` branch. Teammates ask the controller for new dependencies or type changes.
+- Each builder teammate works only in its own worktree `.worktrees/<name>` on branch `team/<name>`, commits there with minimal messages and no attribution, and tells the controller when a commit is ready. The controller verifies (tests, lint, build, browser) and merges into `build`.
+- Never commit in the main checkout, never touch another teammate's files, never push.
+- File ownership: backend owns `src/lib/geometry`, `src/lib/rules`, `src/lib/design`, `src/lib/engine.ts`, `tests/unit`. UI owns `src/app`, `src/components`, `src/lib/store.ts`. Data owns `scripts/data`, `public/data`, `docs/research/04-site-data.md`. Tester owns `tests/e2e`, `docs/testing.md`.
+- Plan: `docs/plans/2026-12-17-1522-feat-bangkok-plot-feasibility-plan.md`.
+
 ## Style
 
 - User-facing text and docs: short, plain, human. No em dashes or en dashes.

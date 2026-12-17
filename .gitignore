@@ -13,3 +13,7 @@ __pycache__/
 .uv-cache/
 .worktrees/
 .pnpm-store/
+*.tsbuildinfo
+next-env.d.ts
+playwright-report/
+test-results/
