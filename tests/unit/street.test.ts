@@ -8,6 +8,7 @@ import {
   cameraYawRad,
   choosePano,
   designPosition,
+  fitAspect,
   formatPanoDate,
   headingToPlot,
   initialView,
@@ -196,6 +197,20 @@ describe("initialView", () => {
     expect(v.fovDeg).toBe(MAX_FOV);
     const bottom = (Math.atan2(-CAMERA_HEIGHT_M, 20) * 180) / Math.PI;
     expect(v.pitchDeg - v.fovDeg / 2).toBeLessThan(bottom);
+  });
+});
+
+describe("fitAspect", () => {
+  const hfov = (v: number, aspect: number) => (2 * Math.atan(Math.tan((v * Math.PI) / 360) * aspect) * 180) / Math.PI;
+
+  it("leaves a landscape view as it is", () => {
+    expect(fitAspect(60, 1.6)).toBe(60);
+  });
+
+  it("widens a portrait view to show 70 degrees side to side, up to the limit", () => {
+    const v = fitAspect(50, 0.9);
+    expect(hfov(v, 0.9)).toBeCloseTo(70, 3);
+    expect(fitAspect(60, 0.46)).toBe(MAX_FOV);
   });
 });
 

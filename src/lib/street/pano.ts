@@ -195,6 +195,15 @@ export function initialView(distanceM: number, heightM: number): { pitchDeg: num
   return { pitchDeg: Math.min(60, Math.max(-30, pitch)), fovDeg };
 }
 
+/** Narrow screens get a wider vertical view, so at least this much shows side to side. */
+const MIN_OPENING_HFOV = 70;
+
+/** Widens a vertical field of view on a narrow (portrait) screen so the street around the design still shows. */
+export function fitAspect(fovDeg: number, aspect: number): number {
+  const needed = (2 * Math.atan(Math.tan((MIN_OPENING_HFOV * RAD) / 2) / Math.max(aspect, 0.1))) / RAD;
+  return Math.min(MAX_FOV, Math.max(fovDeg, needed));
+}
+
 /**
  * The links to step to along the road, seen from where the plot is: the one leading most to
  * the left of the plot and the one most to the right.
