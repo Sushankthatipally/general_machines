@@ -1,31 +1,9 @@
-import { describe, expect, it, beforeAll } from "vitest";
+import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { buildArScene, exportGlb, TABLETOP_SCALE } from "@/lib/ar/model";
 import type { Design, Envelope, Floor, LngLat } from "@/lib/types";
 import { lngLat } from "./helpers";
-
-// GLTFExporter reads blobs with FileReader, which Node does not have.
-beforeAll(() => {
-  if (typeof globalThis.FileReader !== "undefined") return;
-  class NodeFileReader {
-    result: ArrayBuffer | string | null = null;
-    onloadend: (() => void) | null = null;
-    readAsArrayBuffer(blob: Blob) {
-      void blob.arrayBuffer().then((buf) => {
-        this.result = buf;
-        this.onloadend?.();
-      });
-    }
-    readAsDataURL(blob: Blob) {
-      void blob.arrayBuffer().then((buf) => {
-        this.result = `data:${blob.type};base64,${Buffer.from(buf).toString("base64")}`;
-        this.onloadend?.();
-      });
-    }
-  }
-  (globalThis as unknown as { FileReader: unknown }).FileReader = NodeFileReader;
-});
 
 const PLOT: LngLat[] = lngLat([
   [0, 0],

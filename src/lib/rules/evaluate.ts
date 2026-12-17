@@ -5,7 +5,7 @@
 import type { Frontage } from "../geometry/frontage";
 import { shapeArea, type PlotGeom, type Shape } from "../geometry/shape";
 import { createSlicer, type Depths, type Slicer } from "../geometry/slicer";
-import type { Assumptions, BuildingTypeId, Regime, RuleId, RuleResult } from "../types";
+import type { Assumptions, BuildingTypeId, Regime, RuleId, RuleResult, UnitMixEntry } from "../types";
 import { DEFAULT_FLOOR_TO_FLOOR_M, RULES, Y8, clearSpaceM, frontSetbackM, officeCapSqm, sideSetbackM } from "./y8";
 
 export const DEFAULT_ASSUMPTIONS: Assumptions = { floorToFloorM: DEFAULT_FLOOR_TO_FLOOR_M.condo, avgUnitSqm: 35, netToGross: 0.75 };
@@ -29,6 +29,8 @@ export interface Context {
   buildingType: BuildingTypeId;
   disabled: Set<RuleId>;
   assumptions: Assumptions;
+  /** Residential unit mix in use; absent when one average unit size is used instead. */
+  unitMix?: UnitMixEntry[];
 }
 
 export interface LocalSlice {
@@ -216,7 +218,11 @@ function breakpoints(ctx: Context, top: number): number[] {
       hs.push(2 * (fr.widthM + d));
     }
   }
-  for (let h = 1; h < top; h++) hs.push(h);
+  // 1 m steps until a road height plane can start to bite (2 x road width), 2 m above.
+  // Each slice holds the plate at the top of its interval, so wider steps only make the
+  // stair more conservative; designs still clip to the exact plate at every floor.
+  const slopeStart = isOn(ctx, "road-height") && ctx.frontages.length ? 2 * Math.min(...ctx.frontages.map((fr) => fr.widthM)) : top;
+  for (let h = 1; h < top; h += h < slopeStart ? 1 : 2) hs.push(h);
   hs.push(top);
   return [...new Set(hs.filter((h) => h > 0 && h <= top).map((h) => Math.round(h * 1000) / 1000))].sort((a, b) => a - b);
 }
@@ -324,15 +330,28 @@ export function evaluateRules(ctx: Context, plotAreaSqm: number, status: Frontag
           }
         : { ruleId: "high-rise-frontage", status: "fail", valueText: "High-rise not allowed", detail: status.reason },
     "road-link": { ruleId: "road-link", status: "info", valueText: "Not checked from map data: check by hand" },
-    parking: {
-      ruleId: "parking",
-      status: "info",
-      valueText:
-        ctx.assumptions.avgUnitSqm >= Y8.parking.minUnitSqm
-          ? "1 space per unit"
-          : `Not required for units under ${Y8.parking.minUnitSqm} sqm`,
-      detail: `Average unit ${fmt0(ctx.assumptions.avgUnitSqm)} sqm (an assumption you can change).`,
-    },
+    parking: (() => {
+      const big = (ctx.unitMix ?? []).filter((m) => m.sizeSqm >= Y8.parking.minUnitSqm);
+      if (ctx.unitMix) {
+        return {
+          ruleId: "parking",
+          status: "info" as const,
+          valueText: big.length
+            ? `1 space per unit of ${Y8.parking.minUnitSqm} sqm or more (${big.map((m) => m.type).join(", ")})`
+            : `Not required: every unit in the mix is under ${Y8.parking.minUnitSqm} sqm`,
+          detail: "From the unit mix (an assumption you can change).",
+        };
+      }
+      return {
+        ruleId: "parking",
+        status: "info" as const,
+        valueText:
+          ctx.assumptions.avgUnitSqm >= Y8.parking.minUnitSqm
+            ? "1 space per unit"
+            : `Not required for units under ${Y8.parking.minUnitSqm} sqm`,
+        detail: `Average unit ${fmt0(ctx.assumptions.avgUnitSqm)} sqm (an assumption you can change).`,
+      };
+    })(),
     "parking-large": {
       ruleId: "parking-large",
       status: "info",

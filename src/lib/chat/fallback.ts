@@ -1,0 +1,135 @@
+/**
+ * Answers to the suggestion chips, written in plain code from the engine result and the
+ * "why this limit" explainer. Used when the AI is off, out of quota or fails.
+ * Rule citations are written as [rule-id], the same way the model is told to cite.
+ */
+import { explainLimits, type Explanation } from "../explain";
+import { defaultAssumptions } from "../rules/evaluate";
+import { RULES, Y8 } from "../rules/y8";
+import type { EngineResult, PlotInput, RuleId } from "../types";
+import { m, n0 } from "./format";
+import { whatIf, type InputChange } from "./what-if";
+
+export type ChipId = "why-height" | "floor-area" | "road-what-if" | "more-units";
+
+export interface Chip {
+  id: ChipId;
+  label: string;
+}
+
+export interface Answer {
+  text: string;
+  /** A change the user can apply with one click. */
+  proposal?: InputChange;
+}
+
+const RULE_IDS = new Set(RULES.map((r) => r.id));
+const WHAT_IF_WIDTHS = [12, 18, 30];
+
+/** Rule ids cited as [rule-id] in a text, known rules only, in order of first mention. */
+export function citedRuleIds(text: string): RuleId[] {
+  const ids = [...text.matchAll(/\[([a-z0-9-]+)\]/g)].map((x) => x[1]).filter((id) => RULE_IDS.has(id));
+  return [...new Set(ids)];
+}
+
+function whatIfWidth(input: PlotInput | null): number {
+  const widest = Math.max(0, ...(input?.roads ?? []).map((r) => r.widthM));
+  return WHAT_IF_WIDTHS.find((w) => w > widest) ?? 10;
+}
+
+export function suggestionChips(input: PlotInput | null): Chip[] {
+  return [
+    { id: "why-height", label: "Why can't I build higher?" },
+    { id: "floor-area", label: "What limits the floor area?" },
+    { id: "road-what-if", label: `What if the road were ${whatIfWidth(input)} m?` },
+    { id: "more-units", label: "Which design gives more units?" },
+  ];
+}
+
+/** Maps a typed question to the closest chip, for when the AI is unavailable. */
+export function matchChip(text: string): ChipId | null {
+  const t = text.toLowerCase();
+  if (/what if|wider|narrower|road (were|was|is) \d/.test(t)) return "road-what-if";
+  if (/floor area|gfa|\bfar\b|floor space/.test(t)) return "floor-area";
+  if (/units?\b|apartments?|which design|compare/.test(t)) return "more-units";
+  if (/higher|height|tall|storey|story|high-rise|floors/.test(t)) return "why-height";
+  return null;
+}
+
+type Ok = Extract<EngineResult, { ok: true }>;
+
+/** Explainer entries as text, each followed by its rule citation. */
+function cite(entries: Explanation[]): string[] {
+  return entries.map((e) => (e.ruleId ? `${e.text} [${e.ruleId}]` : e.text));
+}
+
+function whyHeight(input: PlotInput, r: Ok, ex: Explanation[]): Answer {
+  if (!input.roads.length) {
+    return {
+      text: "Pick the road your plot faces first. Until then the road rules [front-setback] [road-height] are not applied, so the height shown is not final.",
+    };
+  }
+  const tallest = [...r.designs].sort((a, b) => b.heightM - a.heightM)[0];
+  const lines = cite([
+    ...ex.filter((e) => e.topic === "regime" || e.topic === "height"),
+    ...ex.filter((e) => e.topic === "floor-area" && e.designId === tallest?.id),
+  ]);
+  return {
+    text: lines.join("\n"),
+    ...(r.metrics.regimeAvailable["high-rise"] ? {} : { proposal: { roadWidthM: whatIfWidth(input) } }),
+  };
+}
+
+function floorArea(r: Ok, ex: Explanation[]): Answer {
+  const cap = r.metrics.maxFloorAreaSqm;
+  const head = `Total floor area may be at most FAR ${Y8.far} times the plot: ${Y8.far} x ${n0(r.metrics.plotAreaSqm)} sqm = ${n0(cap)} sqm [far].`;
+  const designs = new Set(r.designs.map((d) => d.id));
+  const lines = cite(ex.filter((e) => e.topic === "floor-area" && e.designId && designs.has(e.designId)));
+  return { text: [head, ...lines].join("\n") };
+}
+
+function roadWhatIf(input: PlotInput, width: number): Answer {
+  const w = whatIf(input, { roadWidthM: width });
+  if (!w.ok) return { text: w.message };
+  const now = [...new Set(input.roads.map((x) => m(x.widthM)))].join(", ");
+  const head = `If the road were ${m(width)} (now ${now}), the engine gives [front-setback] [road-height] [high-rise-frontage]:`;
+  if (!w.rows.length) return { text: `${head}\nNothing in the results changes.` };
+  const rows = w.rows.slice(0, 10).map((x) => `${x.label}: ${x.before} to ${x.after}`);
+  return { text: [head, ...rows, ...w.notes].join("\n"), proposal: { roadWidthM: width } };
+}
+
+function moreUnits(input: PlotInput, r: Ok): Answer {
+  const a = { ...defaultAssumptions(input.buildingType), ...input.assumptions };
+  const sorted = [...r.designs].sort((x, y) => y.units - x.units);
+  if (!sorted.length) return { text: "No design fits on this plot yet." };
+  const lines = sorted.map(
+    (d) =>
+      `${d.name}: ${n0(d.units)} units, ${n0(d.totalFloorAreaSqm)} sqm on ${d.floors.length} floors` +
+      (d.passes ? "." : `, but it fails: ${d.failReason}.`),
+  );
+  lines.unshift(`${sorted[0].name} gives the most.`);
+  lines.push(
+    `Units assume ${n0(a.avgUnitSqm)} sqm on average and ${Math.round(a.netToGross * 100)}% of floor area sellable. You can change both under assumptions.`,
+  );
+  return { text: lines.join("\n") };
+}
+
+/** Reads a road width like "15 m" from a typed question. */
+function widthFrom(question: string | undefined): number | null {
+  const x = question?.match(/(\d+(?:\.\d+)?)\s*(?:m\b|metre|meter)/i);
+  return x ? Number(x[1]) : null;
+}
+
+export function fallbackAnswer(id: ChipId, input: PlotInput, result: EngineResult, question?: string): Answer {
+  if (!result.ok) return { text: `The plot does not compute yet: ${result.error.message}` };
+  switch (id) {
+    case "why-height":
+      return whyHeight(input, result, explainLimits(result, input));
+    case "floor-area":
+      return floorArea(result, explainLimits(result, input));
+    case "road-what-if":
+      return roadWhatIf(input, widthFrom(question) ?? whatIfWidth(input));
+    case "more-units":
+      return moreUnits(input, result);
+  }
+}

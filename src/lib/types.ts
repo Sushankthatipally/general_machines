@@ -27,6 +27,15 @@ export interface RoadEdge {
   roadName?: string;
 }
 
+export type UnitType = "studio" | "1-bed" | "2-bed";
+
+export interface UnitMixEntry {
+  type: UnitType;
+  sizeSqm: number;
+  /** Share of units by count, 0..1. Shares should sum to 1. */
+  share: number;
+}
+
 export interface Assumptions {
   /** Floor-to-floor height in metres. */
   floorToFloorM: number;
@@ -46,6 +55,8 @@ export interface PlotInput {
   /** Envelope rules the user switched off (only toggleable rules have effect). */
   disabledRules: RuleId[];
   assumptions?: Partial<Assumptions>;
+  /** Optional unit mix (residential); when set it drives unit count, sellable area, parking and EIA. */
+  unitMix?: UnitMixEntry[];
 }
 
 export type Confidence = "verified" | "secondary" | "assumption";
@@ -145,6 +156,10 @@ export interface Design {
   openSpaceSqm: number;
   units: number;
   parkingSpaces: number;
+  /** Net sellable area in square metres (residential). */
+  sellableSqm?: number;
+  /** Unit mix with counts for this design (residential). */
+  unitMix?: (UnitMixEntry & { count: number })[];
   checks: Check[];
   passes: boolean;
   failReason?: string;

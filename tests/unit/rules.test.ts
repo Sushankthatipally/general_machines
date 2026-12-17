@@ -173,7 +173,8 @@ describe("verified corrections", () => {
   });
 
   it("parking: the unit rule says why it does not apply, the large-building rule is computed", () => {
-    const r = run(SQ40, [road(0, 30)]);
+    // one average unit size of 35 sqm (no mix): no unit is 60 sqm or more
+    const r = run(SQ40, [road(0, 30)], { assumptions: { avgUnitSqm: 35 } });
     expect(rule(r, "parking").valueText).toMatch(/under 60 sqm/);
     expect(r.ruleRecords.find((x) => x.id === "parking-large")!.confidence).toBe("secondary");
     const tower = r.designs.find((d) => d.id === "tower-podium")!;
@@ -189,5 +190,26 @@ describe("verified corrections", () => {
     const r = run(SQ40, [road(0, 30)], { assumptions: { avgUnitSqm: 80 } });
     const tower = r.designs.find((d) => d.id === "tower-podium")!;
     expect(tower.parkingSpaces).toBe(Math.max(tower.units, Math.ceil(tower.totalFloorAreaSqm / 120)));
+  });
+});
+
+describe("envelope slices", () => {
+  it("every slice lies inside the exact plate over its whole height interval", async () => {
+    const { buildEnvelope, frontageStatus } = await import("@/lib/rules/evaluate");
+    const { subtractShapes } = await import("@/lib/geometry/shape");
+    for (const roads of [[{ edgeIndex: 0, widthM: 30 }], [{ edgeIndex: 0, widthM: 30 }, { edgeIndex: 1, widthM: 4 }], [{ edgeIndex: 0, widthM: 8 }]]) {
+      const ctx = ctxFor(SQ40, roads);
+      const slicers = makeSlicers(ctx);
+      for (const regime of ["low-rise", "high-rise"] as const) {
+        const env = buildEnvelope(ctx, regime, slicers[regime], frontageStatus(ctx));
+        env.slices.forEach((s, i) => {
+          const next = env.slices[i + 1]?.heightM ?? env.maxHeightM;
+          for (let h = s.heightM; h < next; h += 0.25) {
+            const exact = slicers[regime](h, { buildingTopM: regime === "high-rise" ? Math.max(h, 23) : h });
+            expect(shapeArea(subtractShapes(s.shape, exact))).toBeLessThan(0.05);
+          }
+        });
+      }
+    }
   });
 });

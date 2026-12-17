@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Box, Smartphone, X } from "lucide-react";
 import type { ModelViewerElement } from "@google/model-viewer";
-import type { Design, Envelope, LngLat } from "@/lib/types";
+import { encodeInput } from "@/lib/share";
+import type { Design, Envelope, LngLat, PlotInput } from "@/lib/types";
 
 declare module "react" {
   namespace JSX {
@@ -32,18 +33,42 @@ interface Props {
   plotRing: LngLat[];
   /** The design's legal envelope, drawn see-through when given. */
   envelope?: Envelope;
+  /**
+   * The engine input behind this design. When given, the model is served from /api/ar
+   * (a real URL, which Android Scene Viewer needs) and desktop shows a QR code for phones.
+   */
+  input?: PlotInput;
   className?: string;
 }
 
+/** Query param that opens the AR view of a design on load, used by the QR code. */
+const AR_PARAM = "ar";
+const noSubscribe = () => () => {};
+
 /** "View in AR": a 3D viewer on desktop, and a launch into AR on phones. */
-export function ArButton({ design, plotRing, envelope, className }: Props) {
-  const [open, setOpen] = useState(false);
+export function ArButton({ design, plotRing, envelope, input, className }: Props) {
+  // A phone that scanned the QR code lands with ?ar=<design id>: open straight into the viewer.
+  // The server snapshot is empty, so hydration matches and the viewer opens right after.
+  const search = useSyncExternalStore(noSubscribe, () => window.location.search, () => "");
+  const fromLink = new URLSearchParams(search).get(AR_PARAM) === design.id;
+  const [choice, setChoice] = useState<boolean | null>(null);
+  const open = choice ?? fromLink;
+
+  const close = useCallback(() => {
+    setChoice(false);
+    // Drop the param so a reload does not reopen the viewer.
+    const url = new URL(window.location.href);
+    if (url.searchParams.has(AR_PARAM)) {
+      url.searchParams.delete(AR_PARAM);
+      window.history.replaceState(window.history.state, "", url);
+    }
+  }, []);
   const disabled = design.floors.length === 0 || plotRing.length < 3;
   return (
     <>
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={() => setChoice(true)}
         disabled={disabled}
         className={
           className ??
@@ -54,20 +79,33 @@ export function ArButton({ design, plotRing, envelope, className }: Props) {
         View in AR
       </button>
       <AnimatePresence>
-        {open && <ArModal design={design} plotRing={plotRing} envelope={envelope} onClose={() => setOpen(false)} />}
+        {open && (
+          <ArModal design={design} plotRing={plotRing} envelope={envelope} input={input} onClose={close} />
+        )}
       </AnimatePresence>
     </>
   );
 }
 
-function ArModal({ design, plotRing, envelope, onClose }: Omit<Props, "className"> & { onClose: () => void }) {
+function ArModal({ design, plotRing, envelope, input, onClose }: Omit<Props, "className"> & { onClose: () => void }) {
   const reduce = useReducedMotion();
   const [size, setSize] = useState<Size>("tabletop");
   const [showEnvelope, setShowEnvelope] = useState(false);
   const [viewerReady, setViewerReady] = useState(false);
-  const [src, setSrc] = useState<string | null>(null);
+  const [blobSrc, setBlobSrc] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [canAr, setCanAr] = useState<boolean | null>(null);
+  const [qr, setQr] = useState<string | null>(null);
+  // Set when the served model fails to load; the model is then built in the browser instead.
+  const [remoteFailed, setRemoteFailed] = useState(false);
+
+  const code = useMemo(() => (input ? encodeInput(input) : null), [input]);
+  const remoteSrc = useMemo(() => {
+    if (!code || remoteFailed) return null;
+    const q = new URLSearchParams({ p: code, design: design.id, scale: size, env: showEnvelope ? "1" : "0" });
+    return `${window.location.origin}/api/ar?${q}`;
+  }, [code, remoteFailed, design.id, size, showEnvelope]);
+  const src = remoteSrc ?? blobSrc;
   const closeRef = useRef<HTMLButtonElement | null>(null);
 
   // model-viewer touches window and customElements, so load it only in the browser.
@@ -82,6 +120,7 @@ function ArModal({ design, plotRing, envelope, onClose }: Omit<Props, "className
   }, []);
 
   useEffect(() => {
+    if (remoteSrc) return;
     let live = true;
     let url: string | null = null;
     import("@/lib/ar/model")
@@ -90,7 +129,10 @@ function ArModal({ design, plotRing, envelope, onClose }: Omit<Props, "className
           scale: size === "real" ? REAL_SCALE : TABLETOP_SCALE,
           envelope: showEnvelope ? envelope : undefined,
         });
-        if (live) setSrc(url);
+        if (live) {
+          setBlobSrc(url);
+          setError(null);
+        }
         else URL.revokeObjectURL(url);
       })
       .catch(() => live && setError("Could not build the 3D model."));
@@ -98,14 +140,35 @@ function ArModal({ design, plotRing, envelope, onClose }: Omit<Props, "className
       live = false;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [design, plotRing, envelope, size, showEnvelope]);
+  }, [remoteSrc, design, plotRing, envelope, size, showEnvelope]);
+
+  // On a device without AR, offer a QR code that opens this design's AR view on a phone.
+  useEffect(() => {
+    if (canAr !== false || !code) return;
+    let live = true;
+    const url = new URL(window.location.href);
+    url.searchParams.set("p", code);
+    url.searchParams.set(AR_PARAM, design.id);
+    import("qrcode")
+      .then((QR) => QR.toDataURL(url.toString(), { margin: 1, width: 192 }))
+      .then((data) => live && setQr(data))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [canAr, code, design.id]);
 
   // model-viewer decides whether this device can do AR once a model has loaded.
   const onViewer = useCallback((el: ModelViewerElement | null) => {
     if (!el) return;
     const check = () => setCanAr(el.canActivateAR);
+    const failed = () => setRemoteFailed(true);
     el.addEventListener("load", check);
-    return () => el.removeEventListener("load", check);
+    el.addEventListener("error", failed);
+    return () => {
+      el.removeEventListener("load", check);
+      el.removeEventListener("error", failed);
+    };
   }, []);
 
   useEffect(() => {
@@ -219,12 +282,19 @@ function ArModal({ design, plotRing, envelope, onClose }: Omit<Props, "className
               Show envelope
             </label>
           )}
-          {canAr === false && (
-            <p className="flex w-full items-center gap-2 text-xs text-muted-foreground">
-              <Smartphone className="size-4 shrink-0" aria-hidden="true" />
-              AR works on phones. Open this page on your phone to place the building on a table or on the site.
-            </p>
-          )}
+          {canAr === false &&
+            (qr ? (
+              <div className="flex w-full items-center gap-3 text-xs text-muted-foreground">
+                {/* eslint-disable-next-line @next/next/no-img-element -- a generated data URL, not an asset */}
+                <img src={qr} alt="QR code that opens this design in AR on a phone" width={128} height={128} className="rounded-md" />
+                <p>Scan with your phone to place this building on a table or on the site in AR.</p>
+              </div>
+            ) : (
+              <p className="flex w-full items-center gap-2 text-xs text-muted-foreground">
+                <Smartphone className="size-4 shrink-0" aria-hidden="true" />
+                AR works on phones. Open this page on your phone to place the building on a table or on the site.
+              </p>
+            ))}
         </footer>
       </motion.div>
     </motion.div>

@@ -1,0 +1,159 @@
+import { describe, expect, it } from "vitest";
+import { buildContext } from "@/lib/chat/context";
+import { citedRuleIds, fallbackAnswer, matchChip, suggestionChips } from "@/lib/chat/fallback";
+import { createRateLimiter } from "@/lib/chat/rate-limit";
+import { changeToPartial, whatIf } from "@/lib/chat/what-if";
+import { computeFeasibility } from "@/lib/engine";
+import { explainLimits } from "@/lib/explain";
+import type { EngineResult, PlotInput } from "@/lib/types";
+import { SQ40, input, road } from "./helpers";
+
+type Ok = Extract<EngineResult, { ok: true }>;
+
+function run(i: PlotInput): Ok {
+  const r = computeFeasibility(i);
+  if (!r.ok) throw new Error(r.error.message);
+  return r;
+}
+
+const narrow = input(SQ40, [road(0, 8)]);
+const wide = input(SQ40, [road(0, 12)]);
+
+describe("what_if", () => {
+  it("reports the changes when the road widens from 8 m to 12 m", () => {
+    const w = whatIf(narrow, { roadWidthM: 12 });
+    expect(w.ok).toBe(true);
+    if (!w.ok) return;
+    expect(w.changes).toEqual(["Road width: 8 m to 12 m"]);
+    const height = w.rows.find((r) => r.label === "Max height");
+    expect(height).toEqual({ label: "Max height", before: "23.0 m", after: "88.0 m" });
+    expect(w.rows.find((r) => r.label === "High-rise allowed")).toEqual({ label: "High-rise allowed", before: "no", after: "yes" });
+    const tower = w.rows.find((r) => r.label === "Tower with podium: units");
+    expect(tower).toEqual({ label: "Tower with podium: units", before: "115", after: "166" });
+    // Unchanged values are left out to keep the diff small.
+    expect(w.rows.find((r) => r.label === "Max floor area")).toBeUndefined();
+  });
+
+  it("does not change the input it was given", () => {
+    const copy = structuredClone(narrow);
+    whatIf(narrow, { roadWidthM: 12 });
+    expect(narrow).toEqual(copy);
+  });
+
+  it("clamps road width and ignores unknown or fixed rules", () => {
+    const w = whatIf(narrow, { roadWidthM: 500, disabledRules: ["far", "nope", "road-height"] });
+    expect(w.ok).toBe(true);
+    if (!w.ok) return;
+    expect(w.changes).toContain("Road width: 8 m to 60 m");
+    expect(w.changes).toContain("Rules switched off: Height limit from road width");
+    expect(w.notes.join(" ")).toMatch(/far|nope/);
+  });
+
+  it("says so when there is no road to widen", () => {
+    const w = whatIf(input(SQ40, []), { roadWidthM: 12 });
+    expect(w.ok).toBe(false);
+    if (w.ok) return;
+    expect(w.message).toMatch(/road/i);
+  });
+
+  it("turns a change into store inputs", () => {
+    expect(changeToPartial(narrow, { roadWidthM: 12 })).toEqual({
+      roads: [{ edgeIndex: 0, widthM: 12, widthSource: "manual" }],
+    });
+    expect(changeToPartial(narrow, { buildingType: "office", disabledRules: ["road-height", "far"] })).toEqual({
+      buildingType: "office",
+      disabledRules: ["road-height"],
+    });
+  });
+});
+
+describe("fallback answers", () => {
+  it("explains a height cap from a narrow road with the clause behind it", () => {
+    const a = fallbackAnswer("why-height", narrow, run(narrow));
+    expect(a.text).toMatch(/23 m/);
+    expect(a.text).toMatch(/8(\.0)? m/);
+    expect(citedRuleIds(a.text)).toEqual(expect.arrayContaining(["high-rise-definition", "high-rise-frontage"]));
+  });
+
+  it("explains height on a wide road through the road slope, from the explainer", () => {
+    const r = run(wide);
+    const a = fallbackAnswer("why-height", wide, r);
+    const height = explainLimits(r, wide).find((e) => e.topic === "height");
+    expect(a.text).toContain(height!.text);
+    expect(citedRuleIds(a.text)).toEqual(expect.arrayContaining(["high-rise-frontage", "road-height"]));
+    expect(a.proposal).toBeUndefined();
+  });
+
+  it("asks for a road when none is picked", () => {
+    const i = input(SQ40, []);
+    const a = fallbackAnswer("why-height", i, run(i));
+    expect(a.text).toMatch(/pick the road/i);
+  });
+
+  it("explains the floor area limit with FAR and plot area", () => {
+    const r = run(wide);
+    const a = fallbackAnswer("floor-area", wide, r);
+    expect(a.text).toMatch(/9,600 sqm/);
+    for (const e of explainLimits(r, wide).filter((x) => x.topic === "floor-area" && !x.designId?.startsWith("envelope"))) {
+      expect(a.text).toContain(e.text);
+    }
+    expect(a.text).toMatch(/1,600 sqm/);
+    expect(citedRuleIds(a.text)).toContain("far");
+  });
+
+  it("answers the road what-if from a rerun of the engine", () => {
+    const chips = suggestionChips(narrow);
+    const chip = chips.find((c) => c.id === "road-what-if");
+    expect(chip?.label).toBe("What if the road were 12 m?");
+    const a = fallbackAnswer("road-what-if", narrow, run(narrow));
+    expect(a.text).toMatch(/88/);
+    expect(a.proposal).toEqual({ roadWidthM: 12 });
+  });
+
+  it("picks a wider road for the what-if when the road is already 12 m", () => {
+    expect(suggestionChips(wide).find((c) => c.id === "road-what-if")?.label).toBe("What if the road were 18 m?");
+  });
+
+  it("compares designs by units", () => {
+    const a = fallbackAnswer("more-units", wide, run(wide));
+    expect(a.text).toMatch(/Tower with podium/);
+    expect(a.text).toMatch(/166 units/);
+    expect(a.text).toMatch(/87 units/);
+  });
+
+  it("matches free text to a chip", () => {
+    expect(matchChip("Why can't I build higher?")).toBe("why-height");
+    expect(matchChip("what limits the floor area")).toBe("floor-area");
+    expect(matchChip("which design has more units")).toBe("more-units");
+    expect(matchChip("what if the road were wider")).toBe("road-what-if");
+    expect(matchChip("tell me a joke")).toBeNull();
+  });
+
+  it("only cites rule ids that exist", () => {
+    expect(citedRuleIds("See [far] and [made-up] and [road-height].")).toEqual(["far", "road-height"]);
+  });
+});
+
+describe("context for the model", () => {
+  it("carries numbers and rule sources but no polygons", () => {
+    const c = buildContext(wide, run(wide));
+    const json = JSON.stringify(c);
+    expect(json).not.toMatch(/polygons|slices|"ring"/);
+    expect(json).toMatch(/clause/);
+    expect(json).toMatch(/whyThisLimit/);
+    expect(json.length).toBeLessThan(20_000);
+  });
+});
+
+describe("rate limit", () => {
+  it("allows the limit then refuses until the window passes", () => {
+    const rl = createRateLimiter({ limit: 2, windowMs: 1000 });
+    expect(rl.check("a", 0).ok).toBe(true);
+    expect(rl.check("a", 10).ok).toBe(true);
+    const third = rl.check("a", 20);
+    expect(third.ok).toBe(false);
+    expect(third.retryAfterS).toBe(1);
+    expect(rl.check("b", 20).ok).toBe(true);
+    expect(rl.check("a", 1001).ok).toBe(true);
+  });
+});

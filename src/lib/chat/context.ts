@@ -1,0 +1,79 @@
+/**
+ * The engine result as the model sees it: numbers, rules with their source clauses, design
+ * checks. No polygons or slices, to keep it small and to keep the model off geometry.
+ */
+import { explainLimits } from "../explain";
+import { defaultAssumptions } from "../rules/evaluate";
+import type { Design, EngineResult, PlotInput } from "../types";
+
+function design(d: Design) {
+  return {
+    id: d.id,
+    name: d.name,
+    regime: d.regime,
+    floors: d.floors.length,
+    heightM: d.heightM,
+    totalFloorAreaSqm: d.totalFloorAreaSqm,
+    footprintSqm: d.footprintSqm,
+    far: Math.round(d.far * 100) / 100,
+    openSpaceSqm: d.openSpaceSqm,
+    units: d.units,
+    parkingSpaces: d.parkingSpaces,
+    passes: d.passes,
+    ...(d.failReason ? { failReason: d.failReason } : {}),
+    checks: d.checks.map((c) => ({
+      ruleId: c.ruleId,
+      status: c.status,
+      actual: c.actual,
+      limit: c.limit,
+      ...(c.binding ? { binding: true } : {}),
+      ...(c.note ? { note: c.note } : {}),
+    })),
+  };
+}
+
+export function buildContext(input: PlotInput, result: EngineResult) {
+  const plot = {
+    roads: input.roads.map((r) => ({ edgeIndex: r.edgeIndex, widthM: r.widthM, ...(r.roadName ? { name: r.roadName } : {}) })),
+    buildingType: input.buildingType,
+    rulesSwitchedOff: input.disabledRules,
+    assumptions: { ...defaultAssumptions(input.buildingType), ...input.assumptions },
+  };
+  if (!result.ok) return { plot, error: result.error.message };
+
+  const here = new Map(result.rules.map((r) => [r.ruleId, r]));
+  return {
+    plot: { areaSqm: result.metrics.plotAreaSqm, ...plot },
+    metrics: result.metrics,
+    warnings: result.warnings,
+    envelopes: Object.values(result.envelopes).map((e) => ({
+      regime: e.regime,
+      available: e.available,
+      ...(e.unavailableReason ? { unavailableReason: e.unavailableReason } : {}),
+      maxHeightM: e.maxHeightM,
+    })),
+    rules: result.ruleRecords.map((r) => {
+      const res = here.get(r.id);
+      return {
+        id: r.id,
+        nameEn: r.nameEn,
+        nameTh: r.nameTh,
+        rule: r.valueText,
+        whatItDoes: r.whatItDoes,
+        toggleable: r.toggleable,
+        source: `${r.source.document}, ${r.source.clause}`,
+        confidence: r.confidence,
+        ...(res ? { onThisPlot: { status: res.status, value: res.valueText, ...(res.detail ? { detail: res.detail } : {}) } } : {}),
+      };
+    }),
+    /** Why each limit binds, from the explainer. Prefer these over your own reasoning. */
+    whyThisLimit: explainLimits(result, input).map((e) => ({
+      topic: e.topic,
+      ...(e.designId ? { designId: e.designId } : {}),
+      ruleId: e.ruleId,
+      text: e.text,
+    })),
+    designs: result.designs.map(design),
+    envelopeReference: { ...design(result.reference), note: "Fills the whole legal envelope. For comparison only, not a design." },
+  };
+}
