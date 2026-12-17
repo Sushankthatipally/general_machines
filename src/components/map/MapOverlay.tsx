@@ -34,7 +34,8 @@ export function loadSample() {
   toast.success("Sample plot loaded", { description: "45 x 40 m on Nakhon Chai Si Road, zone ย.8." });
 }
 
-async function copyLink() {
+/** Copies the share link (the URL holds the plot, road, type and design). */
+export async function copyLink() {
   try {
     await navigator.clipboard.writeText(window.location.href);
     toast.success("Link copied", { description: "It opens this plot, road and design." });

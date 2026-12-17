@@ -121,22 +121,35 @@ function CheckRow({ c }: { c: Check }) {
   );
 }
 
+/**
+ * The selected design's checks in two groups: those the tool can decide (pass or fail, failures first)
+ * and those to confirm by hand. Switched-off rules come last. Each heading counts its own rows.
+ */
 export function Checklist({ design }: { design: Design }) {
-  const sorted = [...design.checks].sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status]);
+  const byStatus = (c: Check) => STATUS_ORDER[c.status];
+  const decided = design.checks.filter((c) => c.status === "pass" || c.status === "fail").sort((a, b) => byStatus(a) - byStatus(b));
+  const byHand = design.checks.filter((c) => c.status === "not-checked");
+  const ignored = design.checks.filter((c) => c.status === "ignored");
+  const groups = [
+    { key: "decided", title: "Pass or fail", items: decided },
+    { key: "hand", title: "Confirm by hand", items: byHand },
+    { key: "ignored", title: "Switched off by you", items: ignored },
+  ].filter((g) => g.items.length > 0);
+  if (groups.length === 0) return <p className="text-sm text-muted-foreground">No checks for this design.</p>;
   return (
-    <section aria-labelledby="checks-h">
-      <h2 id="checks-h" className="mb-2 text-sm font-semibold">
-        Checklist for {design.name.toLowerCase()} ({design.checks.length})
-      </h2>
-      {sorted.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No checks for this design.</p>
-      ) : (
-        <ul className="divide-y overflow-hidden rounded-2xl border bg-card">
-          {sorted.map((c) => (
-            <CheckRow key={`${c.ruleId}-${c.label}`} c={c} />
-          ))}
-        </ul>
-      )}
-    </section>
+    <div className="space-y-4">
+      {groups.map((g) => (
+        <section key={g.key} aria-labelledby={`checks-${g.key}-h`}>
+          <h3 id={`checks-${g.key}-h`} className="mb-1.5 text-xs font-medium text-muted-foreground">
+            {g.title} ({g.items.length})
+          </h3>
+          <ul className="divide-y overflow-hidden rounded-2xl border bg-card">
+            {g.items.map((c) => (
+              <CheckRow key={`${c.ruleId}-${c.label}`} c={c} />
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
   );
 }
