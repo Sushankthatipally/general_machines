@@ -12,6 +12,7 @@
 import * as THREE from "three";
 import { MercatorCoordinate, type CustomLayerInterface, type Map as MlMap } from "maplibre-gl";
 import { FLOOR_M, TILE_BAY, facadeAtlas, neighbourLook } from "@/lib/facade/neighbours";
+import { MIN_SHADOW_ALTITUDE, sunPosition, type Sun } from "@/lib/facade/sun";
 import type { LngLat } from "@/lib/types";
 
 export type BuildingLook = "light" | "dark" | "satellite";
@@ -44,30 +45,8 @@ const SHOP = 2;
 export const MAPPED_SOURCES = ["osm_height", "osm_levels"];
 const MAPPED = new Set(MAPPED_SOURCES);
 
-export interface Sun {
-  /** Degrees clockwise from north. */
-  azimuth: number;
-  /** Degrees above the horizon. */
-  altitude: number;
-}
-
-/** Approximate sun position (NOAA-style formulas); good to about a degree, plenty for shading. */
-export function sunPosition(date: Date, lat: number, lng: number): Sun {
-  const rad = Math.PI / 180;
-  const d = date.getTime() / 86400000 - 10957.5; // days since J2000.0
-  const g = (357.529 + 0.98560028 * d) * rad;
-  const q = 280.459 + 0.98564736 * d;
-  const lambda = (q + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * rad;
-  const eps = (23.439 - 0.00000036 * d) * rad;
-  const ra = Math.atan2(Math.cos(eps) * Math.sin(lambda), Math.cos(lambda));
-  const dec = Math.asin(Math.sin(eps) * Math.sin(lambda));
-  const gmst = (18.697374558 + 24.06570982441908 * d) % 24;
-  const ha = (gmst * 15 + lng) * rad - ra;
-  const phi = lat * rad;
-  const alt = Math.asin(Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(ha));
-  const az = Math.atan2(-Math.sin(ha), Math.tan(dec) * Math.cos(phi) - Math.sin(phi) * Math.cos(ha));
-  return { azimuth: ((az / rad) % 360 + 360) % 360, altitude: alt / rad };
-}
+export { sunPosition };
+export type { Sun };
 
 /** The sun used for shading: real direction, but never lower than 30 degrees so walls stay readable at night. */
 export function shadingSun(now = new Date(), at: LngLat = [100.5125, 13.7875]): Sun {
@@ -85,7 +64,18 @@ export interface BuildingsLayer extends CustomLayerInterface {
   setLook(look: BuildingLook): void;
   /** Tints buildings with an estimated height slightly lighter, for a legend that explains it. Off by default. */
   setHeightTint(on: boolean): void;
+  /**
+   * Lights the scene with the real sun at this instant and casts shadows onto the ground and other
+   * buildings. Null goes back to the fixed shading sun without shadows (the default).
+   */
+  setSunTime(date: Date | null): void;
+  /** Centres the shadow area (a square of 2 x radius metres) on this point, normally the plot. */
+  setShadowFocus(center: LngLat, radiusM?: number): void;
 }
+
+/** Shadow map size and the default half-width of the shadow area, in metres. */
+const SHADOW_MAP = 2048;
+const SHADOW_RADIUS_M = 320;
 
 interface Range {
   start: number;
@@ -283,18 +273,68 @@ export function createBuildingsLayer(
   lines.frustumCulled = false;
   lines.renderOrder = 1;
 
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  // Catches shadows on the map; invisible where there is no shadow.
+  const shadowCatcher = new THREE.Mesh(
+    new THREE.PlaneGeometry(1, 1),
+    new THREE.ShadowMaterial({ opacity: 0.28, depthWrite: false }),
+  );
+  shadowCatcher.receiveShadow = true;
+  shadowCatcher.frustumCulled = false;
+  shadowCatcher.position.z = 0.05;
+  shadowCatcher.visible = false;
+
   const scene = new THREE.Scene();
-  scene.add(mesh, lines);
+  scene.add(mesh, lines, shadowCatcher);
   const hemi = new THREE.HemisphereLight(0xffffff, 0x9a948a, 0.95);
   hemi.position.set(0, 0, 1); // sky straight up in this z-up frame
   const sunLight = new THREE.DirectionalLight(0xfff4e0, 0.8);
-  const alt = (sun.altitude * Math.PI) / 180;
-  const az = (sun.azimuth * Math.PI) / 180;
-  sunLight.position.set(Math.sin(az) * Math.cos(alt), Math.cos(az) * Math.cos(alt), Math.sin(alt));
-  scene.add(hemi, sunLight);
+  sunLight.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP);
+  sunLight.shadow.bias = -0.0004;
+  sunLight.shadow.normalBias = 0.4;
+  scene.add(hemi, sunLight, sunLight.target);
+
+  // Sun direction and shadow area, in the layer's local metres (x east, y north, z up).
+  const focus = new THREE.Vector3();
+  let shadowRadius = SHADOW_RADIUS_M;
+  let shadows = false;
+  let renderer: THREE.WebGLRenderer | null = null;
+  const refreshShadows = () => {
+    if (renderer) renderer.shadowMap.needsUpdate = true;
+  };
+  const placeSun = (s: Sun, cast: boolean) => {
+    const alt = (s.altitude * Math.PI) / 180;
+    const az = (s.azimuth * Math.PI) / 180;
+    const dir = new THREE.Vector3(Math.sin(az) * Math.cos(alt), Math.cos(az) * Math.cos(alt), Math.sin(alt));
+    sunLight.target.position.copy(focus);
+    sunLight.position.copy(focus).addScaledVector(dir, 2000);
+    sunLight.castShadow = cast;
+    shadowCatcher.visible = cast;
+    shadowCatcher.position.set(focus.x, focus.y, 0.05);
+    shadowCatcher.scale.set(shadowRadius * 2.2, shadowRadius * 2.2, 1);
+    const cam = sunLight.shadow.camera;
+    cam.left = -shadowRadius;
+    cam.right = shadowRadius;
+    cam.top = shadowRadius;
+    cam.bottom = -shadowRadius;
+    cam.near = 10;
+    cam.far = 4000;
+    cam.updateProjectionMatrix();
+    refreshShadows();
+  };
+  const fixedSun = sun;
+  let sunTime: Date | null = null;
+  const applySun = () => {
+    if (!sunTime) return placeSun(fixedSun, false);
+    const real = sunPosition(sunTime, origin[1], origin[0]);
+    const cast = shadows && real.altitude >= MIN_SHADOW_ALTITUDE;
+    // Below the horizon the light keeps the fixed shading direction so walls stay readable.
+    placeSun(real.altitude >= MIN_SHADOW_ALTITUDE ? real : fixedSun, cast);
+  };
+  applySun();
 
   const camera = new THREE.Camera();
-  let renderer: THREE.WebGLRenderer | null = null;
   let map: MlMap | null = null;
   const projection = new THREE.Matrix4();
 
@@ -359,6 +399,7 @@ export function createBuildingsLayer(
     hidden = next;
     geometry.attributes.position.needsUpdate = true;
     edgeGeometry.attributes.position.needsUpdate = true;
+    refreshShadows();
     map?.triggerRepaint();
   };
 
@@ -370,6 +411,11 @@ export function createBuildingsLayer(
       map = m;
       renderer = new THREE.WebGLRenderer({ canvas: m.getCanvas(), context: gl, antialias: true });
       renderer.autoClear = false;
+      // Shadows only change with the sun, the shadow area or the buildings, so they are not redrawn every frame.
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFShadowMap;
+      renderer.shadowMap.autoUpdate = false;
+      renderer.shadowMap.needsUpdate = true;
     },
     onRemove() {
       // A style swap removes custom layers; keep the geometry so the layer can be added back.
@@ -382,6 +428,9 @@ export function createBuildingsLayer(
       edgeGeometry.dispose();
       material.dispose();
       edgeMaterial.dispose();
+      shadowCatcher.geometry.dispose();
+      (shadowCatcher.material as THREE.Material).dispose();
+      sunLight.dispose();
     },
     render(gl, options) {
       if (!renderer) return;
@@ -407,6 +456,19 @@ export function createBuildingsLayer(
     setHeightTint(on) {
       heightTint = on;
       paint(currentLook);
+      map?.triggerRepaint();
+    },
+    setSunTime(date) {
+      sunTime = date;
+      shadows = date !== null;
+      applySun();
+      map?.triggerRepaint();
+    },
+    setShadowFocus(center, radiusM = SHADOW_RADIUS_M) {
+      const [x, y] = local(center);
+      focus.set(x, y, 0);
+      shadowRadius = radiusM;
+      applySun();
       map?.triggerRepaint();
     },
   };
