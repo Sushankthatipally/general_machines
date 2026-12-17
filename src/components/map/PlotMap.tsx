@@ -9,15 +9,20 @@ import { booleanIntersects, polygon as turfPolygon } from "@turf/turf";
 import { useStore } from "@/lib/store";
 import type { LngLat } from "@/lib/types";
 import { useFeasibility } from "../use-feasibility";
-import { COLORS, LYR, SRC, addAppLayers, designFeatures, edgeFeatures, envelopeFeatures, plotFeature, setData } from "./layers";
+import { useTheme } from "next-themes";
+import { toast } from "sonner";
+import { COLORS, LYR, SRC, STYLE_URLS, addAppLayers, applyTheme, swapStyle, designFeatures, edgeFeatures, envelopeFeatures, plotFeature, setData } from "./layers";
 import { remapRoads } from "./geo";
 import { demoRoadLines, prePickRoad, roadsNearEdges, type RoadLine } from "./roads";
 
 // The bundler breaks MapLibre's own worker lookup, so point it at the worker file directly.
 setWorkerUrl(new URL("../../../node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url).href);
 
-export const START_CENTER: LngLat = [100.5735, 13.7705];
-const STYLE_URL = "https://tiles.openfreemap.org/styles/positron";
+/** Fallback demo area; the real one is read from public/data/demo-area.json. */
+const DEMO_FALLBACK = { center: [100.5125, 13.7875] as LngLat, bbox: [100.5033, 13.7785, 100.5217, 13.7965] as [number, number, number, number] };
+/** Basemap buildings stay hidden this far around the demo box, where the site data replaces them. */
+const DEMO_MARGIN_DEG = 0.005;
+const ATTRIBUTION = "Map data © OpenStreetMap contributors (ODbL). Zoning: สำนักผังเมืองกรุงเทพมหานคร, Bangkok City Plan 2556.";
 const PITCH_3D = 55;
 const BEARING_3D = -25;
 /** Grab radius for corners and midpoints, shared with the drawing tool so edge clicks do not insert corners. */
@@ -48,14 +53,28 @@ function ringFromFeature(geom: GeoJSON.Geometry | undefined): LngLat[] | null {
 
 function heightSourceLabel(src: unknown): string {
   switch (src) {
-    case "osm-height":
+    case "osm_height":
       return "Mapped height (OpenStreetMap)";
-    case "osm-levels":
-      return "Estimated from floor count";
-    case "class-default":
+    case "osm_levels":
+      return "From the floor count in OpenStreetMap";
+    case "default_class":
       return "Estimated from building type";
+    case "open-buildings-2.5d":
+    case "open_buildings":
+      return "Estimated from satellite (Open Buildings)";
     default:
-      return typeof src === "string" && src ? `Estimated (${src})` : "Basemap, often estimated";
+      return typeof src === "string" && src ? "Estimated" : "Basemap height, often estimated";
+  }
+}
+
+async function loadDemoArea(): Promise<typeof DEMO_FALLBACK> {
+  try {
+    const res = await fetch("/data/demo-area.json");
+    if (!res.ok) return DEMO_FALLBACK;
+    const j = (await res.json()) as { center?: LngLat; bbox?: [number, number, number, number] };
+    return j.center && j.bbox ? { center: j.center, bbox: j.bbox } : DEMO_FALLBACK;
+  } catch {
+    return DEMO_FALLBACK;
   }
 }
 
@@ -76,25 +95,43 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
   const cameraRequest = useStore((s) => s.cameraRequest);
   const selectedVertex = useStore((s) => s.selectedVertex);
   const { result, lastGood, fullRules, selectedDesign } = useFeasibility();
+  const { resolvedTheme } = useTheme();
+  const styleDarkRef = useRef<boolean | null>(null);
 
   // Map and drawing setup, once.
   useEffect(() => {
     if (!containerRef.current) return;
+    // next-themes sets the class before the app runs, so the first style already matches.
+    const startDark = document.documentElement.classList.contains("dark");
+    styleDarkRef.current = startDark;
     const map = new MlMap({
       container: containerRef.current,
-      style: STYLE_URL,
-      center: START_CENTER,
+      style: startDark ? STYLE_URLS.dark : STYLE_URLS.light,
+      center: DEMO_FALLBACK.center,
       zoom: 16.4,
       pitch: PITCH_3D,
       bearing: BEARING_3D,
       maxPitch: 75,
-      attributionControl: { compact: true },
+      attributionControl: { compact: true, customAttribution: ATTRIBUTION },
       canvasContextAttributes: { antialias: true },
     });
     mapRef.current = map;
+    let demoBox = DEMO_FALLBACK.bbox;
+    // Inside the demo area the site data replaces basemap buildings, so hide the basemap ones there.
+    const syncBasemapBuildings = () => {
+      if (!map.getLayer(LYR.baseBuildings)) return;
+      const c = map.getCenter();
+      const [w, s, e, n] = demoBox;
+      const m = DEMO_MARGIN_DEG;
+      const inside = c.lng > w - m && c.lng < e + m && c.lat > s - m && c.lat < n + m;
+      const on = useStore.getState().layers.neighbours && !inside;
+      map.setLayoutProperty(LYR.baseBuildings, "visibility", on ? "visible" : "none");
+    };
+    map.on("moveend", syncBasemapBuildings);
 
     map.on("load", async () => {
       addAppLayers(map);
+      applyTheme(map, startDark);
       map.addSource("gm-vertex", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       map.addLayer({
         id: "gm-vertex-selected",
@@ -166,6 +203,11 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
         s.setRoads(pick ? [pick] : []);
         s.setMode("editing");
         s.requestCamera("reset");
+        toast.success("Plot drawn", {
+          description: pick
+            ? `Facing ${pick.roadName ?? "the nearest road"}. Click another edge to change it.`
+            : "Now click the edge that faces the road.",
+        });
       });
 
       let frame = 0;
@@ -188,15 +230,22 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       setReady(true);
 
       // Demo area data is optional: the map works on basemap buildings without it.
-      const [buildings, roadsFc, zone] = await Promise.all([
+      const [area, buildings, roadsFc, zone] = await Promise.all([
+        loadDemoArea(),
         loadJson("/data/buildings.geojson"),
         loadJson("/data/roads.geojson"),
         loadJson("/data/zone-y8.geojson"),
       ]);
+      demoBox = area.bbox;
+      if (useStore.getState().ring.length < 3) map.jumpTo({ center: area.center });
+      syncBasemapBuildings();
       demoBuildingsRef.current = buildings;
       demoRoadsRef.current = demoRoadLines(roadsFc);
       if (buildings) setData(map, SRC.demoBuildings, buildings);
-      if (zone) setData(map, SRC.zone, zone);
+      if (zone) {
+        setData(map, SRC.zone, zone);
+        useStore.getState().setZone(zone);
+      }
     });
 
     // Picking: a click near a corner selects it; a click on an edge toggles it as a road edge.
@@ -250,7 +299,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       if (!f || useStore.getState().mode === "drawing") return onHover(null);
       const p = f.properties ?? {};
       const fromDemo = f.layer.id === LYR.demoBuildings;
-      const heightM = Number(fromDemo ? (p.height_m ?? p.height) : p.render_height) || 0;
+      const heightM = Number(fromDemo ? p.height : p.render_height) || 0;
       onHover({ x: e.point.x, y: e.point.y, heightM, source: heightSourceLabel(fromDemo ? p.height_source : null) });
     };
     for (const id of [LYR.baseBuildings, LYR.demoBuildings]) {
@@ -266,6 +315,24 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
     };
   }, [onHover]);
 
+  // Dark mode swaps the basemap style. The drawing tool and the effects pause during the swap.
+  useEffect(() => {
+    const map = mapRef.current;
+    const draw = drawRef.current;
+    const dark = resolvedTheme === "dark";
+    if (!ready || !map || !draw || resolvedTheme === undefined || dark === styleDarkRef.current) return;
+    styleDarkRef.current = dark;
+    setReady(false);
+    draw.stop();
+    featureIdRef.current = null;
+    swapStyle(map, dark, () => {
+      applyTheme(map, dark);
+      draw.start();
+      setReady(true);
+      map.fire("moveend");
+    });
+  }, [resolvedTheme, ready]);
+
   // Keyboard: Delete removes the selected corner; Escape leaves drawing.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -273,7 +340,10 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
       const s = useStore.getState();
       if ((e.key === "Delete" || e.key === "Backspace") && s.mode === "editing" && s.selectedVertex !== null) {
-        if (s.ring.length <= 3) return;
+        if (s.ring.length <= 3) {
+          toast.error("A plot needs at least 3 corners");
+          return;
+        }
         const next = s.ring.filter((_, i) => i !== s.selectedVertex);
         s.setRoads(remapRoads(s.ring, next, s.roads));
         s.setRing(next);
@@ -409,8 +479,8 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
     const vis = (on: boolean) => (on ? "visible" : "none");
     map.setLayoutProperty(LYR.envelope, "visibility", vis(layers.envelope));
     map.setLayoutProperty(LYR.envelopeFull, "visibility", vis(layers.envelope));
-    map.setLayoutProperty(LYR.baseBuildings, "visibility", vis(layers.neighbours));
     map.setLayoutProperty(LYR.demoBuildings, "visibility", vis(layers.neighbours));
+    map.fire("moveend");
   }, [layers, ready]);
 
   // Camera requests from the controls: frame the plot, top-down or in 3D.
