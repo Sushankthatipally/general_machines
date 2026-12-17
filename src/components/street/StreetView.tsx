@@ -30,7 +30,7 @@ interface Props {
   /** Opens the Real city 3D view instead (when there is no Street View here). */
   onOpenCity: () => void;
   /** Set while a panorama is on screen: reads the view as it is now, for an AI render. */
-  captureRef?: React.RefObject<(() => StreetCapture) | null>;
+  captureRef?: React.RefObject<(() => StreetCapture & { credit: string }) | null>;
   /** Shows a "Make it real (AI)" button that calls this. */
   onMakeReal?: () => void;
 }
@@ -183,27 +183,29 @@ export function StreetView({ ring: ringProp, roads: roadsProp, design, buildingT
 
   useEffect(() => sceneRef.current?.setDesignVisible(showDesign), [showDesign, pano]);
 
-  // Readable once the photo has loaded; throws when the building is off screen.
-  const canCapture = status.kind === "ready" && !tilesLoading;
-  useEffect(() => {
-    if (!captureRef) return;
-    captureRef.current = canCapture
-      ? () => {
-          const frames = sceneRef.current?.captureFrames();
-          if (!frames) throw new Error("not-ready");
-          return composeStreetCapture(frames.photo, frames.mask);
-        }
-      : null;
-    return () => {
-      captureRef.current = null;
-    };
-  }, [captureRef, canCapture]);
 
   const steps = pano ? stepLinks(pano.links, headingToPlot([pano.lng, pano.lat], ring)) : { left: null, right: null };
   const offset = pano ? plotOffset([pano.lng, pano.lat], ring) : null;
   const distance = offset ? Math.hypot(offset.east, offset.north) : 0;
   const roadName = pano?.links.find((l) => l.text)?.text;
   const date = formatPanoDate(pano?.date);
+
+  // Readable once the photo has loaded; throws when the building is off screen. The credit goes with the image.
+  const canCapture = status.kind === "ready" && !tilesLoading;
+  const credit = ["Google Maps", pano?.copyright, date && `image ${date}`].filter(Boolean).join(", ");
+  useEffect(() => {
+    if (!captureRef) return;
+    captureRef.current = canCapture
+      ? () => {
+          const frames = sceneRef.current?.captureFrames();
+          if (!frames) throw new Error("not-ready");
+          return { ...composeStreetCapture(frames.photo, frames.mask), credit };
+        }
+      : null;
+    return () => {
+      captureRef.current = null;
+    };
+  }, [captureRef, canCapture, credit]);
 
   const step = async (link: PanoLink | null) => {
     const ac = abortRef.current;
