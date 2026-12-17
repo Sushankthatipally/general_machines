@@ -622,6 +622,14 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
     };
   }, [onHover]);
 
+  // Nearby places, when the Nearby tab shows them on the map.
+  const contextPoints = useStore((s) => s.contextPoints);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    setData(map, SRC.context, contextPoints ?? { type: "FeatureCollection", features: [] });
+  }, [contextPoints, ready]);
+
   // The pin the user marked, as a marker, and a crosshair while placing one.
   const pin = useStore((s) => s.pin);
   const pinMode = useStore((s) => s.pinMode);

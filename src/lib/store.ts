@@ -84,6 +84,9 @@ interface State {
   pin: LngLat | null;
   /** Map editing tips: shown until the first edit ("auto"), or forced on or off. */
   editTips: "auto" | "show" | "hide";
+  /** Nearby places to draw on the map, from the Nearby tab's "show on map"; null when off. */
+  contextPoints: GeoJSON.FeatureCollection | null;
+  setContextPoints: (fc: GeoJSON.FeatureCollection | null) => void;
   /** The next map click drops the pin. */
   pinMode: boolean;
   /** Centre of the map view, kept up to date by the map. */
@@ -150,6 +153,8 @@ export const useStore = create<State>()((set, get) => ({
   ruleRequest: null,
   pin: null,
   pinMode: false,
+  contextPoints: null,
+  setContextPoints: (contextPoints) => set({ contextPoints }),
   editTips: "auto",
   mapCenter: null,
   zone: null,
@@ -211,7 +216,9 @@ export const useStore = create<State>()((set, get) => ({
     }
     // About 1 cm: the drawing tool rejects coordinates with more decimals than this, and share links keep 7.
     const ring = made.ring.map(([x, y]) => [round7(x), round7(y)] as LngLat);
-    get().applyInputs({ ring, roads: made.roads, ...(buildingType ? { buildingType } : {}) });
+    // An unnamed road still reads as a road ("Unnamed soi (6 m)"), not as "Edge 1".
+    const roads = made.roads.map((r) => ({ ...r, roadName: r.roadName ?? `Unnamed soi (${r.widthM} m)` }));
+    get().applyInputs({ ring, roads, ...(buildingType ? { buildingType } : {}) });
     set({ pin: null, selectedDesignId: null });
     return { ok: true, ...(road?.roadName ? { roadName: road.roadName } : {}), ...(road ? { roadWidthM: road.widthM } : {}) };
   },
