@@ -212,9 +212,15 @@ function towerPodiumIn(ctx: Context, inp: DesignInputs, regime: Regime): LocalDe
 
 /** Low-rise when that already reaches the floor area cap; otherwise high-rise if the frontage allows it. */
 function towerPodium(ctx: Context, inp: DesignInputs): LocalDesign {
-  const low = towerPodiumIn(ctx, inp, "low-rise");
   const highOk = inp.envelopes["high-rise"].available && inp.envelopes["high-rise"].slices.length > 0;
-  if (!highOk || low.totalFloorAreaSqm >= zoneCapSqm(ctx, inp.plotAreaSqm) - MIN_FLOOR_SQM) return low;
+  if (!highOk) return towerPodiumIn(ctx, inp, "low-rise");
+  const zoneCap = zoneCapSqm(ctx, inp.plotAreaSqm);
+  // Upper bound on low-rise floor area: the largest footprint on every floor under 23 m.
+  const lowFloors = Math.floor(regimeTop(inp, "low-rise") / ctx.assumptions.floorToFloorM);
+  const lowBound = maxFootprintSqm(inp.plotAreaSqm, zoneCap, ctx.buildingType) * lowFloors;
+  if (lowBound < zoneCap - MIN_FLOOR_SQM) return towerPodiumIn(ctx, inp, "high-rise");
+  const low = towerPodiumIn(ctx, inp, "low-rise");
+  if (low.totalFloorAreaSqm >= zoneCap - MIN_FLOOR_SQM) return low;
   const high = towerPodiumIn(ctx, inp, "high-rise");
   return high.totalFloorAreaSqm > low.totalFloorAreaSqm ? high : low;
 }
