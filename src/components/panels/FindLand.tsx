@@ -1,14 +1,18 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { LandPlot, X } from "lucide-react";
 import { parseLandQuery, type LandQuery } from "@/lib/landsearch/query";
 import { useLandSearch } from "@/lib/landsearch/state";
+import { useStore } from "@/lib/store";
 import type { LngLat } from "@/lib/types";
 import { OpenLandResults } from "../landsearch/OpenLandResults";
 import { EASE } from "../motion";
 import { fmt } from "./ui";
+
+/** A request made this recently still opens the search when the panel mounts late (the phone sheet's plot tab). */
+const REQUEST_FRESH_MS = 2000;
 
 /** Around the current plot's size: 0.8x to 1.25x of it. */
 const AROUND_LOW = 0.8;
@@ -79,7 +83,15 @@ function FindLandPanel({ initial, initialText, near, onClose }: { initial: LandQ
  * The button opens the search right here in the panel.
  */
 export function FindLand({ plotAreaSqm, near }: { plotAreaSqm?: number; near?: LngLat }) {
-  const [open, setOpen] = useState(false);
+  // Opens itself when asked from elsewhere (the real-city view), also if that ask came just before it mounted.
+  const [open, setOpen] = useState(() => Date.now() - useStore.getState().findLandRequest < REQUEST_FRESH_MS);
+  useEffect(
+    () =>
+      useStore.subscribe((s, prev) => {
+        if (s.findLandRequest && s.findLandRequest !== prev.findLandRequest) setOpen(true);
+      }),
+    [],
+  );
   const around = plotAreaSqm ? aroundArea(plotAreaSqm) : null;
   return (
     <div>

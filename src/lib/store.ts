@@ -102,6 +102,8 @@ interface State {
   mapCenter: LngLat | null;
   /** Asks the rules list to open and show one rule (and the phone sheet to switch to Rules). */
   ruleRequest: { id: string; at: number } | null;
+  /** When "Find open land" was asked for from elsewhere (the real-city view); the plot step opens its search. */
+  findLandRequest: number;
 
   setRing: (ring: LngLat[]) => void;
   setMode: (mode: DrawMode) => void;
@@ -132,6 +134,7 @@ interface State {
   setLayer: (key: keyof Layers, on: boolean) => void;
   requestCamera: (kind: "top" | "reset") => void;
   showRule: (id: string) => void;
+  requestFindLand: () => void;
   setPin: (pin: LngLat | null) => void;
   setPinMode: (on: boolean) => void;
   showEditTips: () => void;
@@ -172,6 +175,7 @@ export const useStore = create<State>()((set, get) => ({
   finishRequest: 0,
   cameraRequest: null,
   ruleRequest: null,
+  findLandRequest: 0,
   pin: null,
   pinMode: false,
   sunTime: null,
@@ -225,6 +229,7 @@ export const useStore = create<State>()((set, get) => ({
   setLayer: (key, on) => set((s) => ({ layers: { ...s.layers, [key]: on } })),
   requestCamera: (kind) => set({ cameraRequest: { kind, at: Date.now() } }),
   showRule: (id) => set({ ruleRequest: { id, at: Date.now() } }),
+  requestFindLand: () => set({ findLandRequest: Date.now() }),
   setPin: (pin) => set({ pin, pinMode: false }),
   setPinMode: (pinMode) => set({ pinMode }),
   showEditTips: () => set({ editTips: "show" }),

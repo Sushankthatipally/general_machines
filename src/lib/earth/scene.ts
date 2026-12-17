@@ -28,6 +28,14 @@ const ERROR_TARGET = 20;
 const CACHE_MIN_BYTES = 160 * 1024 * 1024;
 const CACHE_MAX_BYTES = 256 * 1024 * 1024;
 const MAX_PIXEL_RATIO = 2;
+/** With no plot, the view frames a square this many metres either side of the centre. */
+const AREA_HALF_M = 120;
+const AREA_VIEW = [
+  { x: -AREA_HALF_M, y: -AREA_HALF_M },
+  { x: AREA_HALF_M, y: -AREA_HALF_M },
+  { x: AREA_HALF_M, y: AREA_HALF_M },
+  { x: -AREA_HALF_M, y: AREA_HALF_M },
+];
 
 const RAY_TOP = 3000;
 /** Ground rays go down at the plot centre and at each corner pulled this far toward the centre. */
@@ -203,7 +211,9 @@ export class EarthScene {
    */
   resetView(): void {
     const g = this.ground ?? 0;
-    const { position, target } = fitView(this.footprint, this.topM, g, this.camera.fov, this.camera.aspect, this.facing);
+    // No plot yet: look over the streets around the centre instead of a close-up of one spot.
+    const fp = this.footprint.length >= 3 ? this.footprint : AREA_VIEW;
+    const { position, target } = fitView(fp, this.topM, g, this.camera.fov, this.camera.aspect, this.facing);
     this.camera.position.copy(position);
     this.camera.lookAt(target);
     this.camera.updateMatrixWorld();
