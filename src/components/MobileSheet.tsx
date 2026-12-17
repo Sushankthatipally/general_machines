@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { motion, type PanInfo } from "motion/react";
 import { useFeasibility } from "./use-feasibility";
 import { useStore } from "@/lib/store";
@@ -46,6 +46,17 @@ function PeekSummary() {
 export function MobileSheet() {
   const [snap, setSnap] = useState<Snap>("peek");
   const [tab, setTab] = useState<Tab>("designs");
+  // A tap on a "why" note elsewhere opens the Rules tab, tall enough to read the rule.
+  useEffect(
+    () =>
+      useStore.subscribe((s, prev) => {
+        if (s.ruleRequest && s.ruleRequest !== prev.ruleRequest) {
+          setTab("rules");
+          setSnap("full");
+        }
+      }),
+    [],
+  );
 
   const step = (dir: 1 | -1) => {
     const i = ORDER.indexOf(snap) + dir;

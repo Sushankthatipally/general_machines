@@ -225,7 +225,7 @@ function Suggestions() {
 
 const SETTLE_MS = 400;
 
-function Stat({ label, value, unit, note }: { label: string; value: string; unit?: string; note?: string }) {
+function Stat({ label, value, unit, note }: { label: string; value: string; unit?: string; note?: React.ReactNode }) {
   return (
     <div className="min-w-0 rounded-2xl border bg-card p-3">
       <p className="font-heading text-xl leading-tight font-extrabold tabular-nums">
@@ -233,7 +233,7 @@ function Stat({ label, value, unit, note }: { label: string; value: string; unit
         {unit && <span className="ml-1 text-xs font-semibold text-muted-foreground">{unit}</span>}
       </p>
       <p className="mt-0.5 text-xs text-muted-foreground">{label}</p>
-      {note && <p className="mt-1 text-[11px] leading-snug text-muted-foreground">{note}</p>}
+      {note && <div className="mt-1 text-[11px] leading-snug text-muted-foreground">{note}</div>}
     </div>
   );
 }
@@ -245,6 +245,21 @@ function Headline() {
   const m = shown.metrics;
   const high = m.regimeAvailable["high-rise"];
   const reason = shown.envelopes["high-rise"].unavailableReason;
+  const showRule = useStore.getState().showRule;
+  // When something other than FAR sets the cap, say what, and what FAR alone would allow.
+  const capRule = m.maxFloorAreaRuleId && m.maxFloorAreaRuleId !== "far" ? m.maxFloorAreaRuleId : null;
+  const capNote = capRule && m.maxFloorAreaReason && (
+    <button
+      type="button"
+      onClick={() => showRule(capRule)}
+      className="col-span-2 rounded-xl bg-muted/60 px-3 py-2 text-left text-xs leading-snug text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+    >
+      <span className="font-medium text-foreground">Why {fmt(m.maxFloorAreaSqm)} sqm: </span>
+      {m.maxFloorAreaReason}
+      {m.farCapSqm && m.farCapSqm > m.maxFloorAreaSqm ? ` FAR alone would allow ${fmt(m.farCapSqm)} sqm.` : ""}
+      <span className="ml-1 underline decoration-border underline-offset-2">See the rule</span>
+    </button>
+  );
   return (
     <section aria-labelledby="headline-h" className={result && !result.ok ? "opacity-45" : ""}>
       <h2 id="headline-h" className="mb-2 text-sm font-semibold">
@@ -253,6 +268,7 @@ function Headline() {
       <div className="grid grid-cols-2 gap-2">
         <Stat label="Max floor area" value={fmt(m.maxFloorAreaSqm)} unit="sqm" />
         <Stat label="Max height" value={fmt(m.maxHeightM, 1)} unit="m" />
+        {capNote}
         <Stat
           label="Open space needed"
           value={fmt(m.requiredOpenSpaceSqm)}

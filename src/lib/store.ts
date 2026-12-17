@@ -63,6 +63,8 @@ interface State {
   site: SiteIssues;
   /** Bumped to ask the map to move the camera. */
   cameraRequest: { kind: "top" | "reset"; at: number } | null;
+  /** Asks the rules list to open and show one rule (and the phone sheet to switch to Rules). */
+  ruleRequest: { id: string; at: number } | null;
 
   setRing: (ring: LngLat[]) => void;
   setMode: (mode: DrawMode) => void;
@@ -78,6 +80,7 @@ interface State {
   selectVertex: (i: number | null) => void;
   setLayer: (key: keyof Layers, on: boolean) => void;
   requestCamera: (kind: "top" | "reset") => void;
+  showRule: (id: string) => void;
   setZone: (zone: GeoJSON.FeatureCollection | null) => void;
   setIs3D: (is3D: boolean) => void;
   setOrbit: (orbit: boolean) => void;
@@ -106,6 +109,7 @@ export const useStore = create<State>()((set) => ({
   mapView: "auto",
   finishRequest: 0,
   cameraRequest: null,
+  ruleRequest: null,
   zone: null,
   is3D: true,
   orbit: false,
@@ -139,6 +143,7 @@ export const useStore = create<State>()((set) => ({
   selectVertex: (selectedVertex) => set({ selectedVertex }),
   setLayer: (key, on) => set((s) => ({ layers: { ...s.layers, [key]: on } })),
   requestCamera: (kind) => set({ cameraRequest: { kind, at: Date.now() } }),
+  showRule: (id) => set({ ruleRequest: { id, at: Date.now() } }),
   setZone: (zone) => set({ zone }),
   setIs3D: (is3D) => set({ is3D }),
   setOrbit: (orbit) => set({ orbit }),
