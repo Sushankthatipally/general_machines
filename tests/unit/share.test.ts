@@ -40,3 +40,9 @@ describe("share codes", () => {
     expect(decodeInput(bad)).toBeNull();
   });
 });
+
+describe("building types in links", () => {
+  it.each(["hotel", "mixed-use", "serviced-apartment", "office"] as const)("keeps %s", (t) => {
+    expect(decodeInput(encodeInput({ ...input, buildingType: t }))?.buildingType).toBe(t);
+  });
+});

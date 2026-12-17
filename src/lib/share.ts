@@ -2,6 +2,7 @@
  * Compact, URL-safe encoding of a PlotInput, for share links, the AR model URL and QR codes.
  * Owned by the controller. Shape: base64url(JSON) of a short-key object, versioned.
  */
+import { BUILDING_TYPES } from "./rules/y8";
 import type { BuildingTypeId, LngLat, PlotInput, RoadEdge, WidthSource } from "./types";
 
 const VERSION = 1;
@@ -40,7 +41,7 @@ export function encodeInput(input: PlotInput): string {
 }
 
 const SOURCES: WidthSource[] = ["osm-width", "osm-lanes", "road-class", "manual"];
-const TYPES: BuildingTypeId[] = ["condo", "office"];
+const TYPES: readonly BuildingTypeId[] = BUILDING_TYPES;
 
 /** Returns null for anything malformed. Never throws. */
 export function decodeInput(code: string): PlotInput | null {
