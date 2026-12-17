@@ -5,8 +5,10 @@ import { useTheme } from "next-themes";
 import { Building, Moon, Sun } from "lucide-react";
 import { useStore } from "@/lib/store";
 import type { Assumptions } from "@/lib/types";
-import { ChevronIcon, LogoMark } from "../icons";
-import { ringAreaSqm, zoneStatus } from "../map/geo";
+import { ChevronIcon, LogoMark, PenIcon, SparkIcon } from "../icons";
+import { centroid, ringAreaSqm, zoneStatus } from "../map/geo";
+import { loadSample } from "../map/MapOverlay";
+import { FindLand } from "./FindLand";
 import { useFeasibility } from "../use-feasibility";
 import { RoadEdges } from "./RoadEdges";
 import { TypePicker } from "./TypePicker";
@@ -49,9 +51,28 @@ function PlotSummary() {
   const site = useStore((s) => s.site);
   const showExisting = useStore((s) => s.layers.existing);
   const setLayer = useStore((s) => s.setLayer);
+  const setMode = useStore((s) => s.setMode);
+  const mapCenter = useStore((s) => s.mapCenter);
   const { ring, result } = useFeasibility();
   if (ring.length < 3) {
-    return <p className="text-sm text-muted-foreground">Draw your plot on the map, or try a sample plot.</p>;
+    return (
+      <div className="space-y-3">
+        <p className="text-sm text-muted-foreground">Draw your plot on the map, try a sample plot, or find open land of the size you want.</p>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setMode("drawing")}
+            className="inline-flex h-9 items-center gap-2 rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+          >
+            <PenIcon /> Draw your plot
+          </button>
+          <button type="button" onClick={loadSample} className="inline-flex h-9 items-center gap-2 rounded-full border px-4 text-sm transition-colors hover:bg-muted">
+            <SparkIcon /> Try a sample plot
+          </button>
+        </div>
+        <FindLand near={mapCenter ?? undefined} />
+      </div>
+    );
   }
   const area = result?.ok ? result.metrics.plotAreaSqm : ringAreaSqm(ring);
   const z = zoneStatus(ring, zone);
@@ -89,6 +110,7 @@ function PlotSummary() {
           />
         </label>
       )}
+      <FindLand plotAreaSqm={area} near={centroid(ring)} />
     </div>
   );
 }
