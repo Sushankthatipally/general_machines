@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { APICallError, NoImageGeneratedError } from "ai";
 import { computeFeasibility } from "@/lib/engine";
+import { renderFacts } from "@/lib/render/facts";
 import { buildRenderPrompt, massingParts } from "@/lib/render/prompt";
 import { MAX_BODY_BYTES, MAX_IMAGE_BYTES, MAX_MASK_BYTES, nearestAspectRatio, parseMask, parseSnapshot, renderErrorCode } from "@/lib/render/request";
 import { encodeInput } from "@/lib/share";
@@ -154,6 +155,35 @@ describe("render prompt by building type", () => {
   it("does not mention teal or rooms for a condo", () => {
     const text = buildRenderPrompt({ design: designs[0], input: plot, source: "map" });
     expect(text).not.toMatch(/teal|guest rooms/);
+  });
+});
+
+describe("figures beside the render", () => {
+  const value = (facts: { label: string; value: string }[], label: string) => facts.find((f) => f.label === label)?.value;
+
+  it("shows the type, floors, height, floor area, units and road of the design", () => {
+    const d = designs[0];
+    const facts = renderFacts(d, plot);
+    expect(value(facts, "Building type")).toBe("Condo");
+    expect(value(facts, "Floors")).toBe(String(d.floors.length));
+    expect(value(facts, "Height")).toBe(`${+d.heightM.toFixed(1)} m`);
+    expect(value(facts, "Floor area")).toBe(`${Math.round(d.totalFloorAreaSqm).toLocaleString("en-US")} sqm`);
+    expect(value(facts, "Units")).toBe(d.units.toLocaleString("en-US"));
+    expect(value(facts, "Road")).toBe("Sukhumvit Soi 31, 30 m wide");
+  });
+
+  it("counts rooms for a hotel and no units for an office", () => {
+    for (const [type, has, hasNot] of [
+      ["hotel", "Rooms", "Units"],
+      ["office", "Floor area", "Units"],
+    ] as const) {
+      const inp = { ...plot, buildingType: type };
+      const r = computeFeasibility(inp);
+      if (!r.ok) throw new Error("fixture plot should compute");
+      const facts = renderFacts(r.designs[0], inp);
+      expect(value(facts, has)).toBeDefined();
+      expect(value(facts, hasNot)).toBeUndefined();
+    }
   });
 });
 

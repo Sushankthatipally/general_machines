@@ -12,6 +12,7 @@ import {
   type CapturedView,
   type StreetCapture,
 } from "@/lib/render/capture";
+import { renderFacts } from "@/lib/render/facts";
 import type { RenderSource } from "@/lib/render/request";
 import { encodeInput } from "@/lib/share";
 import { useStore } from "@/lib/store";
@@ -232,7 +233,7 @@ function RenderModal({ design, input, onClose }: { design: Design; input: PlotIn
         role="dialog"
         aria-modal="true"
         aria-label={`Real-life view of ${design.name}`}
-        className="flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-2xl border border-border bg-card text-card-foreground shadow-xl sm:rounded-2xl"
+        className="flex max-h-[92dvh] w-full max-w-3xl flex-col lg:max-w-5xl overflow-hidden rounded-t-2xl border border-border bg-card text-card-foreground shadow-xl sm:rounded-2xl"
         initial={reduce ? false : { y: 24, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         exit={reduce ? { opacity: 0 } : { y: 24, opacity: 0 }}
@@ -260,6 +261,8 @@ function RenderModal({ design, input, onClose }: { design: Design; input: PlotIn
           </div>
         </header>
 
+        <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {tab === "ai" && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2">
             <Segmented label="Make real from" options={SOURCES} value={source} onChange={pickSource} />
@@ -339,6 +342,9 @@ function RenderModal({ design, input, onClose }: { design: Design; input: PlotIn
             </div>
           )}
         </div>
+        </div>
+        <Facts design={design} input={input} />
+        </div>
 
         <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3">
           <p className="text-xs text-muted-foreground">
@@ -359,6 +365,23 @@ function RenderModal({ design, input, onClose }: { design: Design; input: PlotIn
         </footer>
       </motion.div>
     </motion.div>
+  );
+}
+
+/** The live plot figures beside the picture: below it on phones, to its right on wide screens. */
+function Facts({ design, input }: { design: Design; input: PlotInput }) {
+  return (
+    <aside aria-label="This design" className="shrink-0 border-t border-border px-4 py-3 lg:w-60 lg:border-t-0 lg:border-l lg:py-4">
+      <h3 className="mb-2 text-xs font-medium tracking-wide text-muted-foreground uppercase max-lg:sr-only">This design</h3>
+      <dl className="grid grid-cols-3 gap-x-3 gap-y-2 text-sm lg:grid-cols-1">
+        {renderFacts(design, input).map((f) => (
+          <div key={f.label} className={f.label.startsWith("Road") ? "col-span-3 lg:col-span-1" : undefined}>
+            <dt className="text-xs text-muted-foreground">{f.label}</dt>
+            <dd className="font-medium tabular-nums">{f.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </aside>
   );
 }
 
