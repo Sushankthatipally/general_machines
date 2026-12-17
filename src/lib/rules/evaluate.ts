@@ -216,7 +216,11 @@ function breakpoints(ctx: Context, top: number): number[] {
       hs.push(2 * (fr.widthM + d));
     }
   }
-  for (let h = 1; h < top; h++) hs.push(h);
+  // 1 m steps until a road height plane can start to bite (2 x road width), 2 m above.
+  // Each slice holds the plate at the top of its interval, so wider steps only make the
+  // stair more conservative; designs still clip to the exact plate at every floor.
+  const slopeStart = isOn(ctx, "road-height") && ctx.frontages.length ? 2 * Math.min(...ctx.frontages.map((fr) => fr.widthM)) : top;
+  for (let h = 1; h < top; h += h < slopeStart ? 1 : 2) hs.push(h);
   hs.push(top);
   return [...new Set(hs.filter((h) => h > 0 && h <= top).map((h) => Math.round(h * 1000) / 1000))].sort((a, b) => a - b);
 }

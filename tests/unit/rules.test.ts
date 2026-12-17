@@ -191,3 +191,24 @@ describe("verified corrections", () => {
     expect(tower.parkingSpaces).toBe(Math.max(tower.units, Math.ceil(tower.totalFloorAreaSqm / 120)));
   });
 });
+
+describe("envelope slices", () => {
+  it("every slice lies inside the exact plate over its whole height interval", async () => {
+    const { buildEnvelope, frontageStatus } = await import("@/lib/rules/evaluate");
+    const { subtractShapes } = await import("@/lib/geometry/shape");
+    for (const roads of [[{ edgeIndex: 0, widthM: 30 }], [{ edgeIndex: 0, widthM: 30 }, { edgeIndex: 1, widthM: 4 }], [{ edgeIndex: 0, widthM: 8 }]]) {
+      const ctx = ctxFor(SQ40, roads);
+      const slicers = makeSlicers(ctx);
+      for (const regime of ["low-rise", "high-rise"] as const) {
+        const env = buildEnvelope(ctx, regime, slicers[regime], frontageStatus(ctx));
+        env.slices.forEach((s, i) => {
+          const next = env.slices[i + 1]?.heightM ?? env.maxHeightM;
+          for (let h = s.heightM; h < next; h += 0.25) {
+            const exact = slicers[regime](h, { buildingTopM: regime === "high-rise" ? Math.max(h, 23) : h });
+            expect(shapeArea(subtractShapes(s.shape, exact))).toBeLessThan(0.05);
+          }
+        });
+      }
+    }
+  });
+});
