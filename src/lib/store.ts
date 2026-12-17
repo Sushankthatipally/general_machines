@@ -286,6 +286,10 @@ export const useStore = create<State>()((set, get) => ({
         next.buildingType = partial.buildingType;
         next.typeChosenByUser = true;
         next.autoTypePending = false;
+      } else if (partial.ring && partial.ring.length >= 3) {
+        // A new plot without a type (open land "Use this plot", for example) gets the best-fit default.
+        next.typeChosenByUser = false;
+        next.autoTypePending = true;
       }
       if (partial.disabledRules) next.disabledRules = [...partial.disabledRules];
       if (partial.assumptions) next.assumptions = { ...s.assumptions, ...partial.assumptions };
