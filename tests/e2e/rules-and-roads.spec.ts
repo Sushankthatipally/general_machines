@@ -11,7 +11,7 @@ test("switching off the side setback shows the ignored banner and grows the enve
 
   await page.getByRole("switch", { name: "Apply Side and rear setback" }).click();
   await expect(page.getByText("1 rule ignored: results are not a legal envelope")).toBeVisible();
-  await expect(page.getByText("Ignored by you").first()).toBeVisible();
+  await expect(page.locator("li[id^=rule-]").filter({ hasText: "Side and rear setback" })).toContainText("Ignored");
 
   await expect.poll(async () => (await readCards(page)).find((c) => c.reference)!.floorArea).toBeGreaterThan(ref.floorArea);
 
@@ -63,6 +63,6 @@ test("switching building type and back keeps rule toggles", async ({ page }) => 
   await openPreset(page, "wide-road");
   await page.getByRole("switch", { name: "Apply Side and rear setback" }).click();
   await page.getByRole("radio", { name: /Office/ }).click();
-  await page.getByRole("radio", { name: /Condominium/ }).click();
+  await page.getByRole("radio", { name: /Condo/ }).click();
   await expect(page.getByText("1 rule ignored: results are not a legal envelope")).toBeVisible();
 });

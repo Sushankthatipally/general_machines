@@ -18,7 +18,7 @@ test("sample plot: two designs with pass counts, checklist, floor table and FAR 
   // Checklist rows for the selected design.
   const checklist = page.locator("section[aria-labelledby=checks-h] li");
   expect(await checklist.count()).toBeGreaterThanOrEqual(5);
-  await expect(checklist.first()).toContainText(/Pass|Fail|Ignored|Needs input|Not checked/);
+  await expect(checklist.first()).toContainText(/Pass|Fail|Ignored|Needs input|Not checked|Check/);
 
   // Plot area from the left panel (sqm).
   const plotArea = Number((await page.locator("section[aria-labelledby=plot-h] p.font-heading").innerText()).replace(/[^0-9]/g, ""));

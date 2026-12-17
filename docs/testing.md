@@ -8,14 +8,14 @@ End-to-end tests use Playwright against a running build. Unit tests (engine, rul
 # one time: the headless browser goes into node_modules, not the system
 PLAYWRIGHT_BROWSERS_PATH=0 pnpm exec playwright install chromium --only-shell
 
-# local production build (builds and starts on port 3100)
-PLAYWRIGHT_BROWSERS_PATH=0 pnpm test:e2e
+# local production build (builds and starts on port 3100); NEXT_PUBLIC_CHAT=1 turns the chat dock on
+NEXT_PUBLIC_CHAT=1 PLAYWRIGHT_BROWSERS_PATH=0 pnpm test:e2e
 
 # the live site (starts nothing locally)
 PLAYWRIGHT_BROWSERS_PATH=0 SMOKE_URL=https://plotline.sushank.dev pnpm test:e2e
 ```
 
-Use at most 2 workers against the live site. The shared rate limiter in front of it answers 429 when several browsers load the page at once, and the helpers ignore that one console message.
+Playwright reuses whatever is already listening on port 3100, so stop an old local server before a run or you will test stale code. The live site no longer refuses script files (fixed 17 Dec); the helpers still print any 429 URL they see. For a clean frame count run `stress` with `--workers=1`.
 
 ## What is covered
 
@@ -27,6 +27,7 @@ Use at most 2 workers against the live site. The shared rate limiter in front of
 | `drawing.spec.ts` | draw a square and an L with real pointer clicks; fewer than 3 corners; drag a corner and the numbers change with no reload; bow tie by drawing and by dragging; clear and redraw; clockwise and counter-clockwise; very thin plot; collinear corners |
 | `rules-and-roads.spec.ts` | side setback off shows the ignored banner and grows the envelope; road width 8 m; road width 0, 8, 12.5, 500, empty, -5, 1e2; unmark the road edge; toggles survive a type switch |
 | `share-and-mobile.spec.ts` | share link round trip; junk `?p` values; 390 x 844 bottom sheet tabs and no sideways scroll |
+| `types-and-chat.spec.ts` | five-type picker; "What you could build here" rows switch the type and show Fits, Fails or Blocked; hotel, mixed-use and serviced-apartment links survive a reload; chat dock opens with suggestion cards, answers one and closes (skipped when the build has no chat) |
 | `api.spec.ts` | `/api/health`; `/api/ar` gives a GLB for every design and scale, 400 for junk |
 | `stress.spec.ts` | 10 s of corner drags and road edits, and 10 s of type, design and rule toggles: no console errors, frame times measured with `requestAnimationFrame` |
 
@@ -45,7 +46,7 @@ Found while writing the suite, 17 Dec:
 4. **Switching off the front or side setback can change nothing.** On a high-rise plot the 6 m clearance rule is stricter, so the switch has no visible effect and the row still says "Ignored by you". Not a bug in the numbers, but it can look like the switch is broken. The test uses the narrow soi plot, where the side setback grows the envelope from 8,296 to 9,036 sqm.
 5. **Frame stalls while dragging a corner.** In headless Chrome (software drawing) 10 s of corner drags gave 4 to 5 frames over 200 ms, the longest 430 to 570 ms, about 12 frames a second. Toggling type, design and rules gave 0 to 1 over 200 ms. A real GPU will be better, so this needs a check in a real browser.
 6. **Very long links get a proxy error page.** A `?p` code over about 4,000 characters gets a plain nginx 414 page on the live site instead of the app. Harmless.
-7. **The live rate limiter refuses script files during a normal page load.** With 3 parallel browsers, about 10 files under `/_next/static/` (and the two fonts) got a 429, and the page never came alive: the server HTML shows but nothing responds, and a share link shows the empty state. Static files should be outside the limit. The helpers print each refused URL. Keep the test workers at 2 or fewer on the live site.
+7. **The live rate limiter refuses script files during a normal page load.** With 3 parallel browsers, about 10 files under `/_next/static/` (and the two fonts) got a 429, and the page never came alive: the server HTML shows but nothing responds, and a share link shows the empty state. Static files should be outside the limit. The helpers print each refused URL. Fixed in the nginx config; a 3 worker live run now sees none.
 
 Test problems that were mine, kept here so they are not repeated:
 
@@ -60,4 +61,4 @@ Odd but probably intended: the tower with podium on a very large plot on a 6 m r
 
 ## Last result
 
-Local production build: 57 of 57 pass. See the commit message and the lead's report for the live run.
+17 Dec, merged build: local production build 65 of 65 pass with chat on; live 63 pass, 1 skipped (a very long link the proxy refuses), 2 timing failures under 3 parallel workers that pass when run alone (phone map load, frame stalls). Zero 429s on live.

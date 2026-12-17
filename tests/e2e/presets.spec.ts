@@ -45,7 +45,9 @@ test("office on a 12.5 m road is capped at 2,000 sqm", async ({ page }) => {
   await openPreset(page, "office-12m");
   expect(await headlineNum(page, "Max floor area")).toBe(2000);
   for (const d of await readDesigns(page)) expect(d.floorArea).toBeLessThanOrEqual(2000);
-  await expect(page.getByText(/max 2,000 sqm on a 12.5 m road/).first()).toBeVisible();
+  const row = page.locator("section[aria-labelledby=checks-h] li").filter({ hasText: "Office size by road width" });
+  await expect(row).toContainText("/ 2,000 sqm");
+  await expect(row).toContainText("Pass");
 });
 
 test("corner plot: two road edges, the wider road rule is listed", async ({ page }) => {
@@ -68,6 +70,6 @@ test("preset input survives a switch to office and back", async ({ page }) => {
   await openInput(page, p.input);
   const before = await readDesigns(page);
   await page.getByRole("radio", { name: /Office/ }).click();
-  await page.getByRole("radio", { name: /Condominium/ }).click();
+  await page.getByRole("radio", { name: /Condo/ }).click();
   expect((await readDesigns(page)).map((d) => d.floorArea)).toEqual(before.map((d) => d.floorArea));
 });
