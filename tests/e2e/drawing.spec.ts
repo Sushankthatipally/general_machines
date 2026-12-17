@@ -92,7 +92,8 @@ test("a bow tie made by dragging a corner is flagged, and any last good result i
   expect(alerts).toContain("The plot outline crosses itself");
   // The last valid result stays on screen, dimmed and not clickable, while the shape is invalid.
   if ((await page.getByRole("region", { name: "Concept designs" }).count()) > 0) {
-    await expect(page.getByRole("region", { name: "Concept designs" })).toHaveAttribute("aria-disabled", "true");
+    const region = page.getByRole("region", { name: "Concept designs" });
+    await expect.poll(() => region.evaluate((el) => el.hasAttribute("inert") || el.getAttribute("aria-disabled") === "true")).toBe(true);
   }
   expect(errors).toEqual([]);
 });
