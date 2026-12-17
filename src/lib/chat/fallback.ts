@@ -9,9 +9,10 @@ import { PERMITS_NOTE, permitsFor } from "../permits";
 import { RULES, USES, Y8 } from "../rules/y8";
 import type { Design, EngineResult, PlotInput, RuleId } from "../types";
 import { m, n0 } from "./format";
+import { parsePlotSize, plotAnswer, type PlotProposal } from "./plot-request";
 import { whatIf, type InputChange } from "./what-if";
 
-export type ChipId = "why-height" | "floor-area" | "road-what-if" | "more-units" | "permits";
+export type ChipId = "why-height" | "floor-area" | "road-what-if" | "more-units" | "permits" | "make-plot";
 
 export interface Chip {
   id: ChipId;
@@ -22,6 +23,8 @@ export interface Answer {
   text: string;
   /** A change the user can apply with one click. */
   proposal?: InputChange;
+  /** A new plot the user can make with one click. */
+  plot?: PlotProposal;
 }
 
 const RULE_IDS = new Set(RULES.map((r) => r.id));
@@ -44,7 +47,19 @@ const COMPARE_LABEL = {
   none: "Which design gives more floor area?",
 } as const;
 
-export function suggestionChips(input: PlotInput | null): Chip[] {
+/**
+ * With no plot, the chips make one (answered by code, never the model). With a plot, they ask about it.
+ * "here" means the middle of the map; with a pin dropped they say "at your pin".
+ */
+export function suggestionChips(input: PlotInput | null, opts: { hasPin?: boolean } = {}): Chip[] {
+  if (!input) {
+    const here = opts.hasPin ? "at your pin" : "here";
+    return [
+      { id: "make-plot", label: `Make a 1 rai plot ${here}` },
+      { id: "make-plot", label: `Make a 40 x 30 m plot ${here}` },
+      { id: "make-plot", label: `What can I build on 2 rai ${here}?` },
+    ];
+  }
   return [
     { id: "why-height", label: "Why can't I build higher?" },
     { id: "floor-area", label: "What limits the floor area?" },
@@ -57,6 +72,7 @@ export function suggestionChips(input: PlotInput | null): Chip[] {
 /** Maps a typed question to the closest chip, for when the AI is unavailable. */
 export function matchChip(text: string): ChipId | null {
   const t = text.toLowerCase();
+  if (/\b(make|draw|create|add|give me|start)\b.*\bplot\b/.test(t) || (parsePlotSize(t) && /\b(rai|plot)\b|ไร่/.test(t))) return "make-plot";
   if (/permit|approv|licen[cs]e|\beia\b|register|registration|agenc/.test(t)) return "permits";
   if (/what if|wider|narrower|road (were|was|is) \d/.test(t)) return "road-what-if";
   if (/floor area|gfa|\bfar\b|floor space/.test(t)) return "floor-area";
@@ -176,5 +192,7 @@ export function fallbackAnswer(id: ChipId, input: PlotInput, result: EngineResul
       return moreUnits(input, result);
     case "permits":
       return permits(input, result, designId);
+    case "make-plot":
+      return plotAnswer(question ?? "", false);
   }
 }
