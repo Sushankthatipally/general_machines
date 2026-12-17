@@ -299,7 +299,7 @@ export class EarthScene {
       if (this.ground === null && visible > 0) this.probeGround();
       if (!this.firstShown && visible > 0) {
         this.firstShown = true;
-        console.info(`[photoreal] first tiles on screen after ${Math.round(performance.now() - this.started)} ms (${loaded} loaded)`);
+        devLog(`first tiles on screen after ${Math.round(performance.now() - this.started)} ms (${loaded} loaded)`);
       }
       const list = this.tiles.getAttributions([]) as { type: string; value: unknown }[];
       const text = list
@@ -434,7 +434,7 @@ export class EarthScene {
     const { loaded, failed, visible, active } = this.stats();
     const size = this.renderer.getSize(new THREE.Vector2());
     this.container.dataset.tilesVisible = String(visible);
-    console.info(`[photoreal] ${Math.round(performance.now() - this.started)} ms: tiles loaded ${loaded}, visible ${visible}, active ${active}, failed ${failed}, canvas ${size.x}x${size.y}, ground ${this.ground === null ? "not found" : "found"}`);
+    devLog(`${Math.round(performance.now() - this.started)} ms: tiles loaded ${loaded}, visible ${visible}, active ${active}, failed ${failed}, canvas ${size.x}x${size.y}, ground ${this.ground === null ? "not found" : "found"}`);
   };
 
   private onLoadError = (e: { tile: unknown; url: string | URL }): void => {
@@ -443,6 +443,11 @@ export class EarthScene {
       this.cb.onError("Google did not send the 3D tiles. The key may be wrong, the Map Tiles API off, or this site not allowed for the key.");
     }
   };
+}
+
+/** Loading notes for the developer console; silent in production. */
+function devLog(message: string): void {
+  if (process.env.NODE_ENV !== "production") console.info(`[photoreal] ${message}`);
 }
 
 /** Outward direction (scene x, z) from the plot centre through the middle of a road edge. */
