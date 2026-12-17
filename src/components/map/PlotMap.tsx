@@ -87,6 +87,46 @@ async function loadDemoArea(): Promise<typeof DEMO_FALLBACK> {
   }
 }
 
+/** Frames the current plot: top-down for "top", the usual 3D angle otherwise. */
+function fitPlot(map: MlMap, kind: "top" | "reset") {
+  const r = useStore.getState().ring;
+  if (r.length < 3) return;
+  const lngs = r.map((p) => p[0]);
+  const lats = r.map((p) => p[1]);
+  const { width, height } = map.getCanvas().getBoundingClientRect();
+  const pad = Math.round(Math.min(width, height) * 0.3);
+  map.fitBounds(
+    [
+      [Math.min(...lngs), Math.min(...lats)],
+      [Math.max(...lngs), Math.max(...lats)],
+    ],
+    {
+      padding: pad,
+      pitch: kind === "top" ? 0 : PITCH_3D,
+      bearing: kind === "top" ? 0 : BEARING_3D,
+      maxZoom: 18.6,
+      duration: 900,
+      easing: EASE_OUT,
+    },
+  );
+}
+
+/**
+ * A fit the user asked for (sample plot, restored link, Fit buttons) that has not yet been seen to land.
+ * Cleared once the plot is confirmed on screen, so a later pan by the user is never undone.
+ */
+let pendingFit: "top" | "reset" | null = null;
+
+/** Fits the plot again if a requested fit was cut short and the plot centre is off screen. */
+function ensurePlotInView(map: MlMap) {
+  const r = useStore.getState().ring;
+  if (!pendingFit || r.length < 3 || map.isMoving()) return;
+  const p = map.project(centroid(r));
+  const { width, height } = map.getCanvas().getBoundingClientRect();
+  if (p.x > 0 && p.y > 0 && p.x < width && p.y < height) pendingFit = null;
+  else fitPlot(map, pendingFit);
+}
+
 export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) => void }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MlMap | null>(null);
@@ -151,6 +191,10 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
     // Zoom, tilt and a compass; clicking the compass turns the map back to north and flat.
     map.addControl(new NavigationControl({ visualizePitch: true, showCompass: true, showZoom: true }), "top-right");
     map.on("pitchend", () => useStore.getState().setIs3D(map.getPitch() > 5));
+    // A move the user starts (drag, scroll, pinch) cancels any pending automatic fit.
+    map.on("movestart", (e) => {
+      if ((e as { originalEvent?: Event }).originalEvent) pendingFit = null;
+    });
 
     // Touch: pinch zooms, twist turns, two fingers dragged up or down tilt.
     map.touchZoomRotate.enable();
@@ -349,6 +393,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       }
       demoBox = area.bbox;
       if (useStore.getState().ring.length < 3) map.jumpTo({ center: area.center });
+      else ensurePlotInView(map);
       syncBasemapBuildings();
       demoBuildingsRef.current = buildings;
       demoRoadsRef.current = demoRoadLines(roadsFc);
@@ -486,6 +531,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       draw.start();
       setReady(true);
       map.fire("moveend");
+      ensurePlotInView(map);
     });
   }, [resolvedTheme, mapView, ready]);
 
@@ -715,23 +761,22 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
     const map = mapRef.current;
     if (!ready || !map || !cameraRequest) return;
     const r = useStore.getState().ring;
-    const pitch = cameraRequest.kind === "top" ? 0 : PITCH_3D;
-    const bearing = cameraRequest.kind === "top" ? 0 : BEARING_3D;
     if (r.length < 3) {
-      map.easeTo({ pitch, bearing, duration: 700, easing: EASE_OUT });
+      const top = cameraRequest.kind === "top";
+      map.easeTo({ pitch: top ? 0 : PITCH_3D, bearing: top ? 0 : BEARING_3D, duration: 700, easing: EASE_OUT });
       return;
     }
-    const lngs = r.map((p) => p[0]);
-    const lats = r.map((p) => p[1]);
-    const { width, height } = map.getCanvas().getBoundingClientRect();
-    const pad = Math.round(Math.min(width, height) * 0.3);
-    map.fitBounds(
-      [
-        [Math.min(...lngs), Math.min(...lats)],
-        [Math.max(...lngs), Math.max(...lats)],
-      ],
-      { padding: pad, pitch, bearing, maxZoom: 18.6, duration: 900, easing: EASE_OUT },
-    );
+    pendingFit = cameraRequest.kind;
+    fitPlot(map, cameraRequest.kind);
+    // If anything interrupts the fly (style swap, data loading, a late layer), check again once the map settles.
+    const check = () => {
+      ensurePlotInView(map);
+      if (!pendingFit) map.off("idle", check);
+    };
+    map.on("idle", check);
+    return () => {
+      map.off("idle", check);
+    };
   }, [cameraRequest, ready]);
 
   return (
