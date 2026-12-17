@@ -743,6 +743,22 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
     return useLandSearch.subscribe(draw);
   }, [ready]);
 
+  // Phones: keep the plot in the strip of map above the results sheet. The padding also applies to
+  // later camera moves (fit plot, fly to), so they centre in the visible part too.
+  const sheetInset = useStore((s) => s.sheetInsetPx);
+  const appliedInsetRef = useRef(0);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !styleOkRef.current || !map || sheetInset === appliedInsetRef.current) return;
+    appliedInsetRef.current = sheetInset;
+    const r = useStore.getState().ring;
+    map.easeTo({
+      padding: { top: 0, right: 0, left: 0, bottom: sheetInset },
+      ...(r.length >= 3 ? { center: centroid(r) } : {}),
+      duration: 400,
+    });
+  }, [sheetInset, ready]);
+
   // Place search and the chat ask the map to fly somewhere: go there and drop a pin. A target set before
   // the map was ready (a quick search on load) is taken as soon as it is.
   const lastGotoRef = useRef(0);

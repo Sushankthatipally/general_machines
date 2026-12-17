@@ -47,8 +47,8 @@ export function App() {
           <main
             className={
               mobile
-                ? "fixed inset-0 overflow-hidden"
-                : "relative order-first h-[70vh] min-h-[420px] min-w-0 shrink-0 overflow-hidden min-[1280px]:order-none min-[1280px]:h-full min-[1280px]:flex-1 min-[1280px]:shrink"
+                ? "@container/map fixed inset-0 overflow-hidden"
+                : "@container/map relative order-first h-[70vh] min-h-[420px] min-w-0 shrink-0 overflow-hidden min-[1280px]:order-none min-[1280px]:h-full min-[1280px]:flex-1 min-[1280px]:shrink"
             }
             style={{ "--map-bottom-inset": mobile ? `${SHEET_PEEK_PX}px` : "0px" } as React.CSSProperties}
             data-mobile={mobile ? "" : undefined}

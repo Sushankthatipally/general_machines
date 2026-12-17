@@ -194,7 +194,8 @@ export function DesignsTab() {
 
 export function ResultsPanel() {
   return (
-    <aside className="w-full shrink-0 overflow-y-auto border-t bg-background/80 p-5 min-[1280px]:w-[400px] min-[1280px]:border-t-0 min-[1280px]:border-l">
+    // Bottom padding keeps the last rows clear of the floating chat button.
+    <aside className="w-full shrink-0 overflow-y-auto border-t bg-background/80 p-5 pb-24 min-[1280px]:w-[400px] min-[1280px]:border-t-0 min-[1280px]:border-l">
       <DesignsTab />
     </aside>
   );

@@ -91,18 +91,19 @@ export function DrawToolbar() {
             <PenIcon /> {t(hasPlot ? "ui.redraw" : "ui.drawYourPlot")}
           </button>
           {!hasPlot && (
-            <button type="button" className={`${btn} hover:bg-muted`} onClick={loadSample}>
-              <SparkIcon /> {t("inputs.trySample")}
+            <button type="button" className={`${btn} hover:bg-muted @max-[52rem]/map:px-3`} onClick={loadSample} title={t("inputs.trySample")}>
+              <SparkIcon /> <span className="@max-[52rem]/map:sr-only">{t("inputs.trySample")}</span>
+            </button>
+          )}
+          {/* Copy link and Clear plot are icon only on phones and when the map is narrow (desktop between the two panels), so the bar stays one row. */}
+          {hasPlot && (
+            <button type="button" className={`${btn} hover:bg-muted max-sm:px-3 @max-[52rem]/map:px-3`} onClick={copyLink} aria-label={t("ui.copyLink")} title={t("ui.copyLink")}>
+              <Link2 size={16} aria-hidden="true" /> <span className="max-sm:sr-only @max-[52rem]/map:sr-only">{t("ui.copyLink")}</span>
             </button>
           )}
           {hasPlot && (
-            <button type="button" className={`${btn} hover:bg-muted max-sm:px-3`} onClick={copyLink} aria-label={t("ui.copyLink")}>
-              <Link2 size={16} aria-hidden="true" /> <span className="max-sm:sr-only">{t("ui.copyLink")}</span>
-            </button>
-          )}
-          {hasPlot && (
-            <button type="button" className={`${btn} hover:bg-muted max-sm:px-3`} onClick={clearPlot} aria-label={t("ui.clearPlot")}>
-              <TrashIcon /> <span className="max-sm:sr-only">{t("ui.clearPlot")}</span>
+            <button type="button" className={`${btn} hover:bg-muted max-sm:px-3 @max-[52rem]/map:px-3`} onClick={clearPlot} aria-label={t("ui.clearPlot")} title={t("ui.clearPlot")}>
+              <TrashIcon /> <span className="max-sm:sr-only @max-[52rem]/map:sr-only">{t("ui.clearPlot")}</span>
             </button>
           )}
         </>
