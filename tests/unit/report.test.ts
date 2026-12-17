@@ -1,4 +1,6 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { landValue, proForma, defaultAssumptions as moneyDefaults, type ValueData } from "@/lib/value";
 import { computeFeasibility } from "@/lib/engine";
 import {
   buildReport,
@@ -6,6 +8,7 @@ import {
   envelopeOutline,
   mainEdge,
   mergeSpans,
+  moneySummary,
   plotTitle,
   raiNganWah,
   shortCite,
@@ -214,5 +217,45 @@ describe("report: buildReport", () => {
     expect(rep.ignoredRules).toEqual(["Side and rear setback"]);
     expect(rep.rules.find((x) => x.id === "side-setback")?.status).toBe("ignored");
     expect(rep.assumptions.find((a) => a.label === "Floor to floor height")?.value).toBe("3.5 m");
+  });
+});
+
+describe("report: land and money", () => {
+  const data = JSON.parse(readFileSync("public/data/land-value.json", "utf8")) as ValueData;
+  const rated = data.roads[0];
+
+  it("prices the selected design with the default assumptions, like the app panel", () => {
+    const i = input(SQ40, [named(0, 12, rated.nameEn)]);
+    const r = ok(i);
+    const d = r.designs[1];
+    const m = moneySummary(i, r, d, data, []);
+    expect(m?.designName).toBe(d.name);
+    const lv = landValue({ plotAreaSqm: r.metrics.plotAreaSqm, frontageRoads: [rated.nameEn], nearbyRoads: [] }, data);
+    expect(m?.land.appraisedValueTHB).toBe(lv.appraisedValueTHB);
+    expect(m?.land.match).toBe("frontage");
+    const pf = proForma(
+      { totalFloorAreaSqm: d.totalFloorAreaSqm, sellableSqm: d.sellableSqm },
+      "condo",
+      { plotAreaSqm: r.metrics.plotAreaSqm, appraisedValueTHB: lv.appraisedValueTHB },
+      moneyDefaults("condo", data),
+      data.fees.transferFeePct,
+    );
+    expect(m?.proForma).toEqual(pf);
+    expect(m?.proForma.disclaimer).toMatch(/not valuation or investment advice/);
+    expect(m?.basis.map((b) => b.label)).toContain("Selling price");
+    expect(m?.sources.length).toBeGreaterThan(0);
+  });
+
+  it("shows cost only for a type that is not sold", () => {
+    const i = input(SQ40, [road(0, 12)], { buildingType: "office" });
+    const r = ok(i);
+    const m = moneySummary(i, r, r.designs[0], data, []);
+    expect(m?.proForma.revenueTHB).toBeNull();
+    expect(m?.basis.map((b) => b.label)).not.toContain("Selling price");
+  });
+
+  it("is empty without a design", () => {
+    const i = input(SQ40, [road(0, 12)]);
+    expect(moneySummary(i, ok(i), undefined, data, [])).toBeNull();
   });
 });
