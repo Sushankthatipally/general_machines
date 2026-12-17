@@ -12,8 +12,10 @@ __pycache__/
 .venv/
 .uv-cache/
 .worktrees/
+.secrets/
 .pnpm-store/
 *.tsbuildinfo
 next-env.d.ts
+AGENTS.md
 playwright-report/
 test-results/

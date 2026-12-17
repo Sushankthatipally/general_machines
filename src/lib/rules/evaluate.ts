@@ -1,0 +1,261 @@
+/**
+ * Applies the ย.8 rules to one plot: per-edge setback depths at any height (for sliceAt),
+ * the two envelopes, the frontage test that gates high-rise, and the plot-level rule list.
+ */
+import type { Frontage } from "../geometry/frontage";
+import { shapeArea, type PlotGeom, type Shape } from "../geometry/shape";
+import { createSlicer, type Depths, type Slicer } from "../geometry/slicer";
+import type { Assumptions, BuildingTypeId, Regime, RuleId, RuleResult } from "../types";
+import { RULES, Y8, clearSpaceM, frontSetbackM, sideSetbackM } from "./y8";
+
+export const DEFAULT_ASSUMPTIONS: Assumptions = { floorToFloorM: 3.2, avgUnitSqm: 35, netToGross: 0.75 };
+
+/** Low-rise buildings must stay under 23 m. */
+export const LOW_RISE_TOP_M = Y8.highRiseM - 0.01;
+/** Envelopes are drawn no higher than this when no road rule limits them. */
+export const ENVELOPE_CAP_M = 200;
+/** A plate smaller than this is too small to build on; the envelope stops there. */
+export const MIN_PLATE_SQM = 50;
+
+export interface Context {
+  plot: PlotGeom;
+  frontages: Frontage[];
+  /** Drawn edge indices that face a road. */
+  roadEdges: Set<number>;
+  buildingType: BuildingTypeId;
+  disabled: Set<RuleId>;
+  assumptions: Assumptions;
+}
+
+export interface LocalSlice {
+  heightM: number;
+  shape: Shape;
+  areaSqm: number;
+}
+
+export interface LocalEnvelope {
+  regime: Regime;
+  available: boolean;
+  unavailableReason?: string;
+  slices: LocalSlice[];
+  maxHeightM: number;
+}
+
+const toggleable = new Set(RULES.filter((r) => r.toggleable).map((r) => r.id));
+
+/** True unless the user switched this (toggleable) rule off. */
+export function isOn(ctx: Context, id: RuleId): boolean {
+  return !(toggleable.has(id) && ctx.disabled.has(id));
+}
+
+/** Setback depths at height h, for one regime. Whole-building rules use the building's top. */
+export function depthsFor(ctx: Context, regime: Regime) {
+  const n = ctx.plot.originalRing.length;
+  const f = ctx.assumptions.floorToFloorM;
+  return (h: number, opts: { buildingTopM?: number }): Depths => {
+    const top = Math.max(h, opts.buildingTopM ?? h);
+    const clear = isOn(ctx, "clear-space") ? clearSpaceM(top) : 0;
+    const ring = regime === "high-rise" && isOn(ctx, "high-rise-clearance") ? Y8.highRiseClearanceM : 0;
+    const side = regime === "low-rise" && isOn(ctx, "side-setback") ? sideSetbackM(top, f) : 0;
+    const sideDepth = Math.max(clear, ring, side);
+    const edges = Array.from({ length: n }, (_, i) => (ctx.roadEdges.has(i) ? 0 : sideDepth));
+    const frontages = ctx.frontages.map((fr) => {
+      const front = isOn(ctx, "front-setback") ? frontSetbackM(fr.widthM) : 0;
+      const height = isOn(ctx, "road-height") ? h / 2 - fr.widthM : 0;
+      return Math.max(clear, ring, front, height);
+    });
+    return { edges, frontages };
+  };
+}
+
+export function makeSlicers(ctx: Context): Record<Regime, Slicer> {
+  return {
+    "low-rise": createSlicer(ctx.plot, ctx.frontages, depthsFor(ctx, "low-rise")),
+    "high-rise": createSlicer(ctx.plot, ctx.frontages, depthsFor(ctx, "high-rise")),
+  };
+}
+
+export interface FrontageStatus {
+  /** A frontage of 12 m or more on a road of 10 m or more exists. */
+  ok: boolean;
+  /** The same on a road of 18 m or more (allows over 30,000 sqm). */
+  okLarge: boolean;
+  best?: Frontage;
+  reason?: string;
+}
+
+export function frontageStatus(ctx: Context): FrontageStatus {
+  const { minLengthM, minRoadM, bigRoadM } = Y8.frontage;
+  if (!ctx.frontages.length) return { ok: false, okLarge: false, reason: "No road edge picked yet." };
+  const long = ctx.frontages.filter((f) => f.lengthM >= minLengthM - 1e-6);
+  const ok = long.filter((f) => f.widthM >= minRoadM);
+  const best = [...ok].sort((a, b) => b.widthM - a.widthM)[0];
+  if (best) return { ok: true, okLarge: best.widthM >= bigRoadM, best };
+  const widest = [...ctx.frontages].sort((a, b) => b.widthM - a.widthM)[0];
+  const longest = [...ctx.frontages].sort((a, b) => b.lengthM - a.lengthM)[0];
+  const reason =
+    widest.widthM < minRoadM
+      ? `The road is ${fmt1(widest.widthM)} m wide; a high-rise needs a road of at least ${minRoadM} m.`
+      : `The frontage on a road of ${minRoadM} m or more is ${fmt1(longest.lengthM)} m long; a high-rise needs ${minLengthM} m.`;
+  return { ok: false, okLarge: false, reason };
+}
+
+/**
+ * Largest total floor area for a regime on this plot (before FAR). Low-rise stays under
+ * 10,000 sqm so it never becomes a very large building, which would need the 6 m ring.
+ */
+export function sizeCapSqm(status: FrontageStatus, regime: Regime): number {
+  if (regime === "low-rise") return Y8.veryLargeSqm - 1;
+  if (!status.ok) return 0;
+  return status.okLarge ? Infinity : Y8.frontage.bigAreaSqm;
+}
+
+export interface OpenSpaceNeeds {
+  rows: { id: "osr" | "open-space-land" | "open-space-floor"; needSqm: number; binding: boolean }[];
+  requiredSqm: number;
+  permeableSqm: number;
+}
+
+/** Open space a building needs: the stricter of zoning and the two building-law rules. */
+export function openSpaceNeeds(plotAreaSqm: number, floorAreaSqm: number, largestFloorSqm: number): OpenSpaceNeeds {
+  const raw = [
+    { id: "osr" as const, needSqm: Y8.osrOfFloorArea * floorAreaSqm },
+    { id: "open-space-land" as const, needSqm: Y8.openSpaceOfLand * plotAreaSqm },
+    { id: "open-space-floor" as const, needSqm: Y8.openSpaceOfLargestFloor * largestFloorSqm },
+  ];
+  const requiredSqm = Math.max(...raw.map((r) => r.needSqm));
+  return {
+    rows: raw.map((r) => ({ ...r, binding: r.needSqm >= requiredSqm - 0.5 })),
+    requiredSqm,
+    permeableSqm: Y8.permeableShare * requiredSqm,
+  };
+}
+
+/** Largest footprint the open-space rules allow for a given total floor area. */
+export function maxFootprintSqm(plotAreaSqm: number, floorAreaSqm: number): number {
+  return Math.min(
+    plotAreaSqm - Y8.osrOfFloorArea * floorAreaSqm,
+    plotAreaSqm * (1 - Y8.openSpaceOfLand),
+    plotAreaSqm / (1 + Y8.openSpaceOfLargestFloor),
+  );
+}
+
+/** Height where the road rule leaves nothing, or the display cap. */
+function envelopeTop(ctx: Context, regime: Regime): number {
+  let top = regime === "low-rise" ? LOW_RISE_TOP_M : ENVELOPE_CAP_M;
+  if (isOn(ctx, "road-height")) {
+    for (const f of ctx.frontages) top = Math.min(top, 2 * (f.widthM + f.depthM));
+  }
+  return top;
+}
+
+/** Heights where some depth changes step, so slices break exactly there. */
+function breakpoints(ctx: Context, top: number): number[] {
+  const f = ctx.assumptions.floorToFloorM;
+  const hs = [Math.min(Y8.side.stepHeightM, (Y8.side.stepStorey - 1) * f), Y8.clearSpace.stepHeightM];
+  for (const fr of ctx.frontages) {
+    for (const d of [frontSetbackM(fr.widthM), Y8.clearSpace.lowM, Y8.clearSpace.highM, Y8.highRiseClearanceM]) {
+      hs.push(2 * (fr.widthM + d));
+    }
+  }
+  for (let h = 1; h < top; h++) hs.push(h);
+  hs.push(top);
+  return [...new Set(hs.filter((h) => h > 0 && h <= top).map((h) => Math.round(h * 1000) / 1000))].sort((a, b) => a - b);
+}
+
+/**
+ * Slices from the ground up. Each slice holds from its height to the next one, and its plate
+ * is the plate at the top of that interval, so the stack never pokes outside the rules.
+ * Consecutive equal plates merge into one slice.
+ */
+export function buildEnvelope(ctx: Context, regime: Regime, slicer: Slicer, status: FrontageStatus): LocalEnvelope {
+  const available = regime === "low-rise" || status.ok;
+  const top = envelopeTop(ctx, regime);
+  const slices: LocalSlice[] = [];
+  let lower = 0;
+  let maxHeightM = 0;
+  for (const h of breakpoints(ctx, top)) {
+    const shape = slicer(h, { buildingTopM: regime === "high-rise" ? Math.max(h, Y8.highRiseM) : h });
+    const areaSqm = shapeArea(shape);
+    if (areaSqm < MIN_PLATE_SQM) break;
+    const last = slices[slices.length - 1];
+    if (!last || last.shape !== shape) slices.push({ heightM: lower, shape, areaSqm });
+    lower = h;
+    maxHeightM = h;
+  }
+  return {
+    regime,
+    available,
+    ...(available ? {} : { unavailableReason: status.reason }),
+    slices,
+    maxHeightM,
+  };
+}
+
+const fmt0 = (x: number) => Math.round(x).toLocaleString("en-US");
+const fmt1 = (x: number) => (Math.round(x * 10) / 10).toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+function frontText(w: number): string {
+  const d = frontSetbackM(w);
+  return w < 10 ? `${fmt1(d)} m from the plot edge (6 m from the road centreline)` : `${fmt1(d)} m from the plot edge`;
+}
+
+/** The rule list for this plot, one result per record that applies to the building type. */
+export function evaluateRules(ctx: Context, plotAreaSqm: number, status: FrontageStatus): RuleResult[] {
+  const maxFloor = Y8.far * plotAreaSqm;
+  const needs = openSpaceNeeds(plotAreaSqm, maxFloor, 0);
+  const noRoad = ctx.frontages.length === 0;
+  const roads = ctx.frontages.map((f) => `${fmt1(f.widthM)} m road`);
+  const out: Record<string, RuleResult> = {
+    "land-use": { ruleId: "land-use", status: "pass", valueText: "Allowed" },
+    far: { ruleId: "far", status: "info", valueText: `max ${fmt0(maxFloor)} sqm` },
+    osr: { ruleId: "osr", status: "info", valueText: `at least ${fmt0(Y8.osrOfFloorArea * maxFloor)} sqm at full floor area` },
+    permeable: { ruleId: "permeable", status: "info", valueText: `at least ${fmt0(needs.permeableSqm)} sqm` },
+    "open-space-land": { ruleId: "open-space-land", status: "info", valueText: `at least ${fmt0(Y8.openSpaceOfLand * plotAreaSqm)} sqm` },
+    "open-space-floor": { ruleId: "open-space-floor", status: "info", valueText: "30% of the largest floor" },
+    "front-setback": noRoad
+      ? { ruleId: "front-setback", status: "needs-input", valueText: "Pick the road your plot faces" }
+      : { ruleId: "front-setback", status: "info", valueText: ctx.frontages.map((f) => frontText(f.widthM)).join("; "), detail: roads.join("; ") },
+    "road-height": noRoad
+      ? { ruleId: "road-height", status: "needs-input", valueText: "Pick the road your plot faces" }
+      : {
+          ruleId: "road-height",
+          status: "info",
+          valueText: ctx.frontages
+            .map((f) => `${fmt0(2 * (f.widthM + frontSetbackM(f.widthM)))} m at the front setback line`)
+            .join("; "),
+          detail: "Rises 2 m for every metre further back from the road.",
+        },
+    "side-setback": { ruleId: "side-setback", status: "info", valueText: "3 m (2 m for 2 storeys and up to 9 m)" },
+    "clear-space": { ruleId: "clear-space", status: "info", valueText: "2 m (1 m up to 15 m)" },
+    "high-rise-definition": { ruleId: "high-rise-definition", status: "info", valueText: "23 m or 10,000 sqm" },
+    "high-rise-clearance": { ruleId: "high-rise-clearance", status: "info", valueText: "6 m ring for a high-rise" },
+    "high-rise-frontage": noRoad
+      ? { ruleId: "high-rise-frontage", status: "needs-input", valueText: "Pick the road your plot faces" }
+      : status.ok
+        ? {
+            ruleId: "high-rise-frontage",
+            status: "pass",
+            valueText: `${fmt1(status.best!.lengthM)} m on a ${fmt1(status.best!.widthM)} m road`,
+            detail: status.okLarge ? undefined : "Up to 30,000 sqm; more needs an 18 m road.",
+          }
+        : { ruleId: "high-rise-frontage", status: "fail", valueText: "High-rise not allowed", detail: status.reason },
+    "road-link": { ruleId: "road-link", status: "info", valueText: "Check by hand" },
+    parking: {
+      ruleId: "parking",
+      status: "info",
+      valueText:
+        ctx.assumptions.avgUnitSqm >= Y8.parking.minUnitSqm
+          ? "1 space per unit"
+          : `Not required for units under ${Y8.parking.minUnitSqm} sqm`,
+      detail: `Average unit ${fmt0(ctx.assumptions.avgUnitSqm)} sqm (an assumption you can change).`,
+    },
+    eia: { ruleId: "eia", status: "info", valueText: "Likely needed from 80 units or 4,000 sqm" },
+  };
+  const type = ctx.buildingType === "office" ? "condo" : ctx.buildingType;
+  return RULES.filter((r) => r.appliesTo.includes(type)).map((r) => {
+    const res = out[r.id];
+    if (r.toggleable && ctx.disabled.has(r.id)) return { ...res, status: "ignored" as const, detail: "Ignored by you" };
+    return res;
+  });
+}

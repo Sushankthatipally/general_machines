@@ -42,6 +42,17 @@ Job page: https://generalmachines.ai/careers/generalist-engineer/
 - File ownership: backend owns `src/lib/geometry`, `src/lib/rules`, `src/lib/design`, `src/lib/engine.ts`, `tests/unit`. UI owns `src/app`, `src/components`, `src/lib/store.ts`. Data owns `scripts/data`, `public/data`, `docs/research/04-site-data.md`. Tester owns `tests/e2e`, `docs/testing.md`.
 - Plan: `docs/plans/2026-12-17-1522-feat-bangkok-plot-feasibility-plan.md`.
 
+## Standing instructions from Sushank (keep this list updated as he adds more)
+
+- Team: teammates run as named agents in tmux panes in this window. The controller plans, verifies every commit and merges. Use Opus for builders (backend, ui), Sonnet for reading, web search, data and testing, Fable for plan reviews and brainstorms.
+- When a teammate's work is done and integrated, shut it down and close its pane. Keep only active teammates open.
+- Flow: `ce-plan` then `ce-work`; a `/loop` every 10 minutes verifies teammate commits, merges passing ones into `build`, and sends fixes back.
+- Use Sushank's skills: `sushank-build`, `sushank-ui`, the `threejs-*` skills, and the compound engineering skills.
+- GitHub: personal account `Sushankthatipally` (gh active account), repo `Sushankthatipally/general_machines` (public). Repo-local git identity uses the GitHub no-reply email. No pushes without a yes.
+- AWS: profile `pulse`. A `t4g.nano` in ap-southeast-7 (`gm-th-proxy`) gives a Thai IP over an SSH SOCKS tunnel on 127.0.0.1:1080 (key in `.secrets/`, gitignored). Sushank approved terminating the instance once the Thai-IP work is done.
+- AI: Gemini only, key in `.env.local` as `GEMINI_API_KEY` (gitignored) and in Vercel env. Never in the repo or in chat logs. Model id in an env var.
+- When Sushank gives a new standing instruction, add it here.
+
 ## Style
 
 - User-facing text and docs: short, plain, human. No em dashes or en dashes.
