@@ -3,6 +3,7 @@
 import { create } from "zustand";
 import type { Assumptions, BuildingTypeId, DesignId, LngLat, PlotInput, RoadEdge, RuleId, WidthSource } from "./types";
 import { plotAt } from "./geometry/plotAt";
+import type { UseSuggestion } from "./suggest";
 import { nearestRoad } from "./roadsNearby";
 
 export interface MakePlotOptions {
@@ -39,6 +40,8 @@ export interface Layers {
   /** Neighbouring buildings with a mapped height, and those with an estimated one. */
   mapped: boolean;
   estimated: boolean;
+  /** Draw buildings with an estimated height a little lighter, so the two kinds can be told apart. */
+  heightTint: boolean;
   transit: boolean;
   /** Draw the buildings standing on the plot as ghosts instead of hiding them. */
   existing: boolean;
@@ -84,6 +87,15 @@ interface State {
   pin: LngLat | null;
   /** Map editing tips: shown until the first edit ("auto"), or forced on or off. */
   editTips: "auto" | "show" | "hide";
+  /** Nearby places to draw on the map, from the Nearby tab's "show on map"; null when off. */
+  contextPoints: GeoJSON.FeatureCollection | null;
+  setContextPoints: (fc: GeoJSON.FeatureCollection | null) => void;
+  /** True while a corner or midpoint handle is being dragged; heavy redraws wait until it ends. */
+  draggingCorner: boolean;
+  setDraggingCorner: (on: boolean) => void;
+  /** The instant for sun and shadows on the 3D map; null when the Sun control is off. */
+  sunTime: Date | null;
+  setSunTime: (d: Date | null) => void;
   /** The next map click drops the pin. */
   pinMode: boolean;
   /** Centre of the map view, kept up to date by the map. */
@@ -98,6 +110,18 @@ interface State {
   setRoads: (roads: RoadEdgeDraft[]) => void;
   setRoadWidth: (edgeIndex: number, widthM: number | null) => void;
   setBuildingType: (t: BuildingTypeId) => void;
+  /** A type picked by the user (the dropdown, "Use this"): never overridden by the best-fit default. */
+  chooseBuildingType: (t: BuildingTypeId) => void;
+  /** True once the user (or a shared link) has set the type for this plot. */
+  typeChosenByUser: boolean;
+  /** A new plot is waiting for its best-fit type (applied once, when the type results are in). */
+  autoTypePending: boolean;
+  /** Called when a new plot appears (drawn, sample, made at a pin): the type may default to the best fit. */
+  markNewPlot: () => void;
+  settleAutoType: () => void;
+  /** Every type's result on this plot, best first (from suggestUses), shared by the picker and the advice. */
+  typeResults: UseSuggestion[] | null;
+  setTypeResults: (r: UseSuggestion[] | null) => void;
   toggleRule: (id: RuleId) => void;
   enableAllRules: () => void;
   setAssumption: <K extends keyof Assumptions>(key: K, value: Assumptions[K] | undefined) => void;
@@ -143,13 +167,19 @@ export const useStore = create<State>()((set, get) => ({
   mode: "idle",
   selectedDesignId: null,
   selectedVertex: null,
-  layers: { design: true, envelope: true, roads: true, mapped: true, estimated: true, transit: false, existing: false },
+  layers: { design: true, envelope: true, roads: true, mapped: true, estimated: true, heightTint: false, transit: false, existing: false },
   mapView: "auto",
   finishRequest: 0,
   cameraRequest: null,
   ruleRequest: null,
   pin: null,
   pinMode: false,
+  sunTime: null,
+  draggingCorner: false,
+  setDraggingCorner: (draggingCorner) => set({ draggingCorner }),
+  setSunTime: (sunTime) => set({ sunTime }),
+  contextPoints: null,
+  setContextPoints: (contextPoints) => set({ contextPoints }),
   editTips: "auto",
   mapCenter: null,
   zone: null,
@@ -175,6 +205,13 @@ export const useStore = create<State>()((set, get) => ({
       roads: s.roads.map((r) => (r.edgeIndex === edgeIndex ? { ...r, widthM, widthSource: "manual" } : r)),
     })),
   setBuildingType: (buildingType) => set({ buildingType }),
+  chooseBuildingType: (buildingType) => set({ buildingType, typeChosenByUser: true, autoTypePending: false }),
+  typeChosenByUser: false,
+  autoTypePending: false,
+  markNewPlot: () => set({ typeChosenByUser: false, autoTypePending: true }),
+  settleAutoType: () => set({ autoTypePending: false }),
+  typeResults: null,
+  setTypeResults: (typeResults) => set({ typeResults }),
   toggleRule: (id) =>
     set((s) => ({
       disabledRules: s.disabledRules.includes(id) ? s.disabledRules.filter((r) => r !== id) : [...s.disabledRules, id],
@@ -211,7 +248,10 @@ export const useStore = create<State>()((set, get) => ({
     }
     // About 1 cm: the drawing tool rejects coordinates with more decimals than this, and share links keep 7.
     const ring = made.ring.map(([x, y]) => [round7(x), round7(y)] as LngLat);
-    get().applyInputs({ ring, roads: made.roads, ...(buildingType ? { buildingType } : {}) });
+    // An unnamed road still reads as a road ("Unnamed soi (6 m)"), not as "Edge 1".
+    const roads = made.roads.map((r) => ({ ...r, roadName: r.roadName ?? `Unnamed soi (${r.widthM} m)` }));
+    if (!buildingType) get().markNewPlot();
+    get().applyInputs({ ring, roads, ...(buildingType ? { buildingType } : {}) });
     set({ pin: null, selectedDesignId: null });
     return { ok: true, ...(road?.roadName ? { roadName: road.roadName } : {}), ...(road ? { roadWidthM: road.widthM } : {}) };
   },
@@ -241,7 +281,12 @@ export const useStore = create<State>()((set, get) => ({
       } else if (partial.ring && partial.ring.length !== s.ring.length) {
         next.roads = s.roads.filter((r) => onRing(r.edgeIndex));
       }
-      if (partial.buildingType) next.buildingType = partial.buildingType;
+      if (partial.buildingType) {
+        // A link or a caller that names the type has chosen it; the best-fit default stays out of the way.
+        next.buildingType = partial.buildingType;
+        next.typeChosenByUser = true;
+        next.autoTypePending = false;
+      }
       if (partial.disabledRules) next.disabledRules = [...partial.disabledRules];
       if (partial.assumptions) next.assumptions = { ...s.assumptions, ...partial.assumptions };
       return next;

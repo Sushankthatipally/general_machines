@@ -63,7 +63,7 @@ function StateNotices({ shown }: { shown: OkResult | null }) {
               onClick={() => toggleRoadEdge(frontage.edgeIndex, frontage)}
               className="font-medium text-foreground underline underline-offset-2"
             >
-              Use {c.name} as the frontage on edge {frontage.edgeIndex + 1}
+              Use {c.name} as the frontage
             </button>
           )}
         </Notice>
@@ -177,7 +177,7 @@ export function DesignsTab() {
             <section
               aria-label="Concept designs"
               className={`space-y-4 transition-opacity ${invalid ? "pointer-events-none opacity-45" : ""}`}
-              aria-disabled={invalid}
+              inert={invalid}
             >
               <AnswerCard shown={shown} />
               <DesignPicker shown={shown} />

@@ -6,6 +6,7 @@ import {
   declutter,
   designTag,
   headingDeg,
+  keyStep,
   labelScale,
   plotTagAnchor,
   roadLabels,
@@ -274,5 +275,20 @@ describe("scene labels", () => {
     expect(design.heightM).toBeGreaterThan(6.4);
     expect(design.at.x).toBeCloseTo(0, 6);
     expect(design.at.y).toBeCloseTo(0, 6);
+  });
+});
+
+describe("keyStep", () => {
+  it("moves a corner away from, toward and across the viewer, in scene axes (-X east, +Z north)", () => {
+    // Looking north.
+    expect(keyStep("ArrowUp", 0, false)!.z).toBeCloseTo(0.5, 6);
+    expect(keyStep("ArrowRight", 0, false)!.x).toBeCloseTo(-0.5, 6);
+    expect(keyStep("ArrowDown", 0, true)!.z).toBeCloseTo(-2, 6);
+    // Looking east: up is east, right is south.
+    const up = keyStep("ArrowUp", 90, false)!;
+    expect(up.x).toBeCloseTo(-0.5, 6);
+    expect(up.z).toBeCloseTo(0, 6);
+    expect(keyStep("ArrowRight", 90, false)!.z).toBeCloseTo(-0.5, 6);
+    expect(keyStep("Enter", 0, false)).toBeNull();
   });
 });

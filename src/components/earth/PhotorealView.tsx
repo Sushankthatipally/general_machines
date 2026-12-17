@@ -11,11 +11,24 @@ import { contextLabels, tagLabels, type RoadLine, type StationPoint, type XY } f
 import type { Tint } from "@/lib/earth/overlay";
 import type { EarthScene } from "@/lib/earth/scene";
 import { makeFrame, type Frame } from "@/lib/geometry/frame";
+import { keyWorksOn } from "@/lib/street/pano";
 import type { BuildingTypeId, Design, Envelope, LngLat } from "@/lib/types";
+import { useStore } from "@/lib/store";
 
 const btn =
   "inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-sm transition-colors hover:bg-muted focus-visible:outline-2 disabled:opacity-50";
 const NUDGE_STEP_M = 0.5;
+/** The tiles stay centred where the view opened until the plot moves this far; small edits never reload them. */
+const REANCHOR_M = 300;
+const CORNER_HINT_KEY = "plotline.corner-hint-seen";
+
+function readHintSeen(): boolean {
+  try {
+    return localStorage.getItem(CORNER_HINT_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
 
 export interface PhotorealViewProps {
   /** Back to the normal map: the close button and Escape call it. */
@@ -31,6 +44,8 @@ export interface PhotorealViewProps {
  */
 export function PhotorealView({ onClose }: PhotorealViewProps) {
   const apiKey = googleMapsKey();
+  // The key only works on our own sites; anywhere else Google refuses it, so do not ask.
+  const allowedHost = keyWorksOn(window.location.host);
   const { input, lastGood, selectedDesign } = useFeasibility();
   const ring = input?.ring ?? [];
   const roadEdges = useMemo(() => (input?.roads ?? []).map((r) => r.edgeIndex), [input]);
@@ -54,6 +69,11 @@ export function PhotorealView({ onClose }: PhotorealViewProps) {
         <Message title="Photoreal 3D needs a Google Maps key" onClose={onClose}>
           This view shows Google&apos;s photoreal 3D city around your plot. It turns on once the site has a Google Maps
           key. The map view and everything else work without it.
+        </Message>
+      ) : !allowedHost ? (
+        <Message title="Photoreal 3D runs on plotline.sushank.dev" onClose={onClose}>
+          Google&apos;s 3D city only loads on the Plotline site, where its key is allowed. The map, the rules and the
+          designs all work here.
         </Message>
       ) : ring.length < 3 ? (
         <Message title="Draw a plot first" onClose={onClose}>
@@ -155,6 +175,9 @@ function EarthCanvas({ apiKey, ring, design, buildingType, roadEdge, envelope, r
   const needleRef = useRef<SVGSVGElement>(null);
   const [ready, setReady] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [tiles, setTiles] = useState(0);
+  // Shown until the first corner move, then never again on this device.
+  const [hintSeen, setHintSeen] = useState(readHintSeen);
   const [credits, setCredits] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [showEnvelope, setShowEnvelope] = useState(false);
@@ -162,9 +185,13 @@ function EarthCanvas({ apiKey, ring, design, buildingType, roadEdge, envelope, r
   const [nudge, setNudge] = useState(0);
   const [data, setData] = useState<SiteData | null>(null);
 
-  // The tiles are centred on the plot, so a new plot centre needs a new scene.
+  // The tiles are centred on the plot when the view opens. A corner drag shifts the plot centre a little and
+  // the overlay follows it; only a move of a few hundred metres (a new plot) opens a new tiles session.
   const origin = earthOrigin(ring);
-  const originKey = `${origin.lng.toFixed(7)},${origin.lat.toFixed(7)}`;
+  const [anchor, setAnchor] = useState(origin);
+  const drift = makeFrame([[anchor.lng, anchor.lat]]).toLocal([origin.lng, origin.lat]);
+  if (Math.hypot(drift.x, drift.y) > REANCHOR_M) setAnchor(origin);
+  const originKey = `${anchor.lng.toFixed(7)},${anchor.lat.toFixed(7)}`;
 
   useEffect(() => {
     let live = true;
@@ -182,10 +209,21 @@ function EarthCanvas({ apiKey, ring, design, buildingType, roadEdge, envelope, r
     // Loaded on open, so the tiles library never ships with the map page.
     import("@/lib/earth/scene").then(({ EarthScene }) => {
       if (cancelled) return;
-      scene = new EarthScene(host, apiKey, earthOrigin(ring), {
+      scene = new EarthScene(host, apiKey, anchor, {
         onAttributions: setCredits,
         onError: setError,
         onLoading: setLoading,
+        onTiles: setTiles,
+        // Same corners in the same order, so the road edges keep their indices.
+        onRingEdit: (next) => useStore.getState().setRing(next),
+        onEditStart: () => {
+          setHintSeen(true);
+          try {
+            localStorage.setItem(CORNER_HINT_KEY, "1");
+          } catch {
+            // Private mode: the hint may show again next visit.
+          }
+        },
         // Turned straight on the DOM: a React render per camera frame would be wasted work.
         onHeading: (deg) => needleRef.current?.style.setProperty("transform", `rotate(${-deg}deg)`),
       });
@@ -198,7 +236,7 @@ function EarthCanvas({ apiKey, ring, design, buildingType, roadEdge, envelope, r
       sceneRef.current = null;
       setReady(false);
     };
-    // The ring is read through originKey; a vertex drag that keeps the centre reuses the scene.
+    // The anchor is read through originKey.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [apiKey, originKey]);
 
@@ -207,13 +245,12 @@ function EarthCanvas({ apiKey, ring, design, buildingType, roadEdge, envelope, r
     sceneRef.current?.setOverlay({ ring, design, buildingType, envelope: showEnvelope ? envelope : undefined, roadEdges, roadEdge, tint });
   }, [ready, ring, design, buildingType, envelope, showEnvelope, roadEdges, roadEdge, tint]);
 
-  // Roads and stations depend only on where the plot is; the tags follow the design.
-  const frame = useMemo(() => makeFrame(ring), [ring]);
+  // Labels are placed in the scene's frame (centred on the anchor); roads and stations change only with it.
+  const frame = useMemo(() => makeFrame([[anchor.lng, anchor.lat]]), [anchor]);
   const local: XY[] = useMemo(() => ring.map((p) => frame.toLocal(p)), [ring, frame]);
   const around = useMemo(
     () => (data ? contextLabels(roadLines(data.roads, frame), stationPoints(data.stations, frame)) : []),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [data, originKey],
+    [data, frame],
   );
   useEffect(() => {
     if (!ready) return;
@@ -307,8 +344,14 @@ function EarthCanvas({ apiKey, ring, design, buildingType, roadEdge, envelope, r
         <div className="pointer-events-none absolute left-1/2 top-20 z-10 -translate-x-1/2">
           <span className="glass inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs shadow">
             <Loader2 className="size-3.5 animate-spin" />
-            Loading 3D city
+            Loading the real city...{tiles > 0 && <span className="tabular-nums text-muted-foreground">{tiles} tiles</span>}
           </span>
+        </div>
+      )}
+
+      {!loading && !error && !hintSeen && (
+        <div className="pointer-events-none absolute inset-x-0 top-16 z-10 flex justify-center px-3">
+          <span className="glass rounded-full border px-3 py-1.5 text-xs shadow">Drag the white dots to reshape the plot</span>
         </div>
       )}
 

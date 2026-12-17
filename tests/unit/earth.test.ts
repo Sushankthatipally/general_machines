@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { WGS84_ELLIPSOID } from "3d-tiles-renderer/three";
 import { makeFrame } from "@/lib/geometry/frame";
-import { earthOrigin, groundFromHits, toScene } from "@/lib/earth/placement";
+import { earthOrigin, fromScene, groundPoint, plotOffset, groundFromHits, toScene } from "@/lib/earth/placement";
 import { buildOverlay } from "@/lib/earth/overlay";
 import { readMapsKey } from "@/lib/earth/key";
 import type { Design, Envelope, Floor, LngLat } from "@/lib/types";
@@ -105,6 +105,48 @@ describe("photoreal placement", () => {
     expect(groundFromHits([-24.1, -26.5, null, -25])).toBe(-26.5);
     expect(groundFromHits([null, null])).toBeNull();
     expect(groundFromHits([])).toBeNull();
+  });
+
+  it("ignores hits on coarse globe tiles far below any real ground", () => {
+    // Early, low-detail tiles cut the globe with flat facets that sit kilometres under the surface.
+    expect(groundFromHits([-119131, -27.4, -26.9])).toBe(-27.4);
+    expect(groundFromHits([-119131, -5400])).toBeNull();
+    expect(groundFromHits([12000])).toBeNull();
+  });
+});
+
+describe("photoreal corner editing", () => {
+  it("turns a scene point back into the same lng/lat", () => {
+    const frame = makeFrame(PLOT);
+    for (const p of PLOT) {
+      const v = toScene(frame, p, 3);
+      const back = fromScene(frame, v.x, v.z);
+      expect(back[0]).toBeCloseTo(p[0], 9);
+      expect(back[1]).toBeCloseTo(p[1], 9);
+    }
+  });
+
+  it("offsets a moved plot from the scene origin, so the tiles need not reload", () => {
+    const scene = makeFrame(PLOT);
+    // The same plot shifted 50 m east and 30 m north.
+    const moved = lngLat([
+      [50, 30],
+      [90, 30],
+      [90, 70],
+      [50, 70],
+    ]);
+    const off = plotOffset(scene, moved);
+    expect(off.x).toBeCloseTo(-50, 1);
+    expect(off.z).toBeCloseTo(30, 1);
+    expect(plotOffset(scene, PLOT).x).toBeCloseTo(0, 6);
+  });
+
+  it("finds where a pointer ray meets the ground", () => {
+    const hit = groundPoint(new THREE.Ray(new THREE.Vector3(0, 100, 0), new THREE.Vector3(1, -1, 0).normalize()), -20);
+    expect(hit!.x).toBeCloseTo(120, 6);
+    expect(hit!.y).toBeCloseTo(-20, 6);
+    // Looking at the sky never moves a corner.
+    expect(groundPoint(new THREE.Ray(new THREE.Vector3(0, 100, 0), new THREE.Vector3(0, 1, 0)), -20)).toBeNull();
   });
 });
 

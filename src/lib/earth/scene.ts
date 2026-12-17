@@ -16,9 +16,9 @@ import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import type { BuildingTypeId, Design, Envelope, LngLat } from "../types";
 import { buildOverlay, disposeTree, type Tint } from "./overlay";
 import { LabelLayer } from "./label-layer";
-import { headingDeg, type SceneLabel } from "./labels";
-import { fitView, groundFromHits, toScene, type EarthOrigin } from "./placement";
-import { makeFrame } from "../geometry/frame";
+import { headingDeg, keyStep, type SceneLabel } from "./labels";
+import { fitView, fromScene, groundFromHits, groundPoint, plotOffset, toScene, type EarthOrigin } from "./placement";
+import { makeFrame, type Frame } from "../geometry/frame";
 
 /** Google's hosted Draco decoder; the tiles' meshes are Draco compressed. */
 const DRACO_DECODER = "https://www.gstatic.com/draco/versioned/decoders/1.5.7/";
@@ -39,6 +39,12 @@ export interface EarthSceneCallbacks {
   /** The root tileset failed: usually a bad key, a missing API or a blocked referrer. */
   onError: (message: string) => void;
   onLoading: (loading: boolean) => void;
+  /** Tiles loaded so far, for the progress hint. */
+  onTiles?: (loaded: number) => void;
+  /** A plot corner was dragged to a new place; the ring has the same corners in the same order. */
+  onRingEdit?: (ring: LngLat[]) => void;
+  /** The user started moving a corner, by drag or by key. */
+  onEditStart?: () => void;
   /** Compass heading of the camera, degrees clockwise from north. Called when it changes by half a degree or more. */
   onHeading?: (deg: number) => void;
 }
@@ -62,6 +68,13 @@ export class EarthScene {
   private tiles: TilesRenderer;
   private controls: EnvironmentControls;
   private overlay: THREE.Group | null = null;
+  /** Metric frame centred where the tiles are centred; fixed for the life of the scene. */
+  private sceneFrame: Frame;
+  private corners: HTMLDivElement;
+  private handles: HTMLDivElement[] = [];
+  /** Corner being dragged, its live outline, and the pointer's position on screen. */
+  private drag: { index: number; moved: boolean; rect: DOMRect; preview: THREE.LineLoop } | null = null;
+  private pointer = new THREE.Vector2();
   private labels: LabelLayer;
   private heading = NaN;
   private dir = new THREE.Vector3();
@@ -76,10 +89,15 @@ export class EarthScene {
   private topM = 30;
   /** Plot corners in scene metres (x, z), and the outward direction of the road side. */
   private footprint: THREE.Vector2[] = [];
+  /** The footprint as last set by the app, to fall back to when a drag is cancelled. */
+  private committed: THREE.Vector2[] = [];
   private facing = new THREE.Vector2(-0.6, -0.8).normalize();
   private userMoved = false;
   private lastCredits = "";
   private frame = 0;
+  private started = performance.now();
+  private firstShown = false;
+  private lastLoaded = -1;
   private disposed = false;
 
   constructor(
@@ -117,6 +135,8 @@ export class EarthScene {
     this.tiles.registerPlugin(new UnloadTilesPlugin());
     this.tiles.registerPlugin(new ReorientationPlugin({ lat: origin.latRad, lon: origin.lonRad, recenter: true }));
     this.tiles.errorTarget = ERROR_TARGET;
+    // Only tiles in view load, not their off-screen siblings: far fewer requests before the first picture.
+    this.tiles.loadSiblings = false;
     this.tiles.lruCache.minBytesSize = CACHE_MIN_BYTES;
     this.tiles.lruCache.maxBytesSize = CACHE_MAX_BYTES;
     this.tiles.setCamera(this.camera);
@@ -135,6 +155,10 @@ export class EarthScene {
     this.controls.addEventListener("start", this.onUserMove);
 
     this.labels = new LabelLayer(container);
+    this.sceneFrame = makeFrame([[origin.lng, origin.lat]]);
+    this.corners = document.createElement("div");
+    this.corners.style.cssText = "position:absolute;inset:0;overflow:hidden;pointer-events:none;";
+    container.appendChild(this.corners);
 
     this.resize = new ResizeObserver(this.onResize);
     this.resize.observe(container);
@@ -150,12 +174,16 @@ export class EarthScene {
       disposeTree(this.overlay);
     }
     this.overlay = buildOverlay(ring, design, { groundY: 0, buildingType, envelope, tint, roadEdge });
+    // The overlay is built around the plot's own centre; shift it to where that sits in this scene.
+    const off = plotOffset(this.sceneFrame, ring);
+    this.overlay.position.set(off.x, 0, off.z);
     this.topM = Math.max(design?.heightM ?? 0, 10);
-    const metric = makeFrame(ring);
     this.footprint = ring.map((p) => {
-      const v = toScene(metric, p, 0);
+      const v = toScene(this.sceneFrame, p, 0);
       return new THREE.Vector2(v.x, v.z);
     });
+    this.committed = this.footprint.map((p) => p.clone());
+    this.makeHandles();
     this.facing = facingFor(this.footprint, roadEdges[0]) ?? this.facing;
     this.placeOverlay();
     this.scene.add(this.overlay);
@@ -213,6 +241,8 @@ export class EarthScene {
     // Disposes every tile and plugin, including the Draco loader.
     this.tiles.dispose();
     if (this.overlay) disposeTree(this.overlay);
+    this.endDrag(false);
+    this.corners.remove();
     this.labels.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
@@ -228,16 +258,9 @@ export class EarthScene {
 
   /** Casts rays straight down over the plot. Used only to seat our model; never stored or shown. */
   private probeGround(): void {
-    if (!this.overlay) return;
-    const outline = this.overlay.getObjectByName("plot-outline");
-    const line = outline?.children.find((c) => (c as THREE.LineLoop).isLineLoop) as THREE.LineLoop | undefined;
-    const pos = line?.geometry.getAttribute("position");
-    const points: THREE.Vector2[] = [new THREE.Vector2(0, 0)];
-    if (pos) {
-      for (let i = 0; i < pos.count; i++) {
-        points.push(new THREE.Vector2(pos.getX(i) * (1 - CORNER_PULL), pos.getZ(i) * (1 - CORNER_PULL)));
-      }
-    }
+    if (!this.overlay || !this.footprint.length) return;
+    const c = this.footprint.reduce((a, p) => a.add(p), new THREE.Vector2()).divideScalar(this.footprint.length);
+    const points = [c, ...this.footprint.map((p) => p.clone().lerp(c, CORNER_PULL))];
     const down = new THREE.Vector3(0, -1, 0);
     const hits: (number | null)[] = points.map(({ x, y }) => {
       this.raycaster.set(new THREE.Vector3(x, RAY_TOP, y), down);
@@ -260,6 +283,7 @@ export class EarthScene {
     this.renderer.render(this.scene, this.camera);
     const ground = this.ground === null ? null : this.ground + this.nudgeM;
     this.labels.update(this.camera, ground, this.viewW, this.viewH);
+    this.placeHandles(ground);
     const fwd = this.camera.getWorldDirection(this.dir);
     const h = headingDeg(fwd.x, fwd.z);
     if (!(Math.abs(((h - this.heading + 540) % 360) - 180) < 0.5)) {
@@ -268,6 +292,17 @@ export class EarthScene {
     }
     // Credits change only as tiles come and go; reading them a few times a second is plenty.
     if (this.frame++ % 15 === 0) {
+      const { loaded, visible } = this.stats();
+      if (loaded !== this.lastLoaded) {
+        this.lastLoaded = loaded;
+        this.cb.onTiles?.(loaded);
+      }
+      // Seat the model as soon as tiles under the plot arrive, not only when the whole wave ends.
+      if (this.ground === null && visible > 0) this.probeGround();
+      if (!this.firstShown && visible > 0) {
+        this.firstShown = true;
+        devLog(`first tiles on screen after ${Math.round(performance.now() - this.started)} ms (${loaded} loaded)`);
+      }
       const list = this.tiles.getAttributions([]) as { type: string; value: unknown }[];
       const text = list
         .filter((a) => a.type === "string" && typeof a.value === "string")
@@ -295,17 +330,152 @@ export class EarthScene {
     this.userMoved = true;
   };
 
+  /**
+   * One round handle per plot corner, dragged across the ground or moved with the arrow keys. Kept
+   * while the corner count holds, so a keyboard user keeps focus after each committed move.
+   */
+  private makeHandles(): void {
+    if (this.drag || this.handles.length === this.footprint.length) return;
+    for (const h of this.handles) h.remove();
+    this.handles = this.footprint.map((_, index) => {
+      const h = document.createElement("div");
+      h.dataset.corner = String(index);
+      h.tabIndex = 0;
+      h.setAttribute("role", "button");
+      h.setAttribute("aria-label", `Plot corner ${index + 1}. Arrow keys move it, Shift for bigger steps, Enter keeps, Escape cancels.`);
+      h.title = "Drag to move this corner";
+      h.style.cssText =
+        "position:absolute;left:0;top:0;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:999px;background:#fff;border:3px solid #2f45d8;box-shadow:0 1px 6px rgba(0,0,0,.45);cursor:grab;pointer-events:auto;touch-action:none;display:none;outline-offset:3px;";
+      // A bigger invisible ring around the dot for fingers.
+      const hit = document.createElement("div");
+      hit.style.cssText = "position:absolute;inset:-12px;border-radius:999px;";
+      h.appendChild(hit);
+      h.addEventListener("pointerdown", (e) => this.startDrag(e, index));
+      h.addEventListener("pointermove", this.onDragMove);
+      h.addEventListener("pointerup", () => this.endDrag(true));
+      h.addEventListener("pointercancel", () => this.endDrag(false));
+      h.addEventListener("keydown", (e) => this.onCornerKey(e, index));
+      // Leaving the corner keeps a move made with the keys, as Enter would.
+      h.addEventListener("blur", () => this.endDrag(true));
+      this.corners.appendChild(h);
+      return h;
+    });
+  }
+
+  private placeHandles(ground: number | null): void {
+    const v = new THREE.Vector3();
+    this.handles.forEach((h, i) => {
+      const p = this.footprint[i];
+      if (ground === null || !p) {
+        h.style.display = "none";
+        return;
+      }
+      v.set(p.x, ground, p.y).applyMatrix4(this.camera.matrixWorldInverse);
+      if (v.z >= -this.camera.near) {
+        h.style.display = "none";
+        return;
+      }
+      v.set(p.x, ground, p.y).project(this.camera);
+      h.style.display = "block";
+      h.style.transform = `translate(${((v.x + 1) * 0.5 * this.viewW).toFixed(1)}px,${((1 - v.y) * 0.5 * this.viewH).toFixed(1)}px)`;
+    });
+  }
+
+  /** Opens an edit of one corner with its live outline. Editing holds the camera, so the next overlay does not re-frame the view. */
+  private beginEdit(index: number): boolean {
+    if (this.ground === null || this.drag) return false;
+    this.userMoved = true;
+    const preview = new THREE.LineLoop(
+      new THREE.BufferGeometry(),
+      new THREE.LineBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true }),
+    );
+    preview.renderOrder = 11;
+    this.scene.add(preview);
+    this.drag = { index, moved: false, rect: this.container.getBoundingClientRect(), preview };
+    this.drawPreview();
+    this.cb.onEditStart?.();
+    return true;
+  }
+
+  private startDrag(e: PointerEvent, index: number): void {
+    if (!this.beginEdit(index)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    (e.currentTarget as HTMLElement).style.cursor = "grabbing";
+  }
+
+  private onDragMove = (e: PointerEvent): void => {
+    const d = this.drag;
+    if (!d || this.ground === null) return;
+    this.pointer.set(((e.clientX - d.rect.left) / d.rect.width) * 2 - 1, -((e.clientY - d.rect.top) / d.rect.height) * 2 + 1);
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    const hit = groundPoint(this.raycaster.ray, this.ground + this.nudgeM);
+    if (!hit) return;
+    this.footprint[d.index].set(hit.x, hit.z);
+    d.moved = true;
+    this.drawPreview();
+  };
+
+  /** Arrow keys step the corner relative to the view; Enter keeps the move and Escape drops it. */
+  private onCornerKey(e: KeyboardEvent, index: number): void {
+    const editing = this.drag?.index === index;
+    if (e.key === "Enter" && editing) {
+      e.preventDefault();
+      this.endDrag(true);
+      return;
+    }
+    if (e.key === "Escape" && editing) {
+      // Stops here, so Escape cancels the move instead of closing the view.
+      e.preventDefault();
+      e.stopPropagation();
+      this.endDrag(false);
+      return;
+    }
+    const step = keyStep(e.key, this.heading || 0, e.shiftKey);
+    if (!step || (!editing && !this.beginEdit(index))) return;
+    e.preventDefault();
+    this.footprint[index].x += step.x;
+    this.footprint[index].y += step.z;
+    this.drag!.moved = true;
+    this.drawPreview();
+  }
+
+  private drawPreview(): void {
+    const d = this.drag;
+    if (!d) return;
+    const y = (this.ground ?? 0) + this.nudgeM + 0.4;
+    d.preview.geometry.setFromPoints(this.footprint.map((p) => new THREE.Vector3(p.x, y, p.y)));
+  }
+
+  /** Ends an edit; a kept move hands the new ring to the app, which re-runs the rules and redraws. */
+  private endDrag(commit: boolean): void {
+    const d = this.drag;
+    if (!d) return;
+    this.drag = null;
+    this.scene.remove(d.preview);
+    d.preview.geometry.dispose();
+    (d.preview.material as THREE.Material).dispose();
+    this.handles[d.index]?.style.setProperty("cursor", "grab");
+    if (!commit) this.footprint = this.committed.map((p) => p.clone());
+    else if (d.moved) this.cb.onRingEdit?.(this.footprint.map((p) => fromScene(this.sceneFrame, p.x, p.y)));
+  }
+
   private onLoadStart = (): void => this.cb.onLoading(true);
+
+  /** The library keeps these counters but does not declare them in its types. */
+  private stats(): Record<"loaded" | "failed" | "visible" | "active", number> {
+    return (this.tiles as unknown as { stats: Record<"loaded" | "failed" | "visible" | "active", number> }).stats;
+  }
 
   private onLoadEnd = (): void => {
     this.cb.onLoading(false);
     this.probeGround();
     // A short line per load wave, so a view that stays empty can be told apart from one still loading.
-    // The library keeps these counters but does not declare them in its types.
-    const { loaded, failed, visible, active } = (this.tiles as unknown as { stats: Record<"loaded" | "failed" | "visible" | "active", number> }).stats;
+    const { loaded, failed, visible, active } = this.stats();
     const size = this.renderer.getSize(new THREE.Vector2());
     this.container.dataset.tilesVisible = String(visible);
-    console.info(`[photoreal] tiles loaded ${loaded}, visible ${visible}, active ${active}, failed ${failed}, canvas ${size.x}x${size.y}, ground ${this.ground === null ? "not found" : "found"}`);
+    devLog(`${Math.round(performance.now() - this.started)} ms: tiles loaded ${loaded}, visible ${visible}, active ${active}, failed ${failed}, canvas ${size.x}x${size.y}, ground ${this.ground === null ? "not found" : "found"}`);
   };
 
   private onLoadError = (e: { tile: unknown; url: string | URL }): void => {
@@ -314,6 +484,11 @@ export class EarthScene {
       this.cb.onError("Google did not send the 3D tiles. The key may be wrong, the Map Tiles API off, or this site not allowed for the key.");
     }
   };
+}
+
+/** Loading notes for the developer console; silent in production. */
+function devLog(message: string): void {
+  if (process.env.NODE_ENV !== "production") console.info(`[photoreal] ${message}`);
 }
 
 /** Outward direction (scene x, z) from the plot centre through the middle of a road edge. */

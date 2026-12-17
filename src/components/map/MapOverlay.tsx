@@ -6,6 +6,7 @@ import { useTheme } from "next-themes";
 import type { LngLat } from "@/lib/types";
 import { COLORS } from "./layers";
 import { useFeasibility } from "../use-feasibility";
+import { SunControls } from "./SunControls";
 import type { HoverInfo } from "./PlotMap";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AnimatePresence, motion } from "motion/react";
@@ -29,6 +30,7 @@ export function loadSample() {
   const s = useStore.getState();
   s.setRing(SAMPLE_PLOT);
   s.setRoads([SAMPLE_ROAD]);
+  s.markNewPlot();
   s.setMode("editing");
   s.requestCamera("reset");
   toast.success("Sample plot loaded", { description: "45 x 40 m on Nakhon Chai Si Road, zone ย.8." });
@@ -182,6 +184,9 @@ export function CameraControls() {
   const setOrbit = useStore((s) => s.setOrbit);
   const setPhotoreal = useStore((s) => s.setPhotoreal);
   const hasPlot = useStore((s) => s.ring.length >= 3);
+  const setSunTime = useStore((s) => s.setSunTime);
+  // The sun is worked out at the plot (its first corner is close enough), or central Bangkok without one.
+  const sunAt = useStore((s) => (s.ring.length >= 3 ? s.ring[0] : undefined));
   const [help, setHelp] = useState(false);
   const mounted = useMounted();
   const [hintSeen, setHintSeen] = useState(false);
@@ -292,6 +297,7 @@ export function CameraControls() {
         >
           <Globe size={16} aria-hidden="true" /> Real city 3D
         </button>
+        <SunControls onChange={setSunTime} at={sunAt} />
         <MoreMenu onHelp={() => setHelp(!help)} />
       </div>
     </div>
@@ -368,6 +374,19 @@ function MoreMenu({ onHelp }: { onHelp: () => void }) {
   );
 }
 
+/** A tiny facade: wall with two rows of windows, for the neighbouring buildings row. */
+function FacadeSwatch() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" className="rounded-[3px]">
+      <rect width="12" height="12" fill="#c9bfae" />
+      <rect x="2" y="2.5" width="3" height="2.5" fill="#6b7280" />
+      <rect x="7" y="2.5" width="3" height="2.5" fill="#6b7280" />
+      <rect x="2" y="7" width="3" height="2.5" fill="#6b7280" />
+      <rect x="7" y="7" width="3" height="2.5" fill="#6b7280" />
+    </svg>
+  );
+}
+
 function Swatch({ color, opacity = 1, line = false }: { color: string; opacity?: number; line?: boolean }) {
   return (
     <span
@@ -438,9 +457,12 @@ function useMounted(): boolean {
 }
 
 /** One legend row that also shows or hides its layer. */
-function LayerRow({ layer, label, swatch }: { layer: keyof Layers; label: string; swatch: React.ReactNode }) {
-  const on = useStore((s) => s.layers[layer]);
-  const setLayer = useStore((s) => s.setLayer);
+function LayerRow({ layer, label, swatch }: { layer: keyof Layers | (keyof Layers)[]; label: string; swatch: React.ReactNode }) {
+  // A row can switch several layers together (neighbouring buildings: mapped and estimated heights).
+  const keys = Array.isArray(layer) ? layer : [layer];
+  const on = useStore((s) => keys.every((k) => s.layers[k]));
+  const setLayers = useStore((s) => s.setLayer);
+  const setLayer = (_: unknown, v: boolean) => keys.forEach((k) => setLayers(k, v));
   const Icon = on ? Eye : EyeOff;
   return (
     <li>
@@ -468,6 +490,9 @@ function LayerRow({ layer, label, swatch }: { layer: keyof Layers; label: string
 /** What is on the map; each row switches its layer. On phones it also holds the view switcher. */
 export function Legend({ withViews = true }: { withViews?: boolean }) {
   const envelopeOn = useStore((s) => s.layers.envelope);
+  const buildingsOn = useStore((s) => s.layers.mapped || s.layers.estimated);
+  const heightTint = useStore((s) => s.layers.heightTint);
+  const setLayer = useStore((s) => s.setLayer);
   const designOn = useStore((s) => s.layers.design);
   const { selectedDesign } = useFeasibility();
   const hasShops = !!selectedDesign?.floors.some((f) => f.use === "retail");
@@ -506,8 +531,20 @@ export function Legend({ withViews = true }: { withViews?: boolean }) {
           </li>
         )}
         <LayerRow layer="roads" label="Road edge" swatch={<Swatch color={COLORS.road} line />} />
-        <LayerRow layer="mapped" label="Buildings, mapped height" swatch={<Swatch color="var(--bld-mapped)" />} />
-        <LayerRow layer="estimated" label="Buildings, estimated height" swatch={<Swatch color="var(--bld-estimated)" />} />
+        <LayerRow layer={["mapped", "estimated"]} label="Neighbouring buildings" swatch={<FacadeSwatch />} />
+        {buildingsOn && (
+          <li>
+            <label className="flex cursor-pointer items-center gap-2 py-0.5 pr-1.5 pl-3 text-muted-foreground">
+              <input
+                type="checkbox"
+                checked={heightTint}
+                onChange={(e) => setLayer("heightTint", e.target.checked)}
+                className="size-3.5 accent-[color:var(--primary)]"
+              />
+              Tint estimated heights
+            </label>
+          </li>
+        )}
         <LayerRow layer="transit" label="Rail, 500 m from a station" swatch={<Swatch color="#7c5cff" line />} />
       </ul>
     </div>

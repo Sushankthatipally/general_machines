@@ -7,7 +7,7 @@
  * h goes to (-east, h, north). At plot scale the flat frame and the curved Earth differ
  * by well under a centimetre.
  */
-import { MathUtils, Vector3 } from "three";
+import { MathUtils, Plane, Vector3, type Ray } from "three";
 import { makeFrame, type Frame } from "../geometry/frame";
 import type { LngLat } from "../types";
 
@@ -32,13 +32,43 @@ export function toScene(frame: Frame, p: LngLat, heightM: number): Vector3 {
   return new Vector3(-x, heightM, y);
 }
 
+/** The lng/lat under a scene point (x, z), the inverse of toScene. */
+export function fromScene(frame: Frame, x: number, z: number): LngLat {
+  return frame.toLngLat({ x: -x, y: z });
+}
+
 /**
- * Ground height from rays cast straight down over the plot. The lowest hit wins, since
- * higher hits land on trees or an existing building. Null when every ray missed.
+ * Scene (x, z) of a plot's own frame centre, in a scene centred elsewhere. The tiles stay centred where
+ * the view opened; a corner drag moves the plot centre a little, and the overlay shifts by this instead.
+ */
+export function plotOffset(sceneFrame: Frame, ring: LngLat[]): { x: number; z: number } {
+  const v = toScene(sceneFrame, makeFrame(ring).origin, 0);
+  return { x: v.x, z: v.z };
+}
+
+/** Where a ray meets the flat ground at height groundY, or null when it points at the sky. */
+export function groundPoint(ray: Ray, groundY: number): Vector3 | null {
+  return ray.intersectPlane(new Plane(new Vector3(0, 1, 0), -groundY), new Vector3());
+}
+
+/**
+ * Heights a real ground can have in the tiles frame, whose origin is on the ellipsoid under the
+ * plot: the geoid sits within about 110 m of it and no city is higher than this. Hits outside
+ * come from coarse early tiles, whose flat facets cut kilometres under the surface.
+ */
+const GROUND_MIN_M = -150;
+const GROUND_MAX_M = 6000;
+
+/**
+ * Ground height from rays cast straight down over the plot. The lowest plausible hit wins,
+ * since higher hits land on trees or an existing building. Null when no ray found real ground.
  */
 export function groundFromHits(ys: (number | null)[]): number | null {
   let min: number | null = null;
-  for (const y of ys) if (y !== null && (min === null || y < min)) min = y;
+  for (const y of ys) {
+    if (y === null || y < GROUND_MIN_M || y > GROUND_MAX_M) continue;
+    if (min === null || y < min) min = y;
+  }
   return min;
 }
 

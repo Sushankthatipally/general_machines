@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseAnswer } from "@/lib/chat/markdown";
 import { PERMITS_NOTE } from "@/lib/permits";
+import { DISCLAIMER } from "@/lib/value";
 
 describe("answer markdown", () => {
   it("splits paragraphs, bullet lists and numbered lists", () => {
@@ -40,6 +41,11 @@ describe("answer markdown", () => {
   it("keeps the permits note as its own block", () => {
     const blocks = parseAnswer(`- Building permit: district office.\n${PERMITS_NOTE}`);
     expect(blocks.at(-1)).toEqual({ kind: "note", text: PERMITS_NOTE });
+  });
+
+  it("keeps source lines and the value disclaimer as muted notes too", () => {
+    const blocks = parseAnswer(`Market range: 1 to 2.\nSources: The Nation (2026-12-05).\n${DISCLAIMER}`);
+    expect(blocks.map((b) => b.kind)).toEqual(["p", "note", "note"]);
   });
 
   it("hides an unclosed ** while the answer is still streaming", () => {

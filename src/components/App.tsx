@@ -12,6 +12,7 @@ import { MOBILE_QUERY, useMedia } from "./use-media";
 import { MobileSheet, SHEET_PEEK_PX } from "./MobileSheet";
 import type { HoverInfo } from "./map/PlotMap";
 import { InputsPanel } from "./panels/InputsPanel";
+import { TypeAdvisor } from "./panels/TypePicker";
 import { ResultsPanel } from "./panels/ResultsPanel";
 
 /** The chat assistant is off unless NEXT_PUBLIC_CHAT is "1". */
@@ -36,6 +37,7 @@ export function App() {
     <ErrorBoundary>
       <FeasibilityProvider>
         <UrlState />
+        <TypeAdvisor />
         <div className="flex min-h-full flex-col min-[1280px]:h-full min-[1280px]:flex-row">
           {!mobile && <InputsPanel />}
           <main
@@ -48,38 +50,45 @@ export function App() {
             data-mobile={mobile ? "" : undefined}
           >
             <PlotMap onHover={onHover} />
-            <BuildingTooltip hover={hover} />
-            <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex flex-col items-center gap-2 px-3">
-              <DrawToolbar />
-              <EditHint />
-            </div>
+            {/* Real city 3D opens inside the map area; the map-only controls step aside while it is open. */}
+            {photoreal && <PhotorealView onClose={closePhotoreal} />}
+            {!photoreal && (
+              <>
+                <BuildingTooltip hover={hover} />
+                <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex flex-col items-center gap-2 px-3">
+                  <DrawToolbar />
+                  <EditHint />
+                </div>
+              </>
+            )}
             {/* On phones the bottom corners hold the chat button and zoom, so the pin button sits top right, under the toolbar. */}
-            {mobile && (
+            {mobile && !photoreal && (
               <div className="pointer-events-none absolute top-[70px] right-3 z-10">
                 <PinButton />
               </div>
             )}
             {mobile ? (
-              <div className="pointer-events-none absolute left-3 z-10 flex items-end gap-2" style={{ bottom: `${SHEET_PEEK_PX + 12}px` }}>
+              <div className="pointer-events-none absolute left-3 z-30 flex items-end gap-2" style={{ bottom: `${SHEET_PEEK_PX + (photoreal ? 56 : 12)}px` }}>
                 <LayersButton />
-                <CameraControls />
+                {!photoreal && <CameraControls />}
               </div>
             ) : (
               <>
-                <div className="pointer-events-none absolute bottom-14 left-3 z-10 flex items-center gap-2">
+                <div className="pointer-events-none absolute bottom-14 left-3 z-30 flex items-center gap-2">
                   <LayersButton withViews />
-                  <PinButton />
+                  {!photoreal && <PinButton />}
                 </div>
-                <div className="pointer-events-none absolute right-3 bottom-14 z-10">
-                  <CameraControls />
-                </div>
+                {!photoreal && (
+                  <div className="pointer-events-none absolute right-3 bottom-14 z-10">
+                    <CameraControls />
+                  </div>
+                )}
               </>
             )}
           </main>
           {!mobile && <ResultsPanel />}
           {mobile && <MobileSheet />}
         </div>
-        {photoreal && <PhotorealView onClose={closePhotoreal} />}
         {/* The chat assistant places itself at the bottom right. */}
         {CHAT_ENABLED && <ChatDock />}
       </FeasibilityProvider>

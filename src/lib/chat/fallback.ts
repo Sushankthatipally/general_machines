@@ -9,10 +9,11 @@ import { PERMITS_NOTE, permitsFor } from "../permits";
 import { RULES, USES, Y8 } from "../rules/y8";
 import type { Design, EngineResult, PlotInput, RuleId } from "../types";
 import { m, n0 } from "./format";
+import { nearbyAnswer, valueAnswer, type SiteFacts, type ValueFacts } from "./extras";
 import { parsePlotSize, plotAnswer, type PlotProposal } from "./plot-request";
 import { whatIf, type InputChange } from "./what-if";
 
-export type ChipId = "why-height" | "floor-area" | "road-what-if" | "more-units" | "permits" | "make-plot";
+export type ChipId = "why-height" | "floor-area" | "road-what-if" | "more-units" | "permits" | "nearby" | "value" | "make-plot";
 
 export interface Chip {
   id: ChipId;
@@ -66,6 +67,8 @@ export function suggestionChips(input: PlotInput | null, opts: { hasPin?: boolea
     { id: "road-what-if", label: `What if the road were ${whatIfWidth(input)} m?` },
     { id: "more-units", label: COMPARE_LABEL[USES[input?.buildingType ?? "condo"].counts] },
     { id: "permits", label: "What permits do I need?" },
+    { id: "nearby", label: "What's nearby?" },
+    { id: "value", label: "What is this plot worth?" },
   ];
 }
 
@@ -73,6 +76,8 @@ export function suggestionChips(input: PlotInput | null, opts: { hasPin?: boolea
 export function matchChip(text: string): ChipId | null {
   const t = text.toLowerCase();
   if (/\b(make|draw|create|add|give me|start)\b.*\bplot\b/.test(t) || (parsePlotSize(t) && /\b(rai|plot)\b|ไร่/.test(t))) return "make-plot";
+  if (/worth|\bvalue\b|price|apprais|land cost/.test(t)) return "value";
+  if (/nearby|\bnear\b|station|\bbts\b|\bmrt\b|school|hospital|\bmalls?\b|\bparks?\b|\bwalk|flood/.test(t)) return "nearby";
   if (/permit|approv|licen[cs]e|\beia\b|register|registration|agenc/.test(t)) return "permits";
   if (/what if|wider|narrower|road (were|was|is) \d/.test(t)) return "road-what-if";
   if (/floor area|gfa|\bfar\b|floor space/.test(t)) return "floor-area";
@@ -179,7 +184,20 @@ function widthFrom(question: string | undefined): number | null {
   return x ? Number(x[1]) : null;
 }
 
-export function fallbackAnswer(id: ChipId, input: PlotInput, result: EngineResult, question?: string, designId?: string): Answer {
+/** Facts the browser loads beside the engine result: what is nearby and what the land is worth. */
+export interface Extras {
+  site?: SiteFacts | null;
+  value?: ValueFacts | null;
+}
+
+export function fallbackAnswer(
+  id: ChipId,
+  input: PlotInput,
+  result: EngineResult,
+  question?: string,
+  designId?: string,
+  extras: Extras = {},
+): Answer {
   if (!result.ok) return { text: `The plot does not compute yet: ${result.error.message}` };
   switch (id) {
     case "why-height":
@@ -192,6 +210,10 @@ export function fallbackAnswer(id: ChipId, input: PlotInput, result: EngineResul
       return moreUnits(input, result);
     case "permits":
       return permits(input, result, designId);
+    case "nearby":
+      return { text: extras.site ? nearbyAnswer(extras.site) : "Nearby places are still loading. Try again in a moment." };
+    case "value":
+      return { text: extras.value ? valueAnswer(extras.value) : "Land value is still loading. Try again in a moment." };
     case "make-plot":
       return plotAnswer(question ?? "", false);
   }

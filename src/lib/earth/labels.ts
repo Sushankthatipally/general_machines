@@ -290,3 +290,20 @@ export function tagLabels(
   }
   return out;
 }
+
+/** Arrow key steps for a plot corner, in metres; Shift takes the bigger one. */
+const KEY_STEP_M = 0.5;
+const KEY_STEP_SHIFT_M = 2;
+
+/**
+ * Scene move (x, z) for an arrow key, relative to where the camera looks: up moves the corner away
+ * from the viewer, right moves it to their right. Null for any other key.
+ */
+export function keyStep(key: string, headingDegrees: number, shift: boolean): { x: number; z: number } | null {
+  const turns: Record<string, number> = { ArrowUp: 0, ArrowRight: 90, ArrowDown: 180, ArrowLeft: 270 };
+  if (!(key in turns)) return null;
+  const bearing = ((headingDegrees + turns[key]) * Math.PI) / 180;
+  const m = shift ? KEY_STEP_SHIFT_M : KEY_STEP_M;
+  // Compass bearing to the scene frame: north is +Z, east is -X.
+  return { x: -Math.sin(bearing) * m, z: Math.cos(bearing) * m };
+}

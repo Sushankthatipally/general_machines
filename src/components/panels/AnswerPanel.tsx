@@ -15,6 +15,9 @@ import { Checklist } from "./Checklist";
 import { FloorTable } from "./FloorTable";
 import { RulesList } from "./RulesList";
 import { PermitsList } from "./Permits";
+import { LandAndMoneyList } from "../value/LandAndMoney";
+import { SiteContextList } from "../context/SiteContext";
+import { ReportButton } from "../report/ReportButton";
 import { Notice, StatusPill, fmt } from "./ui";
 
 /** How the answer names the building type, inside a sentence. */
@@ -169,6 +172,7 @@ export function Actions({ shown }: { shown: OkResult }) {
     <div className="flex flex-wrap gap-2">
       <RenderButton design={d} input={input ?? undefined} />
       <ArButton design={d} plotRing={ring} envelope={shown.envelopes[d.regime]} input={input ?? undefined} />
+      <ReportButton input={input ?? undefined} designId={d.id} />
       <button type="button" onClick={copyLink} aria-label="Copy link" title="Copy link" className={`${btn} w-9 justify-center px-0`}>
         <Link2 size={15} aria-hidden="true" />
       </button>
@@ -176,7 +180,7 @@ export function Actions({ shown }: { shown: OkResult }) {
   );
 }
 
-type TabId = "checks" | "rules" | "permits";
+type TabId = "checks" | "rules" | "permits" | "money" | "nearby";
 
 /**
  * The details, one tab at a time and closed until asked for: the design's checks, the rules, permits.
@@ -195,15 +199,20 @@ export function DetailTabs({ shown }: { shown: OkResult }) {
   );
   const fails = d?.checks.filter((c) => c.status === "fail").length ?? 0;
   const byHand = d?.checks.filter((c) => c.status === "not-checked").length ?? 0;
-  const checksLabel = fails > 0 ? `Checks (${fails} ${fails === 1 ? "fails" : "fail"})` : byHand > 0 ? `Checks (${byHand} to confirm)` : "Checks";
+  const setContextPoints = useStore((s) => s.setContextPoints);
+  // The Checks tab carries a small count: red for failures, amber for checks to confirm by hand.
+  const badge = fails > 0 ? { n: fails, tone: "bg-overdue text-white", title: `${fails} failing` } : byHand > 0 ? { n: byHand, tone: "bg-soon/25 text-foreground", title: `${byHand} to confirm by hand` } : null;
   const tabs: { id: TabId; label: string }[] = [
-    { id: "checks", label: checksLabel },
+    { id: "checks", label: "Checks" },
     { id: "rules", label: "Rules" },
     { id: "permits", label: "Permits" },
+    { id: "money", label: "Money" },
+    { id: "nearby", label: "Nearby" },
   ];
   return (
     <section aria-label="Details">
-      <div role="tablist" aria-label="Details" className="flex gap-1 rounded-full bg-muted p-1">
+      {/* On very narrow phones the row scrolls sideways rather than squeezing the labels. */}
+      <div role="tablist" aria-label="Details" className="flex gap-1 overflow-x-auto rounded-full bg-muted p-1 [scrollbar-width:none]">
         {tabs.map((t) => {
           const on = tab === t.id;
           return (
@@ -215,9 +224,9 @@ export function DetailTabs({ shown }: { shown: OkResult }) {
               aria-controls={`detail-${t.id}`}
               id={`detail-tab-${t.id}`}
               onClick={() => setTab(on ? null : t.id)}
-              className={`relative flex-1 rounded-full px-2 py-1.5 text-xs whitespace-nowrap transition-colors ${
+              className={`relative flex-1 shrink-0 rounded-full px-1.5 py-1.5 text-xs whitespace-nowrap transition-colors ${
                 on ? "font-medium text-foreground" : "text-muted-foreground hover:text-foreground"
-              } ${t.id === "checks" && fails > 0 && !on ? "text-[color:var(--overdue)]" : ""}`}
+              }`}
             >
               {on && (
                 <motion.span
@@ -227,7 +236,15 @@ export function DetailTabs({ shown }: { shown: OkResult }) {
                   transition={{ duration: 0.2, ease: EASE }}
                 />
               )}
-              <span className="relative">{t.label}</span>
+              <span className="relative inline-flex items-center gap-1">
+                {t.label}
+                {t.id === "checks" && badge && (
+                  <span title={badge.title} className={`grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] font-semibold tabular-nums ${badge.tone}`}>
+                    {badge.n}
+                    <span className="sr-only"> {badge.title}</span>
+                  </span>
+                )}
+              </span>
             </button>
           );
         })}
@@ -256,6 +273,8 @@ export function DetailTabs({ shown }: { shown: OkResult }) {
             )}
             {tab === "rules" && <RulesList result={shown} />}
             {tab === "permits" && <PermitsList />}
+            {tab === "money" && <LandAndMoneyList />}
+            {tab === "nearby" && <SiteContextList onShowOnMap={setContextPoints} />}
           </motion.div>
         )}
       </AnimatePresence>
