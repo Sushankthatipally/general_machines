@@ -7,7 +7,7 @@ import { BedDouble, Briefcase, Building2, Check, ChevronDown, KeyRound, Store, t
 import { toast } from "sonner";
 import { useStore } from "@/lib/store";
 import { suggestUses, type UseSuggestion } from "@/lib/suggest";
-import type { BuildingTypeId } from "@/lib/types";
+import type { BuildingTypeId, PlotInput } from "@/lib/types";
 import { useFeasibility } from "../use-feasibility";
 import { MOBILE_QUERY, useMedia } from "../use-media";
 import { EASE } from "../motion";
@@ -36,26 +36,57 @@ const SETTLE_MS = 400;
  * The engine's result for every type on this plot. Five engine runs, so it waits until the plot
  * has settled and never runs while a corner is dragged; switching type reuses it.
  */
+/** Results already worked out, by plot content (the building type does not matter: every type is run). */
+const typeResultsCache = new Map<string, UseSuggestion[] | null>();
+const CACHE_MAX = 20;
+
+/** Runs when the browser is idle (or after a short wait where it has no idle callback). */
+function whenIdle(fn: () => void): () => void {
+  if (typeof window.requestIdleCallback === "function") {
+    const id = window.requestIdleCallback(fn, { timeout: 1500 });
+    return () => window.cancelIdleCallback(id);
+  }
+  const t = setTimeout(fn, 50);
+  return () => clearTimeout(t);
+}
+
 function useTypeResults(): UseSuggestion[] | null {
   const { input } = useFeasibility();
-  const [settled, setSettled] = useState(input);
+  // Keyed by content, not identity: switching type or design gives a new input object with the same plot,
+  // which must not run the engine five more times.
+  const key = input
+    ? JSON.stringify({ ring: input.ring, roads: input.roads, disabledRules: input.disabledRules, assumptions: input.assumptions })
+    : null;
+  const [done, setDone] = useState<{ key: string; list: UseSuggestion[] | null } | null>(null);
   useEffect(() => {
-    const t = setTimeout(() => setSettled(input), SETTLE_MS);
-    return () => clearTimeout(t);
-  }, [input]);
-  const ring = settled?.ring;
-  const roads = settled?.roads;
-  const disabledRules = settled?.disabledRules;
-  const assumptions = settled?.assumptions;
-  return useMemo(() => {
-    if (!ring || !roads || !disabledRules || !assumptions) return null;
-    try {
-      return suggestUses({ ring, roads, disabledRules, assumptions, buildingType: "condo" });
-    } catch (err) {
-      console.error("Type results failed", err);
-      return null;
-    }
-  }, [ring, roads, disabledRules, assumptions]);
+    if (!key || typeResultsCache.has(key)) return;
+    let cancelled = false;
+    let cancelIdle = () => {};
+    // Waits for the plot to settle, then runs in idle time so it never blocks a click or a drag.
+    const t = setTimeout(() => {
+      cancelIdle = whenIdle(() => {
+        if (cancelled) return;
+        let list: UseSuggestion[] | null = null;
+        try {
+          // The key holds exactly the plot, roads, rules and assumptions the engine needs.
+          list = suggestUses({ ...(JSON.parse(key) as Omit<PlotInput, "buildingType">), buildingType: "condo" });
+        } catch (err) {
+          console.error("Type results failed", err);
+        }
+        if (typeResultsCache.size >= CACHE_MAX) typeResultsCache.delete(typeResultsCache.keys().next().value as string);
+        typeResultsCache.set(key, list);
+        setDone({ key, list });
+      });
+    }, SETTLE_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+      cancelIdle();
+    };
+  }, [key]);
+  if (!key) return null;
+  if (typeResultsCache.has(key)) return typeResultsCache.get(key) ?? null;
+  return done?.key === key ? done.list : null;
 }
 
 /** How close (share of floor area) the current type must be to the top one to stay the best fit. */
