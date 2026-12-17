@@ -17,65 +17,101 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  IMAGE: ghcr.io/sushankthatipally/plotline
-
 jobs:
   ci:
+    name: CI
     if: ${{ !inputs.rollback_sha }}
     uses: ./.github/workflows/ci.yml
 
-  image:
+  deploy:
+    name: Deploy
     needs: ci
+    if: ${{ !cancelled() && (needs.ci.result == 'success' || inputs.rollback_sha) }}
     runs-on: ubuntu-24.04-arm
+    environment:
+      name: production
+      url: https://plotline.sushank.dev
     permissions:
       contents: read
       packages: write
+      id-token: write
+    env:
+      IMAGE_REPO: ghcr.io/sushankthatipally/plotline
+      PUBLIC_URL: https://plotline.sushank.dev
+      ROLLBACK_SHA: ${{ inputs.rollback_sha }}
+      INSTANCE_ID: ${{ secrets.EC2_INSTANCE_ID }}
+      DOCKER_BUILD_SUMMARY: "true"
+      DOCKER_BUILD_RECORD_UPLOAD: "true"
     steps:
-      - uses: actions/checkout@v7
-      - uses: docker/setup-buildx-action@v4
-      - uses: docker/login-action@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Resolve target
+        id: target
+        run: |
+          sha="${ROLLBACK_SHA:-$GITHUB_SHA}"
+          if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Not a full commit SHA: $sha"
+            exit 1
+          fi
+          if [[ -n "$ROLLBACK_SHA" ]]; then rollback=true; else rollback=false; fi
+          {
+            echo "sha=$sha"
+            echo "short=${sha:0:7}"
+            echo "image=$IMAGE_REPO:$sha"
+            echo "url=$PUBLIC_URL"
+            echo "rollback=$rollback"
+          } >> "$GITHUB_OUTPUT"
+          {
+            if [[ "$rollback" == true ]]; then
+              echo "# Rollback of plotline to \`${sha:0:7}\`"
+            else
+              echo "# Deploy of plotline \`${sha:0:7}\`"
+            fi
+            echo
+            echo "Target: $PUBLIC_URL"
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.target.outputs.rollback == 'false'
+
+      - name: Log in to GHCR
+        if: steps.target.outputs.rollback == 'false'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v7
+
+      - name: Build and push
+        if: steps.target.outputs.rollback == 'false'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/arm64
           push: true
+          build-args: |
+            BUILDKIT_BUILD_NAME=plotline arm64 ${{ steps.target.outputs.short }}
           tags: |
-            ${{ env.IMAGE }}:latest
-            ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE_REPO }}:latest
+            ${{ steps.target.outputs.image }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.revision=${{ steps.target.outputs.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  deploy:
-    needs: image
-    if: ${{ !cancelled() && (needs.image.result == 'success' || inputs.rollback_sha) }}
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      id-token: write
-    env:
-      SHA: ${{ inputs.rollback_sha || github.sha }}
-      INSTANCE_ID: ${{ secrets.EC2_INSTANCE_ID }}
-    steps:
-      - name: Check the commit SHA
-        run: |
-          if [[ ! "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "Not a full commit SHA: $SHA"
-            exit 1
-          fi
-      - uses: aws-actions/configure-aws-credentials@v6
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ap-south-2
-      - name: Deploy through SSM
+
+      - name: Deploy
+        id: deploy
+        env:
+          SHA: ${{ steps.target.outputs.sha }}
         run: |
+          started=$(date +%s)
           base="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${SHA}/deploy"
           jq -n --arg base "$base" --arg sha "$SHA" '{
             executionTimeout: ["900"],
@@ -86,13 +122,13 @@ jobs:
               "chown -R ec2-user \"$dir\"",
               ("sudo -H -u ec2-user bash \"$dir/remote-deploy.sh\" " + $sha + " \"$dir\"")
             ]
-          }' > params.json
+          }' > "$RUNNER_TEMP/ssm-params.json"
 
           id=$(aws ssm send-command \
             --instance-ids "$INSTANCE_ID" \
             --document-name AWS-RunShellScript \
             --comment "plotline ${SHA:0:12}" \
-            --parameters file://params.json \
+            --parameters "file://$RUNNER_TEMP/ssm-params.json" \
             --query Command.CommandId --output text)
           echo "SSM command $id"
 
@@ -104,11 +140,86 @@ jobs:
             case "$status" in Pending|InProgress|Delayed) ;; *) break ;; esac
           done
 
-          echo "--- output"
-          aws ssm get-command-invocation --command-id "$id" --instance-id "$INSTANCE_ID" \
-            --query StandardOutputContent --output text
-          echo "--- errors"
-          aws ssm get-command-invocation --command-id "$id" --instance-id "$INSTANCE_ID" \
-            --query StandardErrorContent --output text
+          out="$RUNNER_TEMP/ssm-output.txt"
+          {
+            aws ssm get-command-invocation --command-id "$id" --instance-id "$INSTANCE_ID" \
+              --query StandardOutputContent --output text
+            echo "--- stderr"
+            aws ssm get-command-invocation --command-id "$id" --instance-id "$INSTANCE_ID" \
+              --query StandardErrorContent --output text
+          } > "$out"
+          cat "$out"
+
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          echo "duration=$(( $(date +%s) - started ))s" >> "$GITHUB_OUTPUT"
           echo "Status: $status"
           [[ "$status" == "Success" ]]
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12.21.0
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Smoke test
+        id: smoke
+        env:
+          SMOKE_URL: ${{ steps.target.outputs.url }}
+        run: |
+          health=fail
+          for _ in $(seq 1 10); do
+            if body=$(curl -fsS --max-time 10 "$SMOKE_URL/api/health") && [[ "$body" == '{"ok":true}' ]]; then
+              health=ok
+              break
+            fi
+            sleep 3
+          done
+          echo "health=$health" >> "$GITHUB_OUTPUT"
+          echo "Health: $health"
+          [[ "$health" == ok ]]
+          curl -fsS --max-time 20 -o /dev/null -w "Home page: %{http_code} in %{time_total}s\n" "$SMOKE_URL/"
+
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps --only-shell chromium
+          pnpm exec playwright test tests/e2e/smoke.spec.ts --reporter=line
+
+      - name: Deploy summary
+        if: ${{ !cancelled() }}
+        env:
+          URL: ${{ steps.target.outputs.url }}
+          IMAGE: ${{ steps.target.outputs.image }}
+          SHA: ${{ steps.target.outputs.sha }}
+          ROLLBACK: ${{ steps.target.outputs.rollback }}
+          DEPLOY_STATUS: ${{ steps.deploy.outputs.status || steps.deploy.outcome }}
+          DURATION: ${{ steps.deploy.outputs.duration || 'n/a' }}
+          HEALTH: ${{ steps.smoke.outputs.health || 'not run' }}
+          SMOKE: ${{ steps.smoke.outcome }}
+        run: |
+          commit_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$SHA"
+          {
+            echo "## Deploy"
+            echo
+            echo "| | |"
+            echo "| --- | --- |"
+            echo "| Environment | [production]($URL) |"
+            echo "| Image tag | \`$IMAGE\` |"
+            echo "| Commit | [\`${SHA:0:7}\`]($commit_url) |"
+            echo "| Rollback | $ROLLBACK |"
+            echo "| Deploy | $DEPLOY_STATUS |"
+            echo "| Deploy duration | $DURATION |"
+            echo "| Health | $HEALTH |"
+            echo "| Smoke test | ${SMOKE:-not run} |"
+            echo
+            if [[ -f "$RUNNER_TEMP/ssm-output.txt" ]]; then
+              echo "<details><summary>Server output (last 40 lines)</summary>"
+              echo
+              echo '```text'
+              tail -n 40 "$RUNNER_TEMP/ssm-output.txt"
+              echo '```'
+              echo
+              echo "</details>"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
