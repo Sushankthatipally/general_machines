@@ -39,7 +39,8 @@ export function FeasibilityProvider({ children }: { children: React.ReactNode })
 
   const computed = useMemo(() => {
     if (ring.length < 3) return { input: null, result: null, fullRules: null };
-    const input: PlotInput = { ring, roads: completeRoads(roads), buildingType, disabledRules, assumptions };
+    const onRing = roads.filter((r) => r.edgeIndex >= 0 && r.edgeIndex < ring.length);
+    const input: PlotInput = { ring, roads: completeRoads(onRing), buildingType, disabledRules, assumptions };
     const result = run(input);
     let fullRules: OkResult | null = null;
     if (disabledRules.length > 0) {

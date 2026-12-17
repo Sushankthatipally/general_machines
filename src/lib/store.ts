@@ -137,10 +137,12 @@ export const useStore = create<State>()((set) => ({
         }
       }
       const ringLen = (next.ring ?? s.ring).length;
+      const onRing = (i: number) => Number.isInteger(i) && i >= 0 && i < ringLen;
       if (partial.roads) {
-        next.roads = partial.roads.map((r) => ({ ...r }));
+        // Road edges must sit on the plot; anything else (a stale or crafted link) is dropped.
+        next.roads = partial.roads.filter((r) => onRing(r.edgeIndex)).map((r) => ({ ...r }));
       } else if (partial.ring && partial.ring.length !== s.ring.length) {
-        next.roads = s.roads.filter((r) => r.edgeIndex < ringLen);
+        next.roads = s.roads.filter((r) => onRing(r.edgeIndex));
       }
       if (partial.buildingType) next.buildingType = partial.buildingType;
       if (partial.disabledRules) next.disabledRules = [...partial.disabledRules];

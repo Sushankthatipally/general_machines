@@ -163,7 +163,10 @@ function insertIndex(layers: { type: string }[]): number {
 export function addAppLayers(map: MlMap) {
   const styleLayers = map.getStyle().layers;
   const beforeId = styleLayers[insertIndex(styleLayers)]?.id;
-  const add = (layer: Parameters<MlMap["addLayer"]>[0]) => map.addLayer(layer, beforeId);
+  const add = (layer: Parameters<MlMap["addLayer"]>[0]) => {
+    if (map.getLayer(layer.id)) return;
+    map.addLayer(layer, beforeId && map.getLayer(beforeId) ? beforeId : undefined);
+  };
 
   for (const id of Object.values(SRC)) {
     if (!map.getSource(id)) map.addSource(id, { type: "geojson", data: EMPTY });

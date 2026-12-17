@@ -78,13 +78,15 @@ export function RoadEdges() {
         </p>
       ) : (
         <ul className="space-y-2">
-          {roads.map((r) => (
-            <RoadRow
-              key={r.edgeIndex}
-              road={r}
-              lengthM={edgeLengthM(ring[r.edgeIndex], ring[(r.edgeIndex + 1) % ring.length])}
-            />
-          ))}
+          {roads
+            .filter((r) => r.edgeIndex >= 0 && r.edgeIndex < ring.length)
+            .map((r) => (
+              <RoadRow
+                key={r.edgeIndex}
+                road={r}
+                lengthM={edgeLengthM(ring[r.edgeIndex], ring[(r.edgeIndex + 1) % ring.length])}
+              />
+            ))}
         </ul>
       )}
     </section>
