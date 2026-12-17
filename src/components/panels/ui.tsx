@@ -25,12 +25,12 @@ export function sameText(a?: string, b?: string): boolean {
   return !!a && !!b && norm(a) === norm(b);
 }
 
-export function StatusPill({ status }: { status: AnyStatus }) {
+export function StatusPill({ status, label }: { status: AnyStatus; label?: string }) {
   const s = STATUS[status];
   return (
     <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${s.cls}`}>
       <s.Icon width={12} height={12} strokeWidth={2.6} />
-      {s.label}
+      {label ?? s.label}
     </span>
   );
 }

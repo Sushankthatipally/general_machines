@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { motion } from "motion/react";
 import { useTheme } from "next-themes";
 import { Moon, Sun } from "lucide-react";
 import { useStore } from "@/lib/store";
@@ -9,12 +10,17 @@ import { ChevronIcon, LogoMark } from "../icons";
 import { ringAreaSqm, zoneStatus } from "../map/geo";
 import { useFeasibility } from "../use-feasibility";
 import { RoadEdges } from "./RoadEdges";
-import { Notice, fmt } from "./ui";
-import { AnimatedValue } from "../motion";
+import { Notice, StatusPill, fmt } from "./ui";
+import { AnimatedValue, EASE } from "../motion";
+import { suggestUses } from "@/lib/suggest";
 
+/** Short labels for the picker; the Thai name is read out to screen readers. */
 const TYPES: { id: BuildingTypeId; label: string; th: string }[] = [
-  { id: "condo", label: "Condominium", th: "อาคารชุด" },
+  { id: "condo", label: "Condo", th: "อาคารชุด" },
   { id: "office", label: "Office", th: "อาคารสำนักงาน" },
+  { id: "hotel", label: "Hotel", th: "โรงแรม" },
+  { id: "mixed-use", label: "Mixed-use", th: "ร้านค้าและอาคารชุด" },
+  { id: "serviced-apartment", label: "Serviced apt", th: "อาคารอยู่อาศัยรวม" },
 ];
 
 function ThemeToggle() {
@@ -96,31 +102,128 @@ function PlotSummary() {
 function BuildingType() {
   const buildingType = useStore((s) => s.buildingType);
   const setBuildingType = useStore((s) => s.setBuildingType);
+  const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  // Arrow keys move the choice, as in any radio group; Tab enters and leaves at the chosen one.
+  const onKey = (e: React.KeyboardEvent) => {
+    const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const i = TYPES.findIndex((t) => t.id === buildingType);
+    const next = (i + step + TYPES.length) % TYPES.length;
+    setBuildingType(TYPES[next].id);
+    refs.current[next]?.focus();
+  };
   return (
     <section aria-labelledby="type-h">
       <h2 id="type-h" className="mb-2 text-sm font-semibold">
         Building type
       </h2>
-      <div role="radiogroup" aria-labelledby="type-h" className="grid grid-cols-2 gap-1 rounded-full bg-muted p-1">
-        {TYPES.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            role="radio"
-            aria-checked={buildingType === t.id}
-            onClick={() => setBuildingType(t.id)}
-            className={`rounded-full px-3 py-1.5 text-sm transition-colors ${
-              buildingType === t.id ? "bg-card font-medium shadow-sm" : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            {t.label}
-            <span className="sr-only"> ({t.th})</span>
-          </button>
-        ))}
+      {/* Two rows: three types, then two, each row filling the width. */}
+      <div role="radiogroup" aria-labelledby="type-h" onKeyDown={onKey} className="grid grid-cols-6 gap-1 rounded-2xl bg-muted p-1">
+        {TYPES.map((t, i) => {
+          const on = buildingType === t.id;
+          return (
+            <button
+              key={t.id}
+              ref={(el) => {
+                refs.current[i] = el;
+              }}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              tabIndex={on ? 0 : -1}
+              onClick={() => setBuildingType(t.id)}
+              className={`relative rounded-xl px-2 py-1.5 text-sm transition-colors ${i < 3 ? "col-span-2" : "col-span-3"} ${
+                on ? "font-medium text-foreground" : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {on && (
+                <motion.span
+                  layoutId="type-pick"
+                  aria-hidden="true"
+                  className="absolute inset-0 rounded-xl bg-card shadow-sm"
+                  transition={{ duration: 0.22, ease: EASE }}
+                />
+              )}
+              <span className="relative">{t.label}</span>
+              <span className="sr-only"> ({t.th})</span>
+            </button>
+          );
+        })}
       </div>
     </section>
   );
 }
+
+/**
+ * Every building type on this plot, best first; a row switches the type. Five engine runs, so it
+ * waits until the plot has settled for a moment and never runs while a corner is dragged.
+ */
+function Suggestions() {
+  const { input } = useFeasibility();
+  const buildingType = useStore((s) => s.buildingType);
+  const setBuildingType = useStore((s) => s.setBuildingType);
+  const [settled, setSettled] = useState(input);
+  useEffect(() => {
+    const t = setTimeout(() => setSettled(input), SETTLE_MS);
+    return () => clearTimeout(t);
+  }, [input]);
+  // The type itself does not change the suggestions, so switching type reuses them.
+  const ring = settled?.ring;
+  const roads = settled?.roads;
+  const disabledRules = settled?.disabledRules;
+  const assumptions = settled?.assumptions;
+  const list = useMemo(() => {
+    if (!ring || !roads || !disabledRules || !assumptions) return null;
+    try {
+      return suggestUses({ ring, roads, disabledRules, assumptions, buildingType: "condo" });
+    } catch (err) {
+      console.error("Suggestions failed", err);
+      return null;
+    }
+  }, [ring, roads, disabledRules, assumptions]);
+  if (!input || !list) return null;
+  return (
+    <section aria-labelledby="suggest-h">
+      <h2 id="suggest-h" className="mb-2 text-sm font-semibold">
+        What you could build here
+      </h2>
+      <ul className="divide-y overflow-hidden rounded-2xl border bg-card">
+        {list.map((s) => {
+          const on = s.buildingType === buildingType;
+          const reason = s.reason.startsWith(`${s.label}: `) ? s.reason.slice(s.label.length + 2) : s.reason;
+          const facts = [
+            s.floors ? `${s.floors} floors` : null,
+            s.floorAreaSqm ? `${fmt(s.floorAreaSqm)} sqm` : null,
+            s.count && s.countLabel ? `${fmt(s.count)} ${s.countLabel}` : null,
+          ].filter(Boolean);
+          return (
+            <li key={s.buildingType}>
+              <button
+                type="button"
+                onClick={() => setBuildingType(s.buildingType)}
+                aria-pressed={on}
+                className={`flex w-full items-start gap-2 px-3 py-2.5 text-left transition-colors hover:bg-muted/60 ${on ? "bg-primary/6" : ""}`}
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-1.5 text-sm font-medium">
+                    {s.label}
+                    {on && <span className="rounded-full bg-primary/12 px-1.5 py-px text-[10px] font-semibold text-primary">Showing</span>}
+                  </span>
+                  {facts.length > 0 && <span className="block text-xs text-muted-foreground tabular-nums">{facts.join(", ")}</span>}
+                  {!s.passes && <span className="mt-0.5 block text-xs leading-snug text-muted-foreground">{reason}</span>}
+                </span>
+                <StatusPill status={s.passes ? "pass" : "fail"} label={s.passes ? "Fits" : s.floorAreaSqm > 0 ? "Fails" : "Blocked"} />
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+const SETTLE_MS = 400;
 
 function Stat({ label, value, unit, note }: { label: string; value: string; unit?: string; note?: string }) {
   return (
@@ -255,6 +358,7 @@ export function PlotTab() {
       <BuildingType />
       <RoadEdges />
       <Headline />
+      <Suggestions />
       <AssumptionsBox />
     </>
   );
