@@ -22,7 +22,7 @@ const RULE_IDS = new Set<string>(RULES.map((r) => r.id));
 const BULLET = /^\s*[-*•]\s+/;
 const NUMBERED = /^\s*(\d+)[.)]\s+/;
 /** Bold run, citation, or a number followed by a unit ("57.6 m", "9,902 sqm", "195 units"). */
-const TOKEN = /\*\*(.+?)\*\*|\[([a-z0-9-]+)\]|(\d[\d,]*(?:\.\d+)?\s?(?:sqm|m|units?|floors?|spaces?|%)(?![a-z]))/gi;
+const TOKEN = /\*\*(.+?)\*\*|\[([a-z0-9-]+)\]|(\d[\d,]*(?:\.\d+)?\s?(?:sqm|m|units?|rooms?|floors?|spaces?|%)(?![a-z]))/gi;
 
 function pushText(out: Inline[], text: string) {
   const clean = text.replace(/\*\*/g, "");

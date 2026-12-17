@@ -5,9 +5,10 @@
 import { explainLimits } from "../explain";
 import { PERMITS_NOTE, permitsFor } from "../permits";
 import { defaultAssumptions } from "../rules/evaluate";
+import { USES, type UseProfile } from "../rules/y8";
 import type { Design, EngineResult, PlotInput } from "../types";
 
-function design(d: Design) {
+function design(d: Design, counts: UseProfile["counts"]) {
   return {
     id: d.id,
     name: d.name,
@@ -18,7 +19,9 @@ function design(d: Design) {
     footprintSqm: d.footprintSqm,
     far: Math.round(d.far * 100) / 100,
     openSpaceSqm: d.openSpaceSqm,
-    units: d.units,
+    ...(counts === "units" ? { units: d.units } : {}),
+    ...(d.rooms !== undefined ? { rooms: d.rooms } : {}),
+    ...(d.retailSqm !== undefined ? { retailSqm: d.retailSqm } : {}),
     parkingSpaces: d.parkingSpaces,
     passes: d.passes,
     ...(d.failReason ? { failReason: d.failReason } : {}),
@@ -36,12 +39,13 @@ function design(d: Design) {
 export function buildContext(input: PlotInput, result: EngineResult, designId?: string) {
   const plot = {
     roads: input.roads.map((r) => ({ edgeIndex: r.edgeIndex, widthM: r.widthM, ...(r.roadName ? { name: r.roadName } : {}) })),
-    buildingType: input.buildingType,
+    buildingType: USES[input.buildingType].label,
     rulesSwitchedOff: input.disabledRules,
     assumptions: { ...defaultAssumptions(input.buildingType), ...input.assumptions },
   };
   if (!result.ok) return { plot, error: result.error.message };
 
+  const counts = USES[input.buildingType].counts;
   const here = new Map(result.rules.map((r) => [r.ruleId, r]));
   const selected = result.designs.find((d) => d.id === designId) ?? result.designs[0];
   return {
@@ -77,8 +81,8 @@ export function buildContext(input: PlotInput, result: EngineResult, designId?: 
       ruleId: e.ruleId,
       text: e.text,
     })),
-    designs: result.designs.map(design),
-    envelopeReference: { ...design(result.reference), note: "Fills the whole legal envelope. For comparison only, not a design." },
+    designs: result.designs.map((d) => design(d, counts)),
+    envelopeReference: { ...design(result.reference, counts), note: "Fills the whole legal envelope. For comparison only, not a design." },
     /** Typical approvals for the selected design, from the permits list. */
     permits: {
       design: selected?.name ?? null,

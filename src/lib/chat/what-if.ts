@@ -4,8 +4,8 @@
  */
 import { z } from "zod";
 import { computeFeasibility } from "../engine";
-import { RULES } from "../rules/y8";
-import type { EngineResult, PlotInput, RuleId } from "../types";
+import { BUILDING_TYPES, RULES, USES } from "../rules/y8";
+import type { BuildingTypeId, EngineResult, PlotInput, RuleId } from "../types";
 import { m, n0, n1 } from "./format";
 
 export const ROAD_MIN_M = 1;
@@ -14,7 +14,7 @@ export const ROAD_MAX_M = 60;
 /** Inputs the chat may change. Plot shape and road edges are never changed from chat. */
 export const inputChangeSchema = z.object({
   roadWidthM: z.number().optional().describe("Right-of-way width in metres for every road edge the plot faces."),
-  buildingType: z.enum(["condo", "office"]).optional(),
+  buildingType: z.enum(BUILDING_TYPES as [BuildingTypeId, ...BuildingTypeId[]]).optional(),
   disabledRules: z
     .array(z.string())
     .max(20)
@@ -68,8 +68,9 @@ export function changeToPartial(input: PlotInput, change: InputChange): Partial<
   return out;
 }
 
-/** Headline numbers as label and value pairs, in display order. */
-function snapshot(r: Extract<EngineResult, { ok: true }>): [string, string][] {
+/** Headline numbers as label and value pairs, in display order. Counts follow the building type. */
+function snapshot(r: Extract<EngineResult, { ok: true }>, type: BuildingTypeId): [string, string][] {
+  const counts = USES[type].counts;
   const rows: [string, string][] = [
     ["Max height", `${n1(r.metrics.maxHeightM)} m`],
     ["High-rise allowed", r.metrics.regimeAvailable["high-rise"] ? "yes" : "no"],
@@ -80,7 +81,9 @@ function snapshot(r: Extract<EngineResult, { ok: true }>): [string, string][] {
       [`${d.name}: floors`, n0(d.floors.length)],
       [`${d.name}: height`, `${n1(d.heightM)} m`],
       [`${d.name}: floor area`, `${n0(d.totalFloorAreaSqm)} sqm`],
-      [`${d.name}: units`, n0(d.units)],
+      ...(counts === "units" ? [[`${d.name}: units`, n0(d.units)] as [string, string]] : []),
+      ...(counts === "rooms" ? [[`${d.name}: rooms`, n0(d.rooms ?? 0)] as [string, string]] : []),
+      ...(d.retailSqm !== undefined ? [[`${d.name}: shop area`, `${n0(d.retailSqm)} sqm`] as [string, string]] : []),
       [`${d.name}: passes`, d.passes ? "yes" : `no (${d.failReason ?? "fails a check"})`],
     );
   }
@@ -105,7 +108,7 @@ export function whatIf(input: PlotInput, change: InputChange): WhatIfResult {
     const widths = [...new Set(input.roads.map((r) => r.widthM))];
     changes.push(`Road width: ${widths.map(m).join(", ")} to ${m(c.roadWidthM)}`);
   }
-  if (c.buildingType && c.buildingType !== input.buildingType) changes.push(`Building type: ${input.buildingType} to ${c.buildingType}`);
+  if (c.buildingType && c.buildingType !== input.buildingType) changes.push(`Building type: ${USES[input.buildingType].label} to ${USES[c.buildingType].label}`);
   if (c.disabledRules) {
     changes.push(
       c.disabledRules.length ? `Rules switched off: ${c.disabledRules.map(ruleName).join(", ")}` : "All rules switched back on",
@@ -117,9 +120,11 @@ export function whatIf(input: PlotInput, change: InputChange): WhatIfResult {
   if (!before.ok) return { ok: false, message: `The current plot does not compute: ${before.error.message}` };
   if (!after.ok) return { ok: false, message: `With that change the plot does not compute: ${after.error.message}` };
 
-  const afterRows = new Map(snapshot(after));
-  const rows = snapshot(before)
-    .map(([label, value]) => ({ label, before: value, after: afterRows.get(label) ?? "n/a" }))
+  // Rows from both sides: a type change can swap units for rooms.
+  const beforeRows = new Map(snapshot(before, input.buildingType));
+  const afterRows = new Map(snapshot(after, next.buildingType));
+  const rows = [...new Set([...beforeRows.keys(), ...afterRows.keys()])]
+    .map((label) => ({ label, before: beforeRows.get(label) ?? "n/a", after: afterRows.get(label) ?? "n/a" }))
     .filter((r) => r.before !== r.after);
   if (!rows.length) notes.push("Nothing in the results changes.");
   return { ok: true, changes, rows, notes };

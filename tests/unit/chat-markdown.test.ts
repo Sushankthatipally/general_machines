@@ -31,6 +31,9 @@ describe("answer markdown", () => {
     expect(p.inlines).toContainEqual({ kind: "num", text: "57.6 m" });
     expect(p.inlines).toContainEqual({ kind: "num", text: "9,902 sqm" });
     expect(p.inlines).toContainEqual({ kind: "num", text: "195 units" });
+    const [q] = parseAnswer("The hotel has 212 rooms.");
+    if (q.kind !== "p") throw new Error();
+    expect(q.inlines).toContainEqual({ kind: "num", text: "212 rooms" });
     expect(p.inlines.some((x) => x.kind === "num" && x.text.startsWith("5 m"))).toBe(false);
   });
 
