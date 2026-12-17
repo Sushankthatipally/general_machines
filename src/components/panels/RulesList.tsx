@@ -5,10 +5,10 @@ import { AnimatePresence, motion } from "motion/react";
 import { ArrowUpToLine, Car, ClipboardCheck, Frame, LandPlot, Layers, Trees, type LucideIcon } from "lucide-react";
 import { useStore } from "@/lib/store";
 import type { RuleRecord, RuleResult, RuleSource } from "@/lib/types";
-import type { OkResult } from "../use-feasibility";
+import { useFeasibility, type OkResult } from "../use-feasibility";
 import { ChevronIcon, ExternalIcon } from "../icons";
 import { EASE } from "../motion";
-import { ConfidenceBadge, STATUS_ORDER, StatusPill, sameText } from "./ui";
+import { ConfidenceBadge, STATUS_ORDER, StatusPill, headline, isAmount, sameText } from "./ui";
 
 /** One icon per kind of rule, so a long list can be scanned by shape. */
 const CATEGORY: { icon: LucideIcon; label: string; ids: string[] }[] = [
@@ -47,19 +47,7 @@ export function shortSource(source: RuleSource): string {
   return label.length > 34 ? `${label.slice(0, 32).trimEnd()}...` : label;
 }
 
-/**
- * The headline of a value for the collapsed row: its amount when it has one
- * ("1.3 m from the plot edge" -> "1.3 m", "max 10,728 sqm" stays), otherwise its first clause.
- */
-function shortValue(v: string): string {
-  // An amount counts only with its unit: "1 per unit" is a rate, not an amount.
-  const amount = v.match(/^(?:max |at least |min |up to )?\d[\d,]*(?:\.\d+)?\s*(?:sqm|m|spaces|units|%|rai)\b/i);
-  if (amount) return amount[0].trim();
-  const first = v.split(/\s*[(:;]|,\s/)[0].trim();
-  return first.length <= 22 ? first : `${first.slice(0, 20).trimEnd()}...`;
-}
-
-function RuleRow({ record, res }: { record: RuleRecord; res?: RuleResult }) {
+function RuleRow({ record, res, designLimit }: { record: RuleRecord; res?: RuleResult; designLimit?: string }) {
   const [open, setOpen] = useState(false);
   const disabled = useStore((s) => s.disabledRules.includes(record.id));
   const toggleRule = useStore((s) => s.toggleRule);
@@ -71,8 +59,11 @@ function RuleRow({ record, res }: { record: RuleRecord; res?: RuleResult }) {
   const detailId = `rule-detail-${record.id}`;
   // The expanded view says each thing once: what the rule does, then the rule's own value and the
   // plot-specific detail only when they add something new.
-  const short = shortValue(value);
-  const isAmount = /\d/.test(short) && !short.endsWith("...");
+  // A rule stated as a share ("30% of the largest floor") shows the selected design's limit in sqm instead.
+  const own = headline(value);
+  const share = /^\d+% of/.test(value) && designLimit && isAmount(headline(designLimit));
+  const short = share ? headline(designLimit) : own;
+  const amount = isAmount(short);
   const extras = [
     !sameText(short, value) ? `This plot: ${value}` : null,
     !sameText(record.valueText, value) ? `Rule: ${record.valueText}` : null,
@@ -96,9 +87,12 @@ function RuleRow({ record, res }: { record: RuleRecord; res?: RuleResult }) {
             {record.nameEn}
           </span>
           <span
-            className={`flex min-w-0 shrink-0 items-center justify-end gap-2 max-sm:w-full max-sm:justify-start max-sm:pl-9.5 ${isAmount ? "" : "max-w-[50%] max-sm:max-w-none"}`}
+            className={`flex min-w-0 shrink-0 items-center justify-end gap-2 max-sm:w-full max-sm:justify-start max-sm:pl-9.5 ${amount ? "" : "max-w-[50%] max-sm:max-w-none"}`}
           >
-            <span className={`font-heading text-sm font-bold tabular-nums max-sm:flex-1 ${isAmount ? "whitespace-nowrap" : "truncate"}`} title={value}>
+            <span
+              className={`font-heading text-sm font-bold tabular-nums max-sm:flex-1 ${amount ? "whitespace-nowrap" : "line-clamp-2 text-right break-words max-sm:text-left"}`}
+              title={value}
+            >
               {short}
             </span>
             <StatusPill status={status} />
@@ -168,7 +162,7 @@ function RuleRow({ record, res }: { record: RuleRecord; res?: RuleResult }) {
   );
 }
 
-function Group({ title, records, byId }: { title: string; records: RuleRecord[]; byId: Map<string, RuleResult> }) {
+function Group({ title, records, byId, limits }: { title: string; records: RuleRecord[]; byId: Map<string, RuleResult>; limits: Map<string, string> }) {
   const disabled = useStore((s) => s.disabledRules);
   if (records.length === 0) return null;
   const statusOf = (r: RuleRecord) => (disabled.includes(r.id) ? "ignored" : (byId.get(r.id)?.status ?? "info"));
@@ -180,7 +174,7 @@ function Group({ title, records, byId }: { title: string; records: RuleRecord[];
       </h3>
       <ul className="divide-y">
         {sorted.map((r) => (
-          <RuleRow key={r.id} record={r} res={byId.get(r.id)} />
+          <RuleRow key={r.id} record={r} res={byId.get(r.id)} designLimit={limits.get(r.id)} />
         ))}
       </ul>
     </>
@@ -190,7 +184,9 @@ function Group({ title, records, byId }: { title: string; records: RuleRecord[];
 export function RulesList({ result }: { result: OkResult }) {
   const [open, setOpen] = useState(true);
   const buildingType = useStore((s) => s.buildingType);
+  const { selectedDesign } = useFeasibility();
   const byId = new Map(result.rules.map((r) => [r.ruleId, r]));
+  const limits = new Map((selectedDesign?.checks ?? []).map((c) => [c.ruleId as string, c.limit]));
   const records = result.ruleRecords.filter((r) => r.appliesTo.includes(buildingType));
   const shape = records.filter((r) => r.kind === "envelope");
   const checks = records.filter((r) => r.kind === "check");
@@ -205,8 +201,8 @@ export function RulesList({ result }: { result: OkResult }) {
       </button>
       {open && (
         <div className="border-t">
-          <Group title="Shape the building" records={shape} byId={byId} />
-          <Group title="Checked for each design" records={checks} byId={byId} />
+          <Group title="Shape the building" records={shape} byId={byId} limits={limits} />
+          <Group title="Checked for each design" records={checks} byId={byId} limits={limits} />
         </div>
       )}
     </section>

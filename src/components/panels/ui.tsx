@@ -74,3 +74,23 @@ export function Notice({ tone, title, children }: { tone: "amber" | "red" | "blu
     </div>
   );
 }
+
+/**
+ * The short form of a value for a collapsed row. Never cut with an ellipsis: an amount with its unit
+ * ("1.3 m from the plot edge" -> "1.3 m"), a short label for common phrases, or the first clause.
+ */
+export function headline(v: string): string {
+  if (/^(does not apply|not applicable)/i.test(v)) return "n/a here";
+  if (/^not checked/i.test(v)) return "Check by hand";
+  const rate = v.match(/^(\d+) spaces? per (unit|[\d,]+ sqm)/i);
+  if (rate) return `${rate[1]} per ${rate[2]}`;
+  // An amount counts only with its unit, and "30% of ..." is a share of something, not an amount.
+  const amount = v.match(/^(?:max |at least |min |up to )?\d[\d,]*(?:\.\d+)?\s*(?:sqm|m|spaces|units|%|rai)\b(?! of)/i);
+  if (amount) return amount[0].trim();
+  return v.split(/\s*[(:;]|,\s/)[0].trim();
+}
+
+/** True when a headline is a number with its unit, which reads best on one line. */
+export function isAmount(h: string): boolean {
+  return /^(?:max |at least |min |up to )?\d/i.test(h) && h.length <= 18;
+}
