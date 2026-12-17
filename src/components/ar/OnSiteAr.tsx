@@ -50,6 +50,13 @@ const DRAG_LOCK_PX = 8;
 
 const ZERO: Offset = { east: 0, north: 0 };
 
+const TEST_STEPS = [
+  "Stand near the plot, on the road in front or at a corner, with a clear view of it.",
+  "Hold the phone upright with the camera facing the plot.",
+  "Turn slowly in a full circle once so the compass settles.",
+  "Pick a plot corner you know. Drag sideways and up or down until the building's corner sits on it.",
+];
+
 /** "See it on site": the design at its real spot, through the phone camera. */
 export default function OnSiteAr({ design, plotRing, envelope, onClose }: Props) {
   const reduce = useReducedMotion();
@@ -435,54 +442,64 @@ function Intro({
   ];
   return (
     <motion.section
-      className="pointer-events-auto mx-auto mb-auto mt-6 min-h-0 w-full max-w-md overflow-y-auto rounded-3xl bg-white/[0.07] p-5 ring-1 ring-white/10 backdrop-blur-xl"
+      className="pointer-events-auto mx-auto mb-auto mt-4 flex min-h-0 w-full max-w-md flex-col overflow-hidden rounded-3xl bg-white/[0.07] ring-1 ring-white/10 backdrop-blur-xl"
       initial={reduce ? false : { y: 16, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
       transition={{ duration: reduce ? 0 : 0.25, ease: "easeOut" }}
       aria-labelledby="onsite-h"
     >
-      <h2 id="onsite-h" className="font-heading text-xl font-semibold">
-        See it on site
-      </h2>
-      <p className="mt-1.5 text-sm text-white/75">
-        Stand at the plot or close by and point your phone at it. {design.name} appears where it would stand, at full
-        size ({Math.round(design.heightM)} m tall).
-      </p>
-      <p className="mt-4 text-xs font-semibold tracking-wide text-white/60 uppercase">Your phone will ask for</p>
-      <ul className="mt-2 space-y-2.5">
-        {steps.map(({ icon: Icon, title, text }) => (
-          <li key={title} className="flex gap-3 text-sm">
-            <span className="grid size-8 shrink-0 place-items-center rounded-full bg-white/10">
-              <Icon className="size-4" aria-hidden="true" />
-            </span>
-            <span className="pt-1 text-white/80">
-              <span className="font-medium text-white">{title}</span> {text}
-            </span>
-          </li>
-        ))}
-      </ul>
-      <p className="mt-4 text-xs text-white/60">
-        Nothing is recorded or sent. GPS is good to about 5 to 10 m and phone compasses drift, so drag to line the
-        building up with the plot edges.
-      </p>
-      {error && (
-        <p className="mt-3 rounded-xl bg-red-500/20 px-3 py-2 text-sm text-red-100" role="alert">
-          {error}
+      <div className="min-h-0 overflow-y-auto px-5 pt-5 pb-4">
+        <h2 id="onsite-h" className="font-heading text-xl font-semibold">
+          See it on site
+        </h2>
+        <p className="mt-1.5 text-sm text-white/75">
+          Stand at the plot or close by and point your phone at it. {design.name} appears where it would stand, at full
+          size ({Math.round(design.heightM)} m tall).
         </p>
-      )}
-      <div className="mt-5 flex gap-2">
-        <button
-          type="button"
-          onClick={onStart}
-          disabled={starting}
-          className="inline-flex flex-1 items-center justify-center gap-2 rounded-full bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-60"
-        >
-          <Camera className="size-4" aria-hidden="true" />
-          {starting ? "Starting…" : error ? "Try again" : "Start camera"}
-        </button>
-        <button type="button" onClick={onCancel} className="rounded-full px-4 py-2.5 text-sm font-medium text-white/80 ring-1 ring-white/20">
-          Cancel
-        </button>
+        <p className="mt-4 text-xs font-semibold tracking-wide text-white/60 uppercase">Your phone will ask for</p>
+        <ul className="mt-2 space-y-2.5">
+          {steps.map(({ icon: Icon, title, text }) => (
+            <li key={title} className="flex gap-3 text-sm">
+              <span className="grid size-8 shrink-0 place-items-center rounded-full bg-white/10">
+                <Icon className="size-4" aria-hidden="true" />
+              </span>
+              <span className="pt-1 text-white/80">
+                <span className="font-medium text-white">{title}</span> {text}
+              </span>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-4 text-xs font-semibold tracking-wide text-white/60 uppercase">How to test on site</p>
+        <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-sm text-white/80 marker:text-white/50">
+          {TEST_STEPS.map((step) => (
+            <li key={step}>{step}</li>
+          ))}
+        </ol>
+        <p className="mt-4 text-xs text-white/60">
+          Nothing is recorded or sent. GPS is good to about 5 to 10 m and phone compasses drift, so expect to line the
+          building up by hand.
+        </p>
+      </div>
+      <div className="flex flex-col gap-3 border-t border-white/10 px-5 py-4">
+        {error && (
+          <p className="rounded-xl bg-red-500/20 px-3 py-2 text-sm text-red-100" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={onStart}
+            disabled={starting}
+            className="inline-flex flex-1 items-center justify-center gap-2 rounded-full bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-60"
+          >
+            <Camera className="size-4" aria-hidden="true" />
+            {starting ? "Starting…" : error ? "Try again" : "Start camera"}
+          </button>
+          <button type="button" onClick={onCancel} className="rounded-full px-4 py-2.5 text-sm font-medium text-white/80 ring-1 ring-white/20">
+            Cancel
+          </button>
+        </div>
       </div>
     </motion.section>
   );
