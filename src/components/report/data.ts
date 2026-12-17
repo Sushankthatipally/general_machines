@@ -495,7 +495,7 @@ export function buildReport(input: PlotInput, result: OkResult, designId?: Desig
   return {
     title: title.en,
     titleTh: title.th,
-    roads: input.roads.map((r) => ({ name: r.roadName ?? `Road on edge ${r.edgeIndex + 1}`, widthM: r.widthM })),
+    roads: input.roads.map((r) => ({ name: r.roadName ?? "Unnamed road", widthM: r.widthM })),
     plotAreaSqm: m.plotAreaSqm,
     rai: raiNganWah(m.plotAreaSqm),
     raiDecimal: Math.round((m.plotAreaSqm / RAI_SQM) * 100) / 100,
