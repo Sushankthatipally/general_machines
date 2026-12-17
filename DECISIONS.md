@@ -24,3 +24,8 @@ One line per judgment call: the decision, why, and what I would change with more
 | 19 | Envelope drawn in 1 m steps up to where a road height plane can start, 2 m above; each step uses the smallest plate in its band | Keeps recompute under 30 ms on corner plots; the drawing can only be more cautious, and designs still clip to the exact plate at every floor. | |
 | 20 | Plot state lives in the URL (?p=...) | Share links, reload safety, the AR model route and the QR code all use the same code. | |
 | 15 | Building-law rules marked "secondary" confidence | Checked only against a consolidated third-party copy; the official PDFs would not read. | Check against the Royal Gazette originals. |
+| 21 | Hotel, serviced apartment and mixed-use use the 30% residential open space basis; office keeps 10% | MR55's residential building covers temporary stays, so 30% is the safe reading for a hotel. | Confirm with a Bangkok architect. |
+| 22 | Hotel capped at 50 rooms on a road under 16 m (Gazette clause 15 (8)); rooms = floor area x 0.65 / 32 sqm | The cap becomes the binding floor area cap. The 500 m station exception is not checked, as for offices. | Check the station exception from the rail data. |
+| 23 | Mixed-use = 2 retail floors plus condo above; shops capped by clause 15 (11) (5,000 sqm under 16 m, 10,000 sqm 16 to 30 m) | Condo rules apply to the whole building, the cautious reading. | Let users set the number of shop floors. |
+| 24 | Floor to floor: condo 3.2, serviced apartment 3.2, hotel 3.3, mixed-use 3.4, office 3.6 m | Typical Bangkok values. | Editable in Assumptions. |
+| 25 | Static build files are not rate limited; pages 80 burst, chat 6 a minute | One page load fetches 20+ hashed files; limiting them broke page loads behind shared IPs. | |
