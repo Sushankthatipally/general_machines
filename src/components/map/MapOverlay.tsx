@@ -9,7 +9,7 @@ import { useFeasibility } from "../use-feasibility";
 import type { HoverInfo } from "./PlotMap";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, Eye, EyeOff, Focus, Globe, Keyboard, Layers as LayersLucide, Link2, Orbit } from "lucide-react";
+import { Check, Eye, EyeOff, Focus, Globe, Keyboard, Layers as LayersLucide, Link2, MapPin, MapPinOff, Orbit, X } from "lucide-react";
 import { EASE, rise } from "../motion";
 import { CubeIcon, LayersIcon, PenIcon, SparkIcon, TopViewIcon, TrashIcon } from "../icons";
 
@@ -107,6 +107,15 @@ export function EditHint() {
   const mode = useStore((s) => s.mode);
   const hasRoad = useStore((s) => s.roads.length > 0);
   const selectedVertex = useStore((s) => s.selectedVertex);
+  const pinMode = useStore((s) => s.pinMode);
+  if (pinMode) {
+    return (
+      <p className="pointer-events-none glass max-w-full rounded-2xl border px-3.5 py-1.5 text-center text-xs text-muted-foreground shadow-sm" role="status">
+        <span className="max-sm:hidden">Click the map to drop a pin. Esc cancels.</span>
+        <span className="sm:hidden">Tap the map to drop a pin.</span>
+      </p>
+    );
+  }
   if (mode !== "editing") return null;
   const text =
     selectedVertex !== null
@@ -120,6 +129,34 @@ export function EditHint() {
       <span className="max-sm:hidden">{text}</span>
       <span className="sm:hidden">{short}</span>
     </p>
+  );
+}
+
+/**
+ * Marks a spot on the map ("make a plot here"). Press, then click the map; right-click or a long
+ * press on the map drops one directly. With a pin down, the same button removes it.
+ */
+export function PinButton() {
+  const pin = useStore((s) => s.pin);
+  const pinMode = useStore((s) => s.pinMode);
+  const drawing = useStore((s) => s.mode === "drawing");
+  const setPin = useStore((s) => s.setPin);
+  const setPinMode = useStore((s) => s.setPinMode);
+  const label = pin ? "Remove the pin" : pinMode ? "Cancel dropping a pin" : "Mark a location";
+  return (
+    <button
+      type="button"
+      disabled={drawing}
+      onClick={() => (pin ? setPin(null) : setPinMode(!pinMode))}
+      aria-pressed={pinMode || !!pin}
+      aria-label={label}
+      title={pin ? "Remove the pin" : "Mark a location: click here, then the map. Right-click or long-press the map works too."}
+      className={`pointer-events-auto grid size-10 shrink-0 place-items-center rounded-full border shadow-sm transition-colors disabled:opacity-40 ${
+        pinMode || pin ? "border-primary bg-primary text-primary-foreground" : "glass hover:bg-muted"
+      }`}
+    >
+      {pin ? <MapPinOff size={18} aria-hidden="true" /> : <MapPin size={18} aria-hidden="true" />}
+    </button>
   );
 }
 
@@ -137,10 +174,47 @@ export function CameraControls() {
   const is3D = useStore((s) => s.is3D);
   const orbit = useStore((s) => s.orbit);
   const setOrbit = useStore((s) => s.setOrbit);
+  const setPhotoreal = useStore((s) => s.setPhotoreal);
+  const hasPlot = useStore((s) => s.ring.length >= 3);
   const [help, setHelp] = useState(false);
+  const mounted = useMounted();
+  const [hintSeen, setHintSeen] = useState(false);
+  // A one-time nudge toward the real-city view, the first time a plot is on the map.
+  const showHint = mounted && hasPlot && !help && !hintSeen && !readFlag(CITY_HINT_KEY);
+  const dismissHint = () => {
+    setHintSeen(true);
+    writeFlag(CITY_HINT_KEY);
+  };
+  const openCity = () => {
+    dismissHint();
+    setPhotoreal(true);
+  };
   const seg = "relative inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-sm transition-colors";
   return (
     <div className="pointer-events-auto relative flex flex-col items-end gap-2">
+      <AnimatePresence>
+        {showHint && (
+          // On phones it sits higher and shorter, clear of the chat button and the zoom control.
+          <motion.div
+            {...rise}
+            className="glass flex items-center gap-1 rounded-full border py-1 pr-1 pl-3 text-xs shadow-lg max-sm:mr-11 max-sm:mb-12"
+          >
+            <button type="button" onClick={openCity} className="inline-flex items-center gap-1.5 font-medium text-foreground">
+              <Globe size={14} aria-hidden="true" className="text-primary" />
+              <span className="max-sm:hidden">See your building among the real city</span>
+              <span className="sm:hidden">See it in the real city</span>
+            </button>
+            <button
+              type="button"
+              onClick={dismissHint}
+              aria-label="Dismiss"
+              className="grid size-6 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <X size={13} aria-hidden="true" />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <AnimatePresence>
         {help && (
           <motion.div
@@ -187,7 +261,7 @@ export function CameraControls() {
                   />
                 )}
                 <Icon className="relative" />
-                <span className="relative">{label}</span>
+                <span className="relative max-sm:sr-only">{label}</span>
               </button>
             );
           })}
@@ -205,6 +279,14 @@ export function CameraControls() {
         </button>
         <button
           type="button"
+          onClick={openCity}
+          title="Your plot and design in Google's photoreal 3D city"
+          className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary/10 px-3 text-sm font-medium whitespace-nowrap text-primary transition-colors hover:bg-primary/15"
+        >
+          <Globe size={16} aria-hidden="true" /> Real city 3D
+        </button>
+        <button
+          type="button"
           onClick={() => requestCamera("reset")}
           aria-label="Fit plot"
           className="inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-sm transition-colors hover:bg-muted"
@@ -216,7 +298,7 @@ export function CameraControls() {
           onClick={() => setHelp(!help)}
           aria-expanded={help}
           aria-label="How to move the camera"
-          className="grid size-8 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          className="grid size-8 place-items-center rounded-full max-sm:hidden text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
         >
           <Keyboard size={16} aria-hidden="true" />
         </button>
@@ -434,6 +516,24 @@ export function LayersButton({ withViews = false }: { withViews?: boolean }) {
       {withViews && <ViewSwitcher compact />}
     </div>
   );
+}
+
+const CITY_HINT_KEY = "plotline.city3d-hint-seen";
+
+function readFlag(key: string): boolean {
+  try {
+    return localStorage.getItem(key) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeFlag(key: string): void {
+  try {
+    localStorage.setItem(key, "1");
+  } catch {
+    // Private mode: the hint shows again next visit.
+  }
 }
 
 function readOpen(): boolean | null {

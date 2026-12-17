@@ -2,7 +2,7 @@
 
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useRef, useState } from "react";
-import { Map as MlMap, NavigationControl, setWorkerUrl, type ExpressionSpecification, type MapLayerMouseEvent, type MapMouseEvent } from "maplibre-gl";
+import { Map as MlMap, Marker, NavigationControl, setWorkerUrl, type ExpressionSpecification, type MapLayerMouseEvent, type MapMouseEvent } from "maplibre-gl";
 import { TerraDraw, TerraDrawPolygonMode, TerraDrawSelectMode } from "terra-draw";
 import { TerraDrawMapLibreGLAdapter } from "terra-draw-maplibre-gl-adapter";
 import { bbox as turfBbox, booleanIntersects, circle as turfCircle, distance as turfDistance, polygon as turfPolygon } from "@turf/turf";
@@ -16,7 +16,8 @@ import { COLORS, ENVELOPE_OPACITY, LYR, SRC, STYLE_URLS, TRANSIT_LAYERS, addAppL
 import { centroid, remapRoads } from "./geo";
 import { NO_ISSUES, checkSite } from "./siteChecks";
 import { MAPPED_SOURCES, createBuildingsLayer, shadingSun, type BuildingLook, type BuildingsLayer } from "./buildings3d";
-import { demoRoadLines, prePickRoad, roadsNearEdges, type RoadLine } from "./roads";
+import { basemapRoadLines, demoRoadLines, prePickRoad, roadsNearEdges, type RoadLine } from "./roads";
+import { setRoadLineSource } from "@/lib/roadsNearby";
 
 // The bundler breaks MapLibre's own worker lookup, so point it at the worker file directly.
 setWorkerUrl(new URL("../../../node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url).href);
@@ -30,6 +31,8 @@ const PITCH_3D = 55;
 const BEARING_3D = -25;
 /** Grab radius for corners and midpoints, shared with the drawing tool so edge clicks do not insert corners. */
 const VERTEX_PX = 14;
+/** Hold this long on a touch screen to drop a pin. */
+const LONG_PRESS_MS = 550;
 /** On touch screens fingers need bigger handles and grab areas. */
 const TOUCH = { vertexPx: 26, closing: 11, selection: 10, midpoint: 7, edgeHit: 34 };
 
@@ -193,6 +196,18 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       map.setLayoutProperty(LYR.baseBuildings, "visibility", on ? "visible" : "none");
     };
     map.on("moveend", syncBasemapBuildings);
+    map.on("moveend", () => useStore.getState().setMapCenter(map.getCenter().toArray() as LngLat));
+    // Code outside the map (make a plot here, the chat) finds roads in what the map has loaded:
+    // the demo-area road file first, then basemap roads around the view.
+    setRoadLineSource(() => {
+      let base: ReturnType<typeof basemapRoadLines> = [];
+      try {
+        if (map.getSource("openmaptiles")) base = basemapRoadLines(map);
+      } catch {
+        // A style swap in progress: demo roads only.
+      }
+      return [demoRoadsRef.current, base];
+    });
     // Zoom, tilt and a compass; clicking the compass turns the map back to north and flat.
     map.addControl(new NavigationControl({ visualizePitch: true, showCompass: true, showZoom: true }), "top-right");
     map.on("pitchend", () => useStore.getState().setIs3D(map.getPitch() > 5));
@@ -403,6 +418,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       demoBuildingsRef.current = buildings;
       demoBoxesRef.current = (buildings?.features ?? []).map((f) => turfBbox(f) as [number, number, number, number]);
       demoRoadsRef.current = demoRoadLines(roadsFc);
+      useStore.getState().setMapCenter(map.getCenter().toArray() as LngLat);
       if (buildings) {
         setData(map, SRC.demoBuildings, buildings);
         // The demo-area neighbours as lit 3D buildings (three.js); the basemap covers the rest of the city.
@@ -449,14 +465,53 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       });
     };
 
+    // Pins: a click in pin mode, a right-click without dragging, or a long press on touch.
+    let pinnedAt = -1;
+    const dropPin = (p: LngLat) => {
+      pinnedAt = performance.now();
+      useStore.getState().setPin(p);
+    };
+    const justPinned = () => performance.now() - pinnedAt < 400;
+    let rightDown: { x: number; y: number } | null = null;
+    map.on("mousedown", (e) => {
+      if (e.originalEvent.button === 2) rightDown = { x: e.point.x, y: e.point.y };
+    });
+    map.on("mouseup", (e) => {
+      if (e.originalEvent.button !== 2 || !rightDown) return;
+      const moved = Math.hypot(e.point.x - rightDown.x, e.point.y - rightDown.y);
+      rightDown = null;
+      // A right-drag turns the map; only a still right-click drops the pin.
+      if (moved < 4 && useStore.getState().mode !== "drawing") dropPin(e.lngLat.toArray() as LngLat);
+    });
+    let press: { t: ReturnType<typeof setTimeout>; x: number; y: number } | null = null;
+    const cancelPress = () => {
+      if (press) clearTimeout(press.t);
+      press = null;
+    };
+    map.on("touchstart", (e) => {
+      cancelPress();
+      if (e.points.length !== 1 || useStore.getState().mode === "drawing") return;
+      const at = e.lngLat.toArray() as LngLat;
+      press = { t: setTimeout(() => dropPin(at), LONG_PRESS_MS), x: e.point.x, y: e.point.y };
+    });
+    map.on("touchmove", (e) => {
+      if (press && (e.points.length !== 1 || Math.hypot(e.point.x - press.x, e.point.y - press.y) > 8)) cancelPress();
+    });
+    map.on("touchend", cancelPress);
+    map.on("touchcancel", cancelPress);
+
     map.on("click", (e) => {
       const s = useStore.getState();
-      if (s.mode !== "editing") return;
+      if (s.pinMode) {
+        dropPin(e.lngLat.toArray() as LngLat);
+        return;
+      }
+      if (s.mode !== "editing" || justPinned()) return;
       s.selectVertex(nearVertex(e));
     });
     map.on("click", LYR.edgesHit, (e: MapLayerMouseEvent) => {
       const s = useStore.getState();
-      if (s.mode !== "editing" || nearVertex(e) !== null || nearMidpoint(e)) return;
+      if (s.pinMode || justPinned() || s.mode !== "editing" || nearVertex(e) !== null || nearMidpoint(e)) return;
       const idx = e.features?.[0]?.properties?.edgeIndex;
       if (typeof idx !== "number") return;
       const hit = roadsNearEdges(map, s.ring, demoRoadsRef.current)[idx];
@@ -501,6 +556,8 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
     return () => {
       // A new map starts unloaded, so every effect waits for it again (matters on hot reload).
       setReady(false);
+      setRoadLineSource(() => []);
+      cancelPress();
       gestureCleanupRef.current?.();
       buildingsLayerRef.current?.dispose();
       buildingsLayerRef.current = null;
@@ -510,6 +567,28 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       mapRef.current = null;
     };
   }, [onHover]);
+
+  // The pin the user marked, as a marker, and a crosshair while placing one.
+  const pin = useStore((s) => s.pin);
+  const pinMode = useStore((s) => s.pinMode);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map || !pin) return;
+    const el = document.createElement("div");
+    el.className = "plot-pin";
+    el.setAttribute("aria-label", "Marked location");
+    el.innerHTML =
+      '<svg width="30" height="38" viewBox="0 0 30 38" aria-hidden="true"><path d="M15 37c6-9 13-16 13-23A13 13 0 0 0 2 14c0 7 7 14 13 23z" fill="var(--primary)" stroke="white" stroke-width="2"/><circle cx="15" cy="14" r="5" fill="white"/></svg>';
+    const marker = new Marker({ element: el, anchor: "bottom" }).setLngLat(pin).addTo(map);
+    return () => {
+      marker.remove();
+    };
+  }, [pin, ready]);
+  useEffect(() => {
+    const canvas = mapRef.current?.getCanvas();
+    if (!ready || !canvas) return;
+    canvas.style.cursor = pinMode ? "crosshair" : "";
+  }, [pinMode, ready]);
 
   // Basemap view: light, dark or satellite (imagery under the dark style's labels). A style swap
   // pauses the drawing tool and the effects; satellite on or off is only a visibility change.
@@ -590,6 +669,10 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
         s.setRing(next);
         s.selectVertex(null);
         e.preventDefault();
+      }
+      if (e.key === "Escape" && s.pinMode) {
+        s.setPinMode(false);
+        return;
       }
       if (e.key === "Escape" && s.mode === "drawing") {
         s.setMode(s.ring.length >= 3 ? "editing" : "idle");

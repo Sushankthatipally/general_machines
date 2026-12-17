@@ -10,7 +10,7 @@ import {
   validateUIMessages,
   type UIMessage,
 } from "ai";
-import { buildContext } from "@/lib/chat/context";
+import { buildContext, noPlotContext } from "@/lib/chat/context";
 import { systemPrompt } from "@/lib/chat/prompt";
 import { createRateLimiter } from "@/lib/chat/rate-limit";
 import {
@@ -59,7 +59,7 @@ export async function POST(req: Request) {
   const long = tooLong(parsed.data.messages);
   if (long) return fail(400, long);
 
-  const input = parsed.data.input as PlotInput;
+  const input: PlotInput | null = parsed.data.input;
   const toolSet = chatTools(input);
   let messages: UIMessage[];
   try {
@@ -72,9 +72,12 @@ export async function POST(req: Request) {
   }
 
   // The server reruns the engine itself, so the model only ever sees engine output.
-  let context: ReturnType<typeof buildContext>;
+  let context: object;
   try {
-    context = buildContext(input, computeFeasibility(input), parsed.data.designId);
+    context = {
+      ...(input ? buildContext(input, computeFeasibility(input), parsed.data.designId) : noPlotContext()),
+      hasPin: parsed.data.hasPin ?? false,
+    };
   } catch {
     return fail(422, "engine-failed");
   }

@@ -1,6 +1,7 @@
 import type { Map as MlMap } from "maplibre-gl";
 import type { LngLat, WidthSource } from "@/lib/types";
 import type { RoadEdgeDraft } from "@/lib/store";
+import type { RoadLineData } from "@/lib/roadsNearby";
 import { distPointSegM, edges, midpoint } from "./geo";
 
 /** Roads further than this from an edge are not offered as its road. */
@@ -27,7 +28,7 @@ export interface RoadHit {
   roadName?: string;
 }
 
-type Line = { coords: LngLat[]; widthM: number | null; widthSource: WidthSource; name?: string; highway?: string };
+type Line = RoadLineData;
 
 function num(v: unknown): number | null {
   const n = typeof v === "string" ? parseFloat(v) : typeof v === "number" ? v : NaN;
@@ -68,7 +69,7 @@ export function demoRoadLines(fc: GeoJSON.FeatureCollection | null): Line[] {
 }
 
 /** Lines from the basemap tiles currently loaded around the view. */
-function basemapRoadLines(map: MlMap): Line[] {
+export function basemapRoadLines(map: MlMap): Line[] {
   const feats = map.querySourceFeatures("openmaptiles", { sourceLayer: "transportation" });
   const out: Line[] = [];
   for (const f of feats) {
