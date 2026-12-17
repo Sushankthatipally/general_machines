@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 DATA = Path(__file__).resolve().parents[2] / "public/data"
-BUILD_SRC = {"osm_height", "osm_levels", "default_class"}
+BUILD_SRC = {"osm_height", "osm_levels", "open-buildings-2.5d", "default_class"}
 ROAD_SRC = {"osm_width", "osm_lanes", "osm_lanes_divided", "default_class"}
 errors = []
 

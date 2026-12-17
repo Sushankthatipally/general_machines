@@ -20,11 +20,12 @@ import {
   LOW_RISE_TOP_M,
   maxFootprintSqm,
   sizeCapSqm,
+  zoneCapSqm,
   type Context,
   type FrontageStatus,
   type LocalEnvelope,
 } from "../rules/evaluate";
-import { Y8 } from "../rules/y8";
+import { clearSpaceM, sideSetbackM } from "../rules/y8";
 import type { Design, DesignId, MultiPolygon, Regime } from "../types";
 import { checkDesign } from "./checklist";
 
@@ -68,19 +69,38 @@ export interface LocalDesign {
 
 const round2 = (x: number) => Math.round(x * 100) / 100;
 
-/** Shrinks a shape evenly until its area is at most maxSqm. */
+/**
+ * Shrinks a shape evenly until its area is at most maxSqm (within half a square metre).
+ * Area falls smoothly with the inset, so false position (Illinois variant) needs only a few offsets.
+ */
 function fitArea(s: Shape, maxSqm: number): Shape {
   const a = shapeArea(s);
   if (a <= maxSqm) return s;
   if (maxSqm <= 0) return [];
   let lo = 0;
+  let fLo = a - maxSqm; // > 0: still too big
   let hi = Math.sqrt(a) / 2;
-  for (let i = 0; i < 16; i++) {
-    const mid = (lo + hi) / 2;
-    if (shapeArea(insetShape(s, mid)) > maxSqm) lo = mid;
-    else hi = mid;
+  let hiShape = insetShape(s, hi);
+  let fHi = shapeArea(hiShape) - maxSqm; // <= 0
+  let side = 0;
+  for (let i = 0; i < 30 && fHi < -0.5; i++) {
+    const t = (lo * fHi - hi * fLo) / (fHi - fLo);
+    const shape = insetShape(s, t);
+    const ft = shapeArea(shape) - maxSqm;
+    if (ft > 0) {
+      lo = t;
+      fLo = ft;
+      if (side === -1) fHi /= 2;
+      side = -1;
+    } else {
+      hi = t;
+      hiShape = shape;
+      fHi = ft;
+      if (side === 1) fLo /= 2;
+      side = 1;
+    }
   }
-  return insetShape(s, hi);
+  return hiShape;
 }
 
 function convexHull(pts: Pt[]): Pt[] {
@@ -172,7 +192,13 @@ function stack(ctx: Context, inp: DesignInputs, spec: StackSpec): LocalFloor[] {
   const f = ctx.assumptions.floorToFloorM;
   const first = stackFloors(ctx, inp, spec, spec.topLimitM, Infinity);
   if (!first.length) return first;
-  const second = stackFloors(ctx, inp, spec, first.length * f, first.length);
+  const reached = first.length * f;
+  // Skip the second pass when the reached height gives the same whole-building setbacks.
+  const same =
+    clearSpaceM(reached) === clearSpaceM(spec.topLimitM) &&
+    (spec.regime === "high-rise" || sideSetbackM(reached, f) === sideSetbackM(spec.topLimitM, f));
+  if (same) return first;
+  const second = stackFloors(ctx, inp, spec, reached, first.length);
   return second.length ? second : first;
 }
 
@@ -193,16 +219,15 @@ function regimeTop(inp: DesignInputs, regime: Regime): number {
   return regime === "low-rise" ? Math.min(LOW_RISE_TOP_M, inp.envelopes["low-rise"].maxHeightM) : inp.envelopes["high-rise"].maxHeightM;
 }
 
-function capFor(inp: DesignInputs, regime: Regime): number {
-  return Math.min(Y8.far * inp.plotAreaSqm, sizeCapSqm(inp.status, regime));
+function capFor(ctx: Context, inp: DesignInputs, regime: Regime): number {
+  return Math.min(zoneCapSqm(ctx, inp.plotAreaSqm), sizeCapSqm(inp.status, regime));
 }
 
-function towerPodium(ctx: Context, inp: DesignInputs): LocalDesign {
-  const regime: Regime = inp.envelopes["high-rise"].available && inp.envelopes["high-rise"].slices.length ? "high-rise" : "low-rise";
+function towerPodiumIn(ctx: Context, inp: DesignInputs, regime: Regime): LocalDesign {
   const f = ctx.assumptions.floorToFloorM;
-  const capSqm = capFor(inp, regime);
+  const capSqm = capFor(ctx, inp, regime);
   const topLimitM = regimeTop(inp, regime);
-  const footprint = maxFootprintSqm(inp.plotAreaSqm, capSqm);
+  const footprint = maxFootprintSqm(inp.plotAreaSqm, capSqm, ctx.buildingType);
   const podium = fitArea(inp.slicers[regime](PODIUM_FLOORS * f, { buildingTopM: Math.max(topLimitM, PODIUM_FLOORS * f) }), footprint);
   const podiumArea = shapeArea(podium);
   const towerTarget = TOWER_SHARE * podiumArea;
@@ -211,16 +236,31 @@ function towerPodium(ctx: Context, inp: DesignInputs): LocalDesign {
   return finish("tower-podium", "Tower with podium", regime, floors);
 }
 
+/** Low-rise when that already reaches the floor area cap; otherwise high-rise if the frontage allows it. */
+function towerPodium(ctx: Context, inp: DesignInputs): LocalDesign {
+  const highOk = inp.envelopes["high-rise"].available && inp.envelopes["high-rise"].slices.length > 0;
+  if (!highOk) return towerPodiumIn(ctx, inp, "low-rise");
+  const zoneCap = zoneCapSqm(ctx, inp.plotAreaSqm);
+  // Upper bound on low-rise floor area: the largest footprint on every floor under 23 m.
+  const lowFloors = Math.floor(regimeTop(inp, "low-rise") / ctx.assumptions.floorToFloorM);
+  const lowBound = maxFootprintSqm(inp.plotAreaSqm, zoneCap, ctx.buildingType) * lowFloors;
+  if (lowBound < zoneCap - MIN_FLOOR_SQM) return towerPodiumIn(ctx, inp, "high-rise");
+  const low = towerPodiumIn(ctx, inp, "low-rise");
+  if (low.totalFloorAreaSqm >= zoneCap - MIN_FLOOR_SQM) return low;
+  const high = towerPodiumIn(ctx, inp, "high-rise");
+  return high.totalFloorAreaSqm > low.totalFloorAreaSqm ? high : low;
+}
+
 function slab(ctx: Context, inp: DesignInputs): LocalDesign {
   const regime: Regime = "low-rise";
   const f = ctx.assumptions.floorToFloorM;
-  const capSqm = capFor(inp, regime);
+  const capSqm = capFor(ctx, inp, regime);
   const topLimitM = regimeTop(inp, regime);
   const ground = inp.slicers[regime](f, { buildingTopM: topLimitM });
   let base: Shape = [];
   if (ground.length) {
     const bar = rectShape(shapeCentroid(ground), longAxis(ground), 2 * ctx.plot.extentM, SLAB_DEPTH_M);
-    base = fitArea(intersectShapes(ground, bar), maxFootprintSqm(inp.plotAreaSqm, capSqm));
+    base = fitArea(intersectShapes(ground, bar), maxFootprintSqm(inp.plotAreaSqm, capSqm, ctx.buildingType));
   }
   const floors = base.length ? stack(ctx, inp, { regime, capSqm, topLimitM, plan: () => base }) : [];
   return finish("slab", "Mid-rise slab", regime, floors);

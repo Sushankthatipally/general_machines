@@ -7,7 +7,7 @@ Demo area: Phaya Thai / Samsen Nai, Bangkok. Centre lng 100.5125, lat 13.7875. B
 | File | What | Source | Licence |
 |---|---|---|---|
 | `public/data/zone-y8.geojson` | Official ย.8 polygons (LUP_ZONE = ย.๘), clipped to the box plus 1 km, simplified to about 0.5 m. Properties: LUP_ZONE, LUP_SUBZON, LUP_FAR, LUP_OSR, LUP_DEST, id | BMA City Plan 2556 layer, `GI_Platform/BMAGI_Planing/MapServer/1`, queried 2026-12-17 | Official public data from สำนักผังเมืองกรุงเทพมหานคร (BMA City Planning Department). No licence text found on the service; credit the source. |
-| `public/data/buildings.geojson` | Building footprints with `height`, `height_source`, `building`, optional `levels`, `name` | OpenStreetMap via Overpass API, queried 2026-12-17 | ODbL |
+| `public/data/buildings.geojson` | Building footprints with `height`, `height_source`, `building`, optional `levels`, `name` | Footprints: OpenStreetMap via Overpass API, queried 2026-12-17. Heights: OSM tags or Google Open Buildings 2.5D Temporal (2023) | ODbL (OSM); CC BY 4.0 or ODbL (Open Buildings) |
 | `public/data/roads.geojson` | Roads with `name`, `name_th`, `name_en`, `highway`, `width`, `width_source`, optional `lanes`, `oneway` | OpenStreetMap via Overpass API, queried 2026-12-17 | ODbL |
 | `public/data/demo-area.json` | Name, bbox `[west, south, east, north]`, centre `[lng, lat]` | Chosen here | n/a |
 
@@ -15,15 +15,16 @@ Total size about 2.2 MB.
 
 ### Attribution text
 
-Show in the app: "Map data © OpenStreetMap contributors (ODbL). Zoning: สำนักผังเมืองกรุงเทพมหานคร, Bangkok City Plan 2556."
+Show in the app: "Map data © OpenStreetMap contributors (ODbL). Building heights: Google Open Buildings 2.5D Temporal (CC BY 4.0). Zoning: สำนักผังเมืองกรุงเทพมหานคร, Bangkok City Plan 2556."
 
 ## Assumptions
 
 Buildings (height in metres, `height_source` says which rule was used):
 1. `osm_height`: the OSM `height` tag. None of the buildings in this box has one.
 2. `osm_levels`: `building:levels` x 3 m. Sources disagree on metres per level (3 to 3.66); 3 is used. 44 buildings.
-3. `default_class`: a default by OSM building class. House, detached, terrace 6; residential 9; apartments and dormitory 15; commercial and retail 12; office and hotel 20; industrial and warehouse 8; sheds, garages 3; building=yes and unlisted classes 9. 6,315 buildings (99%). The app should show these as estimated.
-4. Only OSM ways are used. Buildings mapped as multipolygon relations are left out, so a few large buildings with courtyards are missing.
+3. `open-buildings-2.5d`: Google Open Buildings 2.5D Temporal, 2023 (building_height band). The 75th percentile of the raster inside the footprint, used when OSM has no height or levels, and only if it is at least 3 m. Heights are capped at 100 m in the source. The stated error (1.5 m) was only measured in North America, Europe and Japan. Our own check against the 44 OSM `building:levels` buildings in the box: correlation 0.92, raster about 0.87 of OSM height at the median. 6,070 buildings.
+4. `default_class`: a default by OSM building class, only where the raster has no usable value (245 buildings). House, detached, terrace 6; residential 9; apartments and dormitory 15; commercial and retail 12; office and hotel 20; industrial and warehouse 8; sheds, garages 3; building=yes and unlisted classes 9. The app should show every non-OSM height as estimated.
+5. Only OSM ways are used. Buildings mapped as multipolygon relations are left out, so a few large buildings with courtyards are missing.
 
 Roads (`width` is the legal right-of-way including footpaths, in metres; `width_source` says which rule was used):
 1. `osm_width`: OSM `width` plus a footpath allowance. No road in this box has a `width` tag.
@@ -46,6 +47,13 @@ python -I scripts/data/check_site_data.py            # asserts heights, widths, 
 ```
 
 The BMA query is `.../MapServer/1/query?where=LUP_ZONE='ย.๘'&outFields=*&outSR=4326&f=geojson`. It returned 27 ย.8 polygons for all of Bangkok. The service resets connections from outside Thailand; this extract was fetched through a Thai-IP SOCKS proxy. `fetch_zone.py` can also download by itself with `ZONE_PROXY=socks5h://host:port` and the `requests` and `pysocks` packages.
+
+Raster heights (run after `build_site_data.py`): the demo box falls in one 12.5 km tile of 2023, `gs://open-buildings-temporal-data/v1/geotiffs/30e2c_2023_06_30/tile_e8vOJWI2QUE.tif`, found through the manifest `v1/manifests/31_EPSG_32647_2023_06_30.json` (public, no login). The file is about 1.9 GB, so it is not committed.
+
+```
+curl -o .tmp-data/tile.tif https://storage.googleapis.com/open-buildings-temporal-data/v1/geotiffs/30e2c_2023_06_30/tile_e8vOJWI2QUE.tif
+UV_CACHE_DIR=.uv-cache uv run --no-project --with rasterio --with pyproj --with shapely python -I scripts/data/add_open_buildings_heights.py .tmp-data/tile.tif
+```
 
 Overpass was used at dev time only. The app never calls it.
 

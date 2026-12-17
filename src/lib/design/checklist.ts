@@ -2,8 +2,8 @@
  * Pass/fail checklist for one design: one row per rule in the rule list, with the margin.
  */
 import { shapeArea, subtractShapes } from "../geometry/shape";
-import { isOn, openSpaceNeeds, type Context } from "../rules/evaluate";
-import { RULES, Y8, clearSpaceM, frontSetbackM, sideSetbackM } from "../rules/y8";
+import { cornerRelief, isOn, openSpaceNeeds, widestRoadM, type Context } from "../rules/evaluate";
+import { RULES, Y8, clearSpaceM, frontSetbackM, isLargeBuilding, officeCapSqm, sideSetbackM } from "../rules/y8";
 import type { Check, CheckStatus, RuleId } from "../types";
 import type { DesignInputs, LocalDesign } from "./generate";
 
@@ -30,9 +30,16 @@ export function checkDesign(ctx: Context, inp: DesignInputs, d: LocalDesign): De
   const gfa = d.totalFloorAreaSqm;
   const open = plot - d.footprintSqm;
   const largest = Math.max(0, ...d.floors.map((f) => f.areaSqm));
-  const needs = openSpaceNeeds(plot, gfa, largest);
-  const units = Math.floor((gfa * ctx.assumptions.netToGross) / ctx.assumptions.avgUnitSqm);
-  const parking = ctx.assumptions.avgUnitSqm >= Y8.parking.minUnitSqm ? units * Y8.parking.perUnit : 0;
+  const isOffice = ctx.buildingType === "office";
+  const needs = openSpaceNeeds(plot, gfa, largest, ctx.buildingType);
+  // Units and parking counts are residential logic; offices have neither here.
+  const units = isOffice ? 0 : Math.floor((gfa * ctx.assumptions.netToGross) / ctx.assumptions.avgUnitSqm);
+  const unitParking = !isOffice && ctx.assumptions.avgUnitSqm >= Y8.parking.minUnitSqm ? units * Y8.parking.perUnit : 0;
+  const large = isLargeBuilding(gfa, largest, d.heightM);
+  const largeParking = !isOffice && large ? Math.ceil(gfa / Y8.largeBuilding.sqmPerSpace) : 0;
+  const parking = Math.max(unitParking, largeParking);
+  const road = widestRoadM(ctx);
+  const officeCap = officeCapSqm(road);
   const highRise = d.heightM >= Y8.highRiseM;
   const veryLarge = gfa >= Y8.veryLargeSqm;
   const needsMr33 = highRise || veryLarge;
@@ -52,6 +59,14 @@ export function checkDesign(ctx: Context, inp: DesignInputs, d: LocalDesign): De
 
   const rows: Record<string, Omit<Check, "ruleId" | "label">> = {
     "land-use": { status: "pass", actual: "Condo", limit: "Allowed in ย.8" },
+    "office-floor-area": {
+      status: gfa <= officeCap ? "pass" : "fail",
+      actual: `${n0(gfa)} sqm`,
+      limit: `max ${n0(officeCap)} sqm on a ${n1(road)} m road`,
+      note: "Capped by road width only. Within 500 m of a station allows up to 10,000 sqm on any road; not checked.",
+    },
+    "office-station": { status: "not-checked", actual: "Not checked", limit: "Within 500 m of a station", note: "We have no station data." },
+    "parking-office": { status: "not-checked", actual: "Not counted", limit: "Office parking rules", note: "Check office parking by hand." },
     far: {
       status: gfa <= Y8.far * plot ? "pass" : "fail",
       actual: `${n0(gfa)} sqm (FAR ${(plot ? gfa / plot : 0).toFixed(2)})`,
@@ -92,6 +107,17 @@ export function checkDesign(ctx: Context, inp: DesignInputs, d: LocalDesign): De
             actual: envActual,
             limit: `${n0(sideSetbackM(d.heightM, ctx.assumptions.floorToFloorM))} m from side and rear boundaries`,
           },
+    "corner-plot": (() => {
+      if (!isOn(ctx, "corner-plot")) return { status: "ignored" as const, actual: "Ignored by you", limit: "Wider road's height plane within 60 m" };
+      const relief = cornerRelief(ctx);
+      return relief.applies
+        ? {
+            status: envStatus("corner-plot"),
+            actual: `Height follows the ${n1(ctx.frontages[relief.wide!].widthM)} m road`,
+            limit: "Within 60 m of the wider road",
+          }
+        : { status: "pass" as const, actual: "Not applicable", limit: relief.reason ?? "Two roads of different widths" };
+    })(),
     "clear-space": { status: envStatus("clear-space"), actual: envActual, limit: `${n0(clearSpaceM(d.heightM))} m all round` },
     "high-rise-definition": {
       status: "pass",
@@ -117,23 +143,34 @@ export function checkDesign(ctx: Context, inp: DesignInputs, d: LocalDesign): De
     "road-link": needsMr33
       ? { status: "not-checked", actual: "Check by hand", limit: "Links to another public road of 10 m or more" }
       : { status: "pass", actual: "Not needed", limit: "Applies from 23 m or 10,000 sqm" },
-    parking: {
-      status: "pass",
-      actual: `${n0(parking)} spaces for ${n0(units)} units`,
-      limit:
-        parking > 0 ? "1 per unit" : `Not required for units under ${Y8.parking.minUnitSqm} sqm`,
-      note:
-        parking > 0
-          ? `About ${n0(parking * PARKING_SQM_PER_SPACE)} sqm of the floor area goes to parking (estimate, 30 sqm per space).`
-          : undefined,
-    },
+    parking:
+      unitParking > 0
+        ? {
+            status: "not-checked",
+            actual: `${n0(unitParking)} spaces for ${n0(units)} units`,
+            limit: "1 per unit",
+            note: `Counted, not laid out. About ${n0(parking * PARKING_SQM_PER_SPACE)} sqm of the floor area goes to parking (estimate, 30 sqm per space).`,
+          }
+        : {
+            status: "pass",
+            actual: `0 spaces for ${n0(units)} units`,
+            limit: `Not required: units under ${Y8.parking.minUnitSqm} sqm`,
+          },
+    "parking-large": large
+      ? {
+          status: "not-checked",
+          actual: `${n0(largeParking)} spaces`,
+          limit: "1 per 120 sqm",
+          note: `Unconfirmed rule. Counted, not laid out. About ${n0(parking * PARKING_SQM_PER_SPACE)} sqm of the floor area goes to parking (estimate, 30 sqm per space).`,
+        }
+      : { status: "pass", actual: "Not a large building", limit: "Applies from 2,000 sqm, or 15 m with over 1,000 sqm" },
     eia:
       units >= Y8.eia.units || gfa >= Y8.eia.floorAreaSqm
         ? {
             status: "not-checked",
             actual: `${n0(units)} units, ${n0(gfa)} sqm`,
             limit: "80 units or 4,000 sqm",
-            note: "Likely needs an EIA report. The threshold is not yet confirmed against the notice.",
+            note: "Likely needed, check. The threshold is not yet confirmed against the notice.",
           }
         : { status: "pass", actual: `${n0(units)} units, ${n0(gfa)} sqm`, limit: "Under 80 units and 4,000 sqm" },
   };
@@ -146,8 +183,7 @@ export function checkDesign(ctx: Context, inp: DesignInputs, d: LocalDesign): De
     };
   }
 
-  const type = ctx.buildingType === "office" ? "condo" : ctx.buildingType;
-  const checks: Check[] = RULES.filter((r) => r.appliesTo.includes(type)).map((r) => ({
+  const checks: Check[] = RULES.filter((r) => r.appliesTo.includes(ctx.buildingType)).map((r) => ({
     ruleId: r.id,
     label: r.nameEn,
     ...rows[r.id],
