@@ -19,6 +19,8 @@ import { DRAWS_DESIGN, MAPPED_SOURCES, createBuildingsLayer, shadingSun, type Bu
 import { basemapRoadLines, demoRoadLines, prePickRoad, roadsNearEdges, type RoadLine } from "./roads";
 import { setRoadLineSource } from "@/lib/roadsNearby";
 import { roadEdgeOf } from "@/lib/ar/model";
+import { useLandSearch } from "@/lib/landsearch/state";
+import { openLandGeoJSON } from "@/lib/landsearch/search";
 
 // The bundler breaks MapLibre's own worker lookup, so point it at the worker file directly.
 setWorkerUrl(new URL("../../../node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url).href);
@@ -627,6 +629,23 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       mapRef.current = null;
     };
   }, [onHover]);
+
+  // Open land from the land search: draw the matches, and fly to the one the user asks to see.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    let lastAt = useLandSearch.getState().focus?.at ?? 0;
+    const draw = (st: ReturnType<typeof useLandSearch.getState>) => {
+      setData(map, SRC.openLand, openLandGeoJSON(st.matches, st.focus?.id ?? null));
+      if (st.focus && st.focus.at !== lastAt) {
+        lastAt = st.focus.at;
+        const [w, s, e, n] = turfBbox(turfPolygon([[...st.focus.ring, st.focus.ring[0]]]));
+        map.fitBounds([[w, s], [e, n]], { padding: 120, maxZoom: 18.5, duration: 900 });
+      }
+    };
+    draw(useLandSearch.getState());
+    return useLandSearch.subscribe(draw);
+  }, [ready]);
 
   // Nearby places, when the Nearby tab shows them on the map.
   const contextPoints = useStore((s) => s.contextPoints);
