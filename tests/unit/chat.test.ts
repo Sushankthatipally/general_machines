@@ -4,7 +4,9 @@ import { citedRuleIds, fallbackAnswer, matchChip, suggestionChips } from "@/lib/
 import { createRateLimiter } from "@/lib/chat/rate-limit";
 import { changeToPartial, whatIf } from "@/lib/chat/what-if";
 import { computeFeasibility } from "@/lib/engine";
+import { systemPrompt } from "@/lib/chat/prompt";
 import { explainLimits } from "@/lib/explain";
+import { PERMITS_NOTE, permitsFor } from "@/lib/permits";
 import type { EngineResult, PlotInput } from "@/lib/types";
 import { SQ40, input, road } from "./helpers";
 
@@ -129,6 +131,28 @@ describe("fallback answers", () => {
     expect(matchChip("tell me a joke")).toBeNull();
   });
 
+  it("lists the permits for the plot from the permits engine, with the note", () => {
+    const r = run(wide);
+    expect(suggestionChips(wide).find((c) => c.id === "permits")?.label).toBe("What permits do I need?");
+    const a = fallbackAnswer("permits", wide, r);
+    const steps = permitsFor(r, wide);
+    for (const s of steps.filter((x) => x.applies !== "no")) expect(a.text).toContain(s.title);
+    for (const s of steps.filter((x) => x.applies === "no")) expect(a.text).toContain(s.title);
+    const eia = steps.find((s) => s.id === "eia")!;
+    expect(eia.applies).toBe("yes");
+    expect(a.text).toContain(eia.reason);
+    expect(a.text).toContain(PERMITS_NOTE);
+    expect(a.text).toContain(r.designs[0].name);
+    const numbers = [...a.text.matchAll(/^(\d+)\. /gm)].map((x) => Number(x[1]));
+    expect(numbers).toEqual(numbers.map((_, i) => i + 1));
+  });
+
+  it("matches permit questions to the permits chip", () => {
+    expect(matchChip("What permits do I need?")).toBe("permits");
+    expect(matchChip("do I need an EIA for this?")).toBe("permits");
+    expect(matchChip("which approvals does a taller building need")).toBe("permits");
+  });
+
   it("only cites rule ids that exist", () => {
     expect(citedRuleIds("See [far] and [made-up] and [road-height].")).toEqual(["far", "road-height"]);
   });
@@ -141,7 +165,24 @@ describe("context for the model", () => {
     expect(json).not.toMatch(/polygons|slices|"ring"/);
     expect(json).toMatch(/clause/);
     expect(json).toMatch(/whyThisLimit/);
-    expect(json.length).toBeLessThan(20_000);
+    expect(json.length).toBeLessThan(25_000);
+  });
+
+  it("carries a compact permits list and the note", () => {
+    const r = run(wide);
+    const c = buildContext(wide, r);
+    if (!("permits" in c) || !c.permits) throw new Error("no permits in context");
+    expect(c.permits.note).toBe(PERMITS_NOTE);
+    expect(c.permits.design).toBe(r.designs[0].name);
+    expect(c.permits.steps).toEqual(
+      permitsFor(r, wide).map((s) => ({ title: s.title, applies: s.applies, reason: s.reason, agency: s.agency })),
+    );
+  });
+
+  it("tells the model to answer permit questions from the list and include the note", () => {
+    const p = systemPrompt(buildContext(wide, run(wide)));
+    expect(p).toMatch(/permit questions/i);
+    expect(p).toMatch(/permits\.note/);
   });
 });
 

@@ -3,6 +3,7 @@
  * checks. No polygons or slices, to keep it small and to keep the model off geometry.
  */
 import { explainLimits } from "../explain";
+import { PERMITS_NOTE, permitsFor } from "../permits";
 import { defaultAssumptions } from "../rules/evaluate";
 import type { Design, EngineResult, PlotInput } from "../types";
 
@@ -75,5 +76,11 @@ export function buildContext(input: PlotInput, result: EngineResult) {
     })),
     designs: result.designs.map(design),
     envelopeReference: { ...design(result.reference), note: "Fills the whole legal envelope. For comparison only, not a design." },
+    /** Typical approvals for the first design, from the permits list. */
+    permits: {
+      design: result.designs[0]?.name ?? null,
+      note: PERMITS_NOTE,
+      steps: permitsFor(result, input).map((s) => ({ title: s.title, applies: s.applies, reason: s.reason, agency: s.agency })),
+    },
   };
 }
