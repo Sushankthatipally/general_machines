@@ -39,6 +39,8 @@ export interface Layers {
   /** Neighbouring buildings with a mapped height, and those with an estimated one. */
   mapped: boolean;
   estimated: boolean;
+  /** Draw buildings with an estimated height a little lighter, so the two kinds can be told apart. */
+  heightTint: boolean;
   transit: boolean;
   /** Draw the buildings standing on the plot as ghosts instead of hiding them. */
   existing: boolean;
@@ -146,7 +148,7 @@ export const useStore = create<State>()((set, get) => ({
   mode: "idle",
   selectedDesignId: null,
   selectedVertex: null,
-  layers: { design: true, envelope: true, roads: true, mapped: true, estimated: true, transit: false, existing: false },
+  layers: { design: true, envelope: true, roads: true, mapped: true, estimated: true, heightTint: false, transit: false, existing: false },
   mapView: "auto",
   finishRequest: 0,
   cameraRequest: null,

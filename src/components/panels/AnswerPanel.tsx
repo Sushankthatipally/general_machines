@@ -211,7 +211,8 @@ export function DetailTabs({ shown }: { shown: OkResult }) {
   ];
   return (
     <section aria-label="Details">
-      <div role="tablist" aria-label="Details" className="flex gap-1 rounded-full bg-muted p-1">
+      {/* On very narrow phones the row scrolls sideways rather than squeezing the labels. */}
+      <div role="tablist" aria-label="Details" className="flex gap-1 overflow-x-auto rounded-full bg-muted p-1 [scrollbar-width:none]">
         {tabs.map((t) => {
           const on = tab === t.id;
           return (
@@ -223,7 +224,7 @@ export function DetailTabs({ shown }: { shown: OkResult }) {
               aria-controls={`detail-${t.id}`}
               id={`detail-tab-${t.id}`}
               onClick={() => setTab(on ? null : t.id)}
-              className={`relative flex-1 rounded-full px-1.5 py-1.5 text-xs whitespace-nowrap transition-colors ${
+              className={`relative flex-1 shrink-0 rounded-full px-1.5 py-1.5 text-xs whitespace-nowrap transition-colors ${
                 on ? "font-medium text-foreground" : "text-muted-foreground hover:text-foreground"
               }`}
             >
