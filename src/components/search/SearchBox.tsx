@@ -2,11 +2,12 @@
 
 import { LoaderCircle, MapPin, Navigation, Search, TrainFront, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
-import { OUTSIDE_NOTE, outsideDemoArea } from "@/lib/geocode/area";
+import { outsideDemoArea } from "@/lib/geocode/area";
 import { parseLocation } from "@/lib/geocode/parse";
 import { useMapGoto } from "@/lib/geocode/state";
 import { geocode, zoomFor } from "@/lib/geocode/client";
 import type { GeoResult } from "@/lib/geocode/types";
+import { useI18n } from "@/lib/i18n/useI18n";
 
 const DEBOUNCE_MS = 300;
 
@@ -27,6 +28,7 @@ export function SearchBox({ className = "" }: { className?: string }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const go = useMapGoto((s) => s.go);
+  const { t } = useI18n();
   const listId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -35,33 +37,33 @@ export function SearchBox({ className = "" }: { className?: string }) {
     // Under two letters the list is hidden; nothing to fetch.
     if (text.length < 2) return;
     const ctrl = new AbortController();
-    const t = setTimeout(
+    const timer = setTimeout(
       () => {
         setBusy(true);
         geocode(text, ctrl.signal)
           .then((b) => {
             setResults(b.results);
             setActive(0);
-            setNote(b.error ?? (b.offline ? "Place search is offline; showing names from our own map." : b.results.length ? null : "Nothing found."));
+            setNote(b.error ? t("search.tooMany") : b.offline ? t("search.offline") : b.results.length ? null : t("search.nothing"));
           })
           .catch((e: unknown) => {
-            if (!(e instanceof DOMException && e.name === "AbortError")) setNote("Search failed. Try again.");
+            if (!(e instanceof DOMException && e.name === "AbortError")) setNote(t("search.failed"));
           })
           .finally(() => setBusy(false));
       },
       parseLocation(text) ? 0 : DEBOUNCE_MS,
     );
     return () => {
-      clearTimeout(t);
+      clearTimeout(timer);
       ctrl.abort();
     };
-  }, [q]);
+  }, [q, t]);
 
   function pick(r: GeoResult) {
     go({ lng: r.lng, lat: r.lat, zoom: zoomFor(r), label: r.name });
     setQ(r.name);
     setOpen(false);
-    setNote(outsideDemoArea(r) ? OUTSIDE_NOTE : null);
+    setNote(outsideDemoArea(r) ? t("search.outside") : null);
     inputRef.current?.blur();
   }
 
@@ -78,14 +80,14 @@ export function SearchBox({ className = "" }: { className?: string }) {
         <input
           ref={inputRef}
           role="combobox"
-          aria-label="Search a place, road or coordinates"
+          aria-label={t("search.label")}
           aria-expanded={showList}
           aria-controls={listId}
           aria-autocomplete="list"
           aria-activedescendant={showList && results[active] ? `${listId}-${active}` : undefined}
           value={q}
           maxLength={120}
-          placeholder="Search a place, road or 13.78, 100.51"
+          placeholder={t("search.placeholder")}
           onChange={(e) => {
             setQ(e.target.value);
             setOpen(true);
@@ -114,7 +116,7 @@ export function SearchBox({ className = "" }: { className?: string }) {
         {q && (
           <button
             type="button"
-            aria-label="Clear search"
+            aria-label={t("search.clear")}
             onClick={() => {
               setQ("");
               setNote(null);
@@ -131,7 +133,7 @@ export function SearchBox({ className = "" }: { className?: string }) {
         <ul
           id={listId}
           role="listbox"
-          aria-label="Places"
+          aria-label={t("search.places")}
           className="absolute inset-x-0 top-full z-40 mt-1.5 max-h-72 overflow-y-auto rounded-2xl border bg-card p-1 shadow-xl"
         >
           {results.map((r, i) => (

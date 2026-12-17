@@ -57,6 +57,8 @@ export const chatRequestSchema = z.object({
   /** What is nearby and what the land is worth, as the browser loaded them. Quoted, never computed on. */
   site: z.looseObject({}).nullable().optional(),
   value: z.looseObject({}).nullable().optional(),
+  /** The screen language; the model answers in Thai when it is "th". */
+  locale: z.enum(["en", "th"]).optional(),
   /** The design the user has selected, so answers are about the one on screen. */
   designId: z.string().max(60).optional(),
 });

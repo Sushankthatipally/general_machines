@@ -9,6 +9,7 @@ import { PERMITS_NOTE, permitsFor } from "../permits";
 import { RULES, USES, Y8 } from "../rules/y8";
 import type { Design, EngineResult, PlotInput, RuleId } from "../types";
 import { m, n0 } from "./format";
+import { translate, type MessageKey, type Vars } from "../i18n";
 import { nearbyAnswer, valueAnswer, type SiteFacts, type ValueFacts } from "./extras";
 import { landAnswer, landIntent, type LandQuery } from "./land-request";
 import { plotAnswer, type PlotProposal } from "./plot-request";
@@ -29,8 +30,13 @@ export type ChipId =
 
 export interface Chip {
   id: ChipId;
+  /** The question in English. The code answers read sizes from it, so it stays English on a Thai screen. */
   label: string;
+  /** What the chip shows, in the screen language. */
+  msg: { key: MessageKey; vars?: Vars };
 }
+
+const chip = (id: ChipId, key: MessageKey, vars?: Vars): Chip => ({ id, label: translate("en", key, vars), msg: { key, ...(vars ? { vars } : {}) } });
 
 export interface Answer {
   text: string;
@@ -56,10 +62,10 @@ function whatIfWidth(input: PlotInput | null): number {
   return WHAT_IF_WIDTHS.find((w) => w > widest) ?? 10;
 }
 
-const COMPARE_LABEL = {
-  units: "Which design gives more units?",
-  rooms: "Which design gives more rooms?",
-  none: "Which design gives more floor area?",
+const COMPARE_KEY = {
+  units: "chat.chip.moreUnits",
+  rooms: "chat.chip.moreRooms",
+  none: "chat.chip.moreFloorArea",
 } as const;
 
 /**
@@ -68,23 +74,23 @@ const COMPARE_LABEL = {
  */
 export function suggestionChips(input: PlotInput | null, opts: { hasPin?: boolean } = {}): Chip[] {
   if (!input) {
-    const here = opts.hasPin ? "at your pin" : "here";
+    const at = opts.hasPin ? "pin" : "here";
     return [
-      { id: "make-plot", label: `Make a 1 rai plot ${here}` },
-      { id: "make-plot", label: `Make a 40 x 30 m plot ${here}` },
-      { id: "make-plot", label: `What can I build on 2 rai ${here}?` },
-      { id: "find-land", label: "Find open land of about 1,000 sqm" },
+      chip("make-plot", `chat.chip.make1rai.${at}`),
+      chip("make-plot", `chat.chip.make40x30.${at}`),
+      chip("make-plot", `chat.chip.build2rai.${at}`),
+      chip("find-land", "chat.chip.find1000"),
     ];
   }
   return [
-    { id: "why-height", label: "Why can't I build higher?" },
-    { id: "floor-area", label: "What limits the floor area?" },
-    { id: "road-what-if", label: `What if the road were ${whatIfWidth(input)} m?` },
-    { id: "more-units", label: COMPARE_LABEL[USES[input?.buildingType ?? "condo"].counts] },
-    { id: "permits", label: "What permits do I need?" },
-    { id: "nearby", label: "What's nearby?" },
-    { id: "value", label: "What is this plot worth?" },
-    { id: "find-land", label: "Find other open land like this" },
+    chip("why-height", "chat.chip.whyHeight"),
+    chip("floor-area", "chat.chip.floorArea"),
+    chip("road-what-if", "chat.chip.roadWhatIf", { width: whatIfWidth(input) }),
+    chip("more-units", COMPARE_KEY[USES[input.buildingType].counts]),
+    chip("permits", "chat.chip.permits"),
+    chip("nearby", "chat.chip.nearby"),
+    chip("value", "chat.chip.value"),
+    chip("find-land", "chat.chip.findLike"),
   ];
 }
 

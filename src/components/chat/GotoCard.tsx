@@ -3,7 +3,8 @@
 import { LandPlot, MapPin, Navigation } from "lucide-react";
 import { useState } from "react";
 import { landAnswer } from "@/lib/chat/land-request";
-import { OUTSIDE_NOTE, outsideDemoArea } from "@/lib/geocode/area";
+import { outsideDemoArea } from "@/lib/geocode/area";
+import { useI18n } from "@/lib/i18n/useI18n";
 import { useStore } from "@/lib/store";
 import { LandCard } from "./LandCard";
 import { PlotCard } from "./PlotCard";
@@ -13,6 +14,7 @@ type Place = { name: string; label: string; lng: number; lat: number };
 /** Where the chat flew the map, with the two next steps: find open land there, or make a plot there. */
 export function GotoCard({ place }: { place: Place }) {
   const setPin = useStore((s) => s.setPin);
+  const { t } = useI18n();
   const [next, setNext] = useState<"land" | "plot" | null>(null);
   const far = outsideDemoArea(place);
 
@@ -31,15 +33,15 @@ export function GotoCard({ place }: { place: Place }) {
           <Navigation className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
           <span className="min-w-0">{place.label}</span>
         </p>
-        {far && <p className="rounded-xl border border-soon/50 bg-soon/10 px-2.5 py-1.5">{OUTSIDE_NOTE}</p>}
+        {far && <p className="rounded-xl border border-soon/50 bg-soon/10 px-2.5 py-1.5">{t("search.outside")}</p>}
         <div className="flex flex-wrap gap-1.5">
           <button type="button" className={btn} disabled={next !== null} onClick={() => choose("land")}>
             <LandPlot className="size-3.5 text-primary" aria-hidden />
-            Find open land near here
+            {t("chat.goto.findLand")}
           </button>
           <button type="button" className={btn} disabled={next !== null} onClick={() => choose("plot")}>
             <MapPin className="size-3.5 text-primary" aria-hidden />
-            Make a 1 rai plot here
+            {t("chat.goto.make1rai")}
           </button>
         </div>
       </div>

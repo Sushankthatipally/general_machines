@@ -87,7 +87,7 @@ export async function POST(req: Request) {
   const google = createGoogleGenerativeAI({ apiKey });
   const result = streamText({
     model: google(process.env.GEMINI_MODEL || DEFAULT_MODEL),
-    instructions: systemPrompt(context),
+    instructions: systemPrompt(context, parsed.data.locale),
     messages: await convertToModelMessages(messages),
     tools: toolSet,
     stopWhen: isStepCount(3),
