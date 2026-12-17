@@ -3,9 +3,10 @@
 import { useEffect, useId, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Sun } from "lucide-react";
-import { compassPoint } from "@/lib/ar/geo";
 import { MIN_SHADOW_ALTITUDE, SUN_DAYS, bangkokTime, clockLabel, sunPosition, type SunDay } from "@/lib/facade/sun";
 import type { LngLat } from "@/lib/types";
+import { useI18n } from "@/lib/i18n/useI18n";
+import type { MessageKey } from "@/lib/i18n";
 
 interface Props {
   /** Called with the chosen instant, or null when sun and shadows are switched off. */
@@ -37,16 +38,15 @@ export function SunControls({ onChange, at = BANGKOK }: Props) {
   const [on, setOn] = useState(false);
   const [day, setDay] = useState<SunDay>(() => nearestDay());
   const [minutes, setMinutes] = useState(15 * 60);
+  const { t } = useI18n();
 
   useEffect(() => {
     onChange(on ? bangkokTime(day, minutes) : null);
   }, [on, day, minutes, onChange]);
 
   const sun = sunPosition(bangkokTime(day, minutes), at[1], at[0]);
-  const readout =
-    sun.altitude < MIN_SHADOW_ALTITUDE
-      ? "Sun below the horizon"
-      : `Sun ${Math.round(sun.altitude)}° high, ${compassPoint(sun.azimuth)}`;
+  const dir = t(`dir.${Math.round((((sun.azimuth % 360) + 360) % 360) / 45) % 8}` as MessageKey);
+  const readout = sun.altitude < MIN_SHADOW_ALTITUDE ? t("sun.below") : t("sun.position", { alt: Math.round(sun.altitude), dir });
 
   return (
     <div className="relative">
@@ -55,12 +55,12 @@ export function SunControls({ onChange, at = BANGKOK }: Props) {
         onClick={() => setOn(!on)}
         aria-pressed={on}
         aria-expanded={on}
-        title="Sun and shadows for a day and time"
+        title={t("sun.title")}
         className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-sm transition-colors ${
           on ? "bg-primary text-primary-foreground" : "hover:bg-muted"
         }`}
       >
-        <Sun size={16} aria-hidden="true" /> <span className="max-sm:sr-only">Sun</span>
+        <Sun size={16} aria-hidden="true" /> <span className="max-sm:sr-only">{t("ui.sun")}</span>
       </button>
       <AnimatePresence>
         {on && (
@@ -69,14 +69,14 @@ export function SunControls({ onChange, at = BANGKOK }: Props) {
           <div className="absolute right-0 bottom-full z-10 mb-2 max-sm:fixed max-sm:inset-x-4 max-sm:right-4 max-sm:bottom-[252px] max-sm:mb-0">
             <motion.div
               role="group"
-              aria-label="Sun and shadows"
+              aria-label={t("sun.group")}
               className="glass w-[min(18rem,calc(100vw-2rem))] rounded-2xl border p-3 shadow-lg max-sm:w-full"
               initial={reduce ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.98 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={reduce ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.98 }}
               transition={{ duration: reduce ? 0.1 : 0.18, ease: "easeOut" }}
             >
-              <div role="radiogroup" aria-label="Day" className="flex rounded-full bg-muted p-0.5 text-xs">
+              <div role="radiogroup" aria-label={t("sun.day")} className="flex rounded-full bg-muted p-0.5 text-xs">
                 {SUN_DAYS.map((d) => (
                   <button
                     key={d.id}
@@ -88,7 +88,7 @@ export function SunControls({ onChange, at = BANGKOK }: Props) {
                       day === d.id ? "bg-card font-medium text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
                     }`}
                   >
-                    {d.label}
+                    {t(`sun.${d.id}` as MessageKey)}
                   </button>
                 ))}
               </div>

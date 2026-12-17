@@ -13,6 +13,8 @@ import { AnimatePresence, motion } from "motion/react";
 import { Check, Eye, EyeOff, Focus, Globe, Keyboard, Layers as LayersLucide, Link2, MapPin, MapPinOff, MoreHorizontal, Orbit, X } from "lucide-react";
 import { EASE, rise } from "../motion";
 import { CubeIcon, LayersIcon, PenIcon, SparkIcon, TopViewIcon, TrashIcon } from "../icons";
+import { useI18n } from "@/lib/i18n/useI18n";
+import { getLocale, translate, type MessageKey } from "@/lib/i18n";
 
 /**
  * A ready-made plot so a reviewer can see results in one click: 45 x 40 m on Nakhon Chai Si Road
@@ -33,16 +35,18 @@ export function loadSample() {
   s.markNewPlot();
   s.setMode("editing");
   s.requestCamera("reset");
-  toast.success("Sample plot loaded", { description: "45 x 40 m on Nakhon Chai Si Road, zone ย.8." });
+  const l = getLocale();
+  toast.success(translate(l, "map.sampleLoaded"), { description: translate(l, "map.sampleDesc") });
 }
 
 /** Copies the share link (the URL holds the plot, road, type and design). */
 export async function copyLink() {
+  const l = getLocale();
   try {
     await navigator.clipboard.writeText(window.location.href);
-    toast.success("Link copied", { description: "It opens this plot, road and design." });
+    toast.success(translate(l, "ui.linkCopied"), { description: translate(l, "map.linkCopiedDesc") });
   } catch {
-    toast.error("Could not copy the link", { description: "Copy it from the address bar instead." });
+    toast.error(translate(l, "map.copyFailed"), { description: translate(l, "map.copyFailedDesc") });
   }
 }
 
@@ -54,20 +58,21 @@ export function DrawToolbar() {
   const hasPlot = useStore((s) => s.ring.length >= 3);
   const setMode = useStore((s) => s.setMode);
   const clearPlot = useStore((s) => s.clearPlot);
+  const { t } = useI18n();
 
   return (
     <div className="pointer-events-auto glass flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-[1.4rem] border p-1.5 shadow-lg shadow-black/5">
       {mode === "drawing" ? (
         <>
           <p className="px-3 text-center text-sm text-muted-foreground" role="status">
-            Tap or click to add corners. Click the first corner, double-click, or press Done.
+            {t("map.drawingHint")}
           </p>
           <button
             type="button"
             className={`${btn} bg-primary text-primary-foreground hover:bg-primary/90`}
             onClick={() => useStore.getState().requestFinish()}
           >
-            <Check size={16} aria-hidden="true" /> Done
+            <Check size={16} aria-hidden="true" /> {t("map.done")}
           </button>
           <button
             type="button"
@@ -77,27 +82,27 @@ export function DrawToolbar() {
               useStore.getState().requestCamera("reset");
             }}
           >
-            Cancel <kbd className="text-xs text-muted-foreground">Esc</kbd>
+            {t("map.cancel")} <kbd className="text-xs text-muted-foreground">Esc</kbd>
           </button>
         </>
       ) : (
         <>
           <button type="button" className={`${btn} bg-primary text-primary-foreground hover:bg-primary/90`} onClick={() => setMode("drawing")}>
-            <PenIcon /> {hasPlot ? "Redraw plot" : "Draw your plot"}
+            <PenIcon /> {t(hasPlot ? "ui.redraw" : "ui.drawYourPlot")}
           </button>
           {!hasPlot && (
             <button type="button" className={`${btn} hover:bg-muted`} onClick={loadSample}>
-              <SparkIcon /> Try a sample plot
+              <SparkIcon /> {t("inputs.trySample")}
             </button>
           )}
           {hasPlot && (
-            <button type="button" className={`${btn} hover:bg-muted max-sm:px-3`} onClick={copyLink} aria-label="Copy link">
-              <Link2 size={16} aria-hidden="true" /> <span className="max-sm:sr-only">Copy link</span>
+            <button type="button" className={`${btn} hover:bg-muted max-sm:px-3`} onClick={copyLink} aria-label={t("ui.copyLink")}>
+              <Link2 size={16} aria-hidden="true" /> <span className="max-sm:sr-only">{t("ui.copyLink")}</span>
             </button>
           )}
           {hasPlot && (
-            <button type="button" className={`${btn} hover:bg-muted max-sm:px-3`} onClick={clearPlot} aria-label="Clear plot">
-              <TrashIcon /> <span className="max-sm:sr-only">Clear plot</span>
+            <button type="button" className={`${btn} hover:bg-muted max-sm:px-3`} onClick={clearPlot} aria-label={t("ui.clearPlot")}>
+              <TrashIcon /> <span className="max-sm:sr-only">{t("ui.clearPlot")}</span>
             </button>
           )}
         </>
@@ -113,11 +118,12 @@ export function EditHint() {
   const pinMode = useStore((s) => s.pinMode);
   const editTips = useStore((s) => s.editTips);
   const mounted = useMounted();
+  const { t } = useI18n();
   if (pinMode) {
     return (
       <p className="pointer-events-none glass max-w-full rounded-2xl border px-3.5 py-1.5 text-center text-xs text-muted-foreground shadow-sm" role="status">
-        <span className="max-sm:hidden">Click the map to drop a pin. Esc cancels.</span>
-        <span className="sm:hidden">Tap the map to drop a pin.</span>
+        <span className="max-sm:hidden">{t("ui.pinHintDesktop")}</span>
+        <span className="sm:hidden">{t("ui.pinHintTouch")}</span>
       </p>
     );
   }
@@ -125,13 +131,8 @@ export function EditHint() {
   // The editing tips show until the first edit; "Editing tips" in the More menu brings them back.
   const tipsOff = editTips === "hide" || (editTips === "auto" && (!mounted || readFlag(EDIT_TIPS_KEY)));
   if (tipsOff && selectedVertex === null) return null;
-  const text =
-    selectedVertex !== null
-      ? "Corner selected. Press Delete to remove it, or drag it to move."
-      : hasRoad
-        ? "Drag a corner to reshape. Click a midpoint to add a corner. Click an edge to mark or unmark a road."
-        : "Click the edge that faces the road.";
-  const short = selectedVertex !== null ? "Drag the corner to move it." : hasRoad ? "Drag corners. Tap an edge to mark a road." : "Tap the edge that faces the road.";
+  const text = t(selectedVertex !== null ? "map.cornerSelected" : hasRoad ? "ui.drawHint" : "map.pickRoadEdge");
+  const short = t(selectedVertex !== null ? "map.dragCorner" : hasRoad ? "map.dragShort" : "map.tapRoadEdge");
   return (
     <p className="pointer-events-none glass max-w-full rounded-2xl border px-3.5 py-1.5 text-center text-xs text-muted-foreground shadow-sm" role="status">
       <span className="max-sm:hidden">{text}</span>
@@ -150,7 +151,8 @@ export function PinButton() {
   const drawing = useStore((s) => s.mode === "drawing");
   const setPin = useStore((s) => s.setPin);
   const setPinMode = useStore((s) => s.setPinMode);
-  const label = pin ? "Remove the pin" : pinMode ? "Cancel dropping a pin" : "Mark a location";
+  const { t } = useI18n();
+  const label = t(pin ? "map.removePin" : pinMode ? "map.cancelPin" : "map.markLocation");
   return (
     <button
       type="button"
@@ -158,7 +160,7 @@ export function PinButton() {
       onClick={() => (pin ? setPin(null) : setPinMode(!pinMode))}
       aria-pressed={pinMode || !!pin}
       aria-label={label}
-      title={pin ? "Remove the pin" : "Mark a location: click here, then the map. Right-click or long-press the map works too."}
+      title={t(pin ? "map.removePin" : "map.markLocationTitle")}
       className={`pointer-events-auto grid size-10 shrink-0 place-items-center rounded-full border shadow-sm transition-colors disabled:opacity-40 ${
         pinMode || pin ? "border-primary bg-primary text-primary-foreground" : "glass hover:bg-muted"
       }`}
@@ -168,13 +170,13 @@ export function PinButton() {
   );
 }
 
-const CONTROL_HINTS: [string, string][] = [
-  ["Orbit", "Turn Orbit on, then drag to circle and tilt around your plot. Scroll zooms toward it."],
-  ["Mouse", "Right-drag or Ctrl + drag to turn and tilt. Shift + scroll turns, Option/Alt + scroll tilts."],
-  ["Trackpad", "Pinch to zoom. In Safari, twist two fingers to turn."],
-  ["Touch screen", "Pinch to zoom, twist to turn, drag two fingers up or down to tilt."],
-  ["Keyboard (click the map first)", "Arrows pan, + and - zoom, Shift + arrows turn and tilt."],
-  ["Face north", "Click the compass."],
+const CONTROL_HINTS: [MessageKey, MessageKey][] = [
+  ["map.hint.orbit", "map.hint.orbitText"],
+  ["map.hint.mouse", "map.hint.mouseText"],
+  ["map.hint.trackpad", "map.hint.trackpadText"],
+  ["map.hint.touch", "map.hint.touchText"],
+  ["map.hint.keyboard", "map.hint.keyboardText"],
+  ["map.hint.north", "map.hint.northText"],
 ];
 
 export function CameraControls() {
@@ -189,6 +191,7 @@ export function CameraControls() {
   const sunAt = useStore((s) => (s.ring.length >= 3 ? s.ring[0] : undefined));
   const [help, setHelp] = useState(false);
   const mounted = useMounted();
+  const { t } = useI18n();
   const [hintSeen, setHintSeen] = useState(false);
   // A one-time nudge toward the real-city view, the first time a plot is on the map.
   const showHint = mounted && hasPlot && !help && !hintSeen && !readFlag(CITY_HINT_KEY);
@@ -212,13 +215,13 @@ export function CameraControls() {
           >
             <button type="button" onClick={openCity} className="inline-flex items-center gap-1.5 font-medium text-foreground">
               <Globe size={14} aria-hidden="true" className="text-primary" />
-              <span className="max-sm:hidden">See your building among the real city</span>
-              <span className="sm:hidden">See it in the real city</span>
+              <span className="max-sm:hidden">{t("ui.realCityPrompt")}</span>
+              <span className="sm:hidden">{t("map.cityShort")}</span>
             </button>
             <button
               type="button"
               onClick={dismissHint}
-              aria-label="Dismiss"
+              aria-label={t("map.dismiss")}
               className="grid size-6 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
               <X size={13} aria-hidden="true" />
@@ -231,14 +234,14 @@ export function CameraControls() {
           <motion.div
             {...rise}
             role="dialog"
-            aria-label="Camera controls"
+            aria-label={t("map.cameraControls")}
             className="glass w-72 rounded-2xl border p-3 text-xs shadow-lg"
           >
             <ul className="space-y-1.5">
               {CONTROL_HINTS.map(([k, v]) => (
                 <li key={k}>
-                  <p className="font-medium text-foreground">{k}</p>
-                  <p className="text-muted-foreground">{v}</p>
+                  <p className="font-medium text-foreground">{t(k)}</p>
+                  <p className="text-muted-foreground">{t(v)}</p>
                 </li>
               ))}
             </ul>
@@ -246,11 +249,11 @@ export function CameraControls() {
         )}
       </AnimatePresence>
       <div className="glass flex items-center gap-1 rounded-full border p-1 shadow-sm">
-        <div role="radiogroup" aria-label="Camera view" className="flex rounded-full bg-muted p-0.5">
+        <div role="radiogroup" aria-label={t("map.cameraView")} className="flex rounded-full bg-muted p-0.5">
           {(
             [
-              ["3d", "3D", CubeIcon],
-              ["top", "Top", TopViewIcon],
+              ["3d", t("ui.view3d"), CubeIcon],
+              ["top", t("ui.viewTop"), TopViewIcon],
             ] as const
           ).map(([k, label, Icon]) => {
             const on = k === "3d" ? is3D : !is3D;
@@ -283,19 +286,19 @@ export function CameraControls() {
             type="button"
             onClick={() => setOrbit(false)}
             aria-pressed
-            title="Orbit is on: drag to circle around your plot. Click to turn it off."
+            title={t("map.orbitOnTitle")}
             className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary px-3 text-sm text-primary-foreground"
           >
-            <Orbit size={16} aria-hidden="true" /> <span className="max-sm:sr-only">Orbit</span>
+            <Orbit size={16} aria-hidden="true" /> <span className="max-sm:sr-only">{t("ui.orbit")}</span>
           </button>
         )}
         <button
           type="button"
           onClick={openCity}
-          title="Your plot and design in Google's photoreal 3D city"
+          title={t("map.cityTitle")}
           className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary/10 px-3 text-sm font-medium whitespace-nowrap text-primary transition-colors hover:bg-primary/15"
         >
-          <Globe size={16} aria-hidden="true" /> Real city 3D
+          <Globe size={16} aria-hidden="true" /> {t("ui.realCity")}
         </button>
         <SunControls onChange={setSunTime} at={sunAt} />
         <MoreMenu onHelp={() => setHelp(!help)} />
@@ -311,6 +314,7 @@ function MoreMenu({ onHelp }: { onHelp: () => void }) {
   const setOrbit = useStore((s) => s.setOrbit);
   const requestCamera = useStore((s) => s.requestCamera);
   const showEditTips = useStore((s) => s.showEditTips);
+  const { t } = useI18n();
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -336,7 +340,7 @@ function MoreMenu({ onHelp }: { onHelp: () => void }) {
         {open && (
           <motion.div
             role="menu"
-            aria-label="More map controls"
+            aria-label={t("map.more")}
             initial={{ opacity: 0, y: 4 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 4 }}
@@ -345,17 +349,17 @@ function MoreMenu({ onHelp }: { onHelp: () => void }) {
           >
             <button type="button" role="menuitemcheckbox" aria-checked={orbit} onClick={run(() => setOrbit(!orbit))} className={item}>
               <Orbit size={16} aria-hidden="true" className="text-muted-foreground" />
-              <span className="flex-1">Orbit around the plot</span>
+              <span className="flex-1">{t("map.orbitAround")}</span>
               {orbit && <Check size={15} aria-hidden="true" className="text-primary" />}
             </button>
             <button type="button" role="menuitem" onClick={run(() => requestCamera("reset"))} className={item}>
-              <Focus size={16} aria-hidden="true" className="text-muted-foreground" /> Fit the plot in view
+              <Focus size={16} aria-hidden="true" className="text-muted-foreground" /> {t("map.fitPlot")}
             </button>
             <button type="button" role="menuitem" onClick={run(showEditTips)} className={item}>
-              <PenIcon width={16} height={16} aria-hidden="true" className="text-muted-foreground" /> Editing tips
+              <PenIcon width={16} height={16} aria-hidden="true" className="text-muted-foreground" /> {t("map.editTips")}
             </button>
             <button type="button" role="menuitem" onClick={run(onHelp)} className={item}>
-              <Keyboard size={16} aria-hidden="true" className="text-muted-foreground" /> Camera controls
+              <Keyboard size={16} aria-hidden="true" className="text-muted-foreground" /> {t("map.cameraControls")}
             </button>
           </motion.div>
         )}
@@ -365,7 +369,7 @@ function MoreMenu({ onHelp }: { onHelp: () => void }) {
         onClick={() => setOpen(!open)}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label="More map controls"
+        aria-label={t("map.more")}
         className="grid size-8 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
       >
         <MoreHorizontal size={18} aria-hidden="true" />
@@ -397,16 +401,17 @@ function Swatch({ color, opacity = 1, line = false }: { color: string; opacity?:
   );
 }
 
-const VIEWS: { id: MapView; label: string }[] = [
-  { id: "map", label: "Map" },
-  { id: "dark", label: "Dark" },
-  { id: "satellite", label: "Satellite" },
+const VIEWS: { id: MapView; label: MessageKey }[] = [
+  { id: "map", label: "map.view.map" },
+  { id: "dark", label: "map.view.dark" },
+  { id: "satellite", label: "map.view.satellite" },
 ];
 
 function ViewSwitcher({ compact = false }: { compact?: boolean }) {
   const mapView = useStore((s) => s.mapView);
   const setMapView = useStore((s) => s.setMapView);
   const { resolvedTheme } = useTheme();
+  const { t } = useI18n();
   // The theme is only known in the browser, so the server renders no selection and the client fills it in.
   const mounted = useMounted();
   // "auto" shows as whichever of Map or Dark the theme picked.
@@ -414,7 +419,7 @@ function ViewSwitcher({ compact = false }: { compact?: boolean }) {
   return (
     <div
       role="radiogroup"
-      aria-label="Map view"
+      aria-label={t("map.mapView")}
       className={
         compact
           ? "pointer-events-auto glass grid h-10 grid-cols-3 items-center rounded-full border p-1 shadow-sm"
@@ -440,7 +445,7 @@ function ViewSwitcher({ compact = false }: { compact?: boolean }) {
                 transition={{ duration: 0.22, ease: EASE }}
               />
             )}
-            <span className="relative">{v.label}</span>
+            <span className="relative">{t(v.label)}</span>
           </button>
         );
       })}
@@ -464,13 +469,14 @@ function LayerRow({ layer, label, swatch }: { layer: keyof Layers | (keyof Layer
   const setLayers = useStore((s) => s.setLayer);
   const setLayer = (_: unknown, v: boolean) => keys.forEach((k) => setLayers(k, v));
   const Icon = on ? Eye : EyeOff;
+  const { t } = useI18n();
   return (
     <li>
       <button
         type="button"
         aria-pressed={on}
         onClick={() => setLayer(layer, !on)}
-        title={on ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
+        title={t(on ? "map.hide" : "map.show", { what: label.toLowerCase() })}
         className="group flex w-full items-center gap-2 rounded-lg px-1.5 py-0.5 text-left transition-colors hover:bg-muted"
       >
         <span className={`flex w-4 justify-center transition-opacity ${on ? "" : "opacity-35"}`}>{swatch}</span>
@@ -498,6 +504,7 @@ export function Legend({ withViews = true }: { withViews?: boolean }) {
   const hasShops = !!selectedDesign?.floors.some((f) => f.use === "retail");
   const disabled = useStore((s) => s.disabledRules.length > 0);
   const setPhotoreal = useStore((s) => s.setPhotoreal);
+  const { t } = useI18n();
   return (
     <div className="pointer-events-auto glass max-h-[min(60vh,420px)] w-56 overflow-y-auto rounded-2xl border p-2.5 text-xs shadow-sm">
       {withViews && <ViewSwitcher />}
@@ -506,32 +513,32 @@ export function Legend({ withViews = true }: { withViews?: boolean }) {
         onClick={() => setPhotoreal(true)}
         className={`mb-2 inline-flex w-full items-center justify-center gap-1.5 rounded-full border bg-card px-3 py-1 text-xs font-medium transition-colors hover:bg-muted ${withViews ? "-mt-1" : ""}`}
       >
-        <Globe size={14} aria-hidden="true" /> Photoreal 3D
+        <Globe size={14} aria-hidden="true" /> {t("map.photoreal")}
       </button>
       <p className="mb-1 flex items-center gap-1.5 px-1.5 font-medium text-foreground">
-        <LayersIcon /> On the map
+        <LayersIcon /> {t("map.onMap")}
       </p>
       <ul className="-mx-1.5 space-y-0.5">
-        <LayerRow layer="design" label="Selected design" swatch={<Swatch color="var(--map-design)" />} />
+        <LayerRow layer="design" label={t("ui.legend.design")} swatch={<Swatch color="var(--map-design)" />} />
         {hasShops && designOn && (
           <li className="flex items-center gap-2 py-0.5 pr-1.5 pl-3 text-muted-foreground">
             <span className="flex w-4 justify-center">
               <Swatch color="var(--map-retail)" />
             </span>
-            Shop floors
+            {t("map.shopFloors")}
           </li>
         )}
-        <LayerRow layer="envelope" label="Legal envelope" swatch={<Swatch color="var(--map-envelope)" opacity={0.45} />} />
+        <LayerRow layer="envelope" label={t("ui.legend.envelope")} swatch={<Swatch color="var(--map-envelope)" opacity={0.45} />} />
         {disabled && envelopeOn && (
           <li className="flex items-center gap-2 py-0.5 pr-1.5 pl-3 text-muted-foreground">
             <span className="flex w-4 justify-center">
               <Swatch color={COLORS.envelopeFull} opacity={0.5} />
             </span>
-            Envelope with every rule on
+            {t("map.envelopeAll")}
           </li>
         )}
-        <LayerRow layer="roads" label="Road edge" swatch={<Swatch color={COLORS.road} line />} />
-        <LayerRow layer={["mapped", "estimated"]} label="Neighbouring buildings" swatch={<FacadeSwatch />} />
+        <LayerRow layer="roads" label={t("ui.legend.road")} swatch={<Swatch color={COLORS.road} line />} />
+        <LayerRow layer={["mapped", "estimated"]} label={t("ui.legend.neighbours")} swatch={<FacadeSwatch />} />
         {buildingsOn && (
           <li>
             <label className="flex cursor-pointer items-center gap-2 py-0.5 pr-1.5 pl-3 text-muted-foreground">
@@ -541,11 +548,11 @@ export function Legend({ withViews = true }: { withViews?: boolean }) {
                 onChange={(e) => setLayer("heightTint", e.target.checked)}
                 className="size-3.5 accent-[color:var(--primary)]"
               />
-              Tint estimated heights
+              {t("map.tintHeights")}
             </label>
           </li>
         )}
-        <LayerRow layer="transit" label="Rail, 500 m from a station" swatch={<Swatch color="#7c5cff" line />} />
+        <LayerRow layer="transit" label={t("ui.legend.rail")} swatch={<Swatch color="#7c5cff" line />} />
       </ul>
     </div>
   );
@@ -560,6 +567,7 @@ const LAYERS_OPEN_KEY = "plotline.layers-open";
 export function LayersButton({ withViews = false }: { withViews?: boolean }) {
   const drawing = useStore((s) => s.mode === "drawing");
   const mounted = useMounted();
+  const { t } = useI18n();
   const [chosen, setChosen] = useState<boolean | null>(null);
   // Closed for now by drawing or a click on the map; not saved, so the next visit opens as the user left it.
   const [dismissed, setDismissed] = useState(false);
@@ -604,11 +612,11 @@ export function LayersButton({ withViews = false }: { withViews?: boolean }) {
         onClick={toggle}
         aria-expanded={open}
         aria-controls="map-layers"
-        aria-label={withViews ? undefined : "Map layers and view"}
+        aria-label={withViews ? undefined : t("map.layersAndView")}
         className={`glass inline-flex h-10 items-center gap-1.5 rounded-full border shadow-sm transition-colors hover:bg-muted ${withViews ? "px-3.5 text-xs font-medium" : "w-10 justify-center"} ${open ? "text-primary" : ""}`}
       >
         <LayersLucide size={withViews ? 15 : 18} aria-hidden="true" />
-        {withViews && "Layers"}
+        {withViews && t("ui.layers")}
       </button>
     </div>
   );

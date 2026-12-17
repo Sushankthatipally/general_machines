@@ -79,7 +79,7 @@ function CheckRow({ c }: { c: Check }) {
             className={`font-heading text-sm font-bold tabular-nums max-sm:flex-1 ${m || isAmount(short) ? "whitespace-nowrap" : "line-clamp-2 text-right break-words max-sm:text-left"}`}
             title={c.actual}
           >
-            {m ? m.compact : short}
+            {m ? (locale === "th" ? m.compact.replace(/ sqm$/, " ตร.ม.").replace(/ m$/, " ม.").replace(/ spaces$/, " คัน") : m.compact) : short}
           </span>
           <StatusPill status={c.status} />
           <ChevronIcon width={14} height={14} className={`shrink-0 text-muted-foreground transition-transform ${open ? "rotate-90" : ""}`} />
