@@ -12,10 +12,10 @@ import {
   defaultAssumptions,
   buildEnvelope,
   evaluateRules,
+  floorAreaCap,
   frontageStatus,
   makeSlicers,
   openSpaceNeeds,
-  zoneCapSqm,
   type Context,
   type LocalEnvelope,
 } from "./rules/evaluate";
@@ -83,8 +83,8 @@ export function computeFeasibility(input: PlotInput): EngineResult {
     "low-rise": buildEnvelope(ctx, "low-rise", slicers["low-rise"], status),
     "high-rise": buildEnvelope(ctx, "high-rise", slicers["high-rise"], status),
   };
-  const maxFloorAreaSqm = zoneCapSqm(ctx, plotAreaSqm);
-  const needs = openSpaceNeeds(plotAreaSqm, maxFloorAreaSqm, 0, input.buildingType);
+  const cap = floorAreaCap(ctx, plotAreaSqm, status);
+  const needs = openSpaceNeeds(plotAreaSqm, cap.sqm, 0, input.buildingType);
   const { designs, reference } = generateDesigns(ctx, { plotAreaSqm, slicers, envelopes: local, status }, (sh) =>
     shapeToLngLat(frame, sh),
   );
@@ -99,7 +99,10 @@ export function computeFeasibility(input: PlotInput): EngineResult {
     ok: true,
     metrics: {
       plotAreaSqm,
-      maxFloorAreaSqm,
+      maxFloorAreaSqm: cap.sqm,
+      maxFloorAreaReason: cap.reason,
+      maxFloorAreaRuleId: cap.ruleId,
+      farCapSqm: cap.farSqm,
       requiredOpenSpaceSqm: Math.round(needs.requiredSqm),
       requiredPermeableSqm: Math.round(needs.permeableSqm),
       maxHeightM: Math.max(0, ...(["low-rise", "high-rise"] as Regime[]).filter(available).map((r) => local[r].maxHeightM)),

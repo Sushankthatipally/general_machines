@@ -35,11 +35,11 @@ describe("sellable area and unit mix", () => {
 
   it("the default mix drives units, parking and EIA in each design", () => {
     const d = tower(run());
-    expect(d.totalFloorAreaSqm).toBe(9599);
-    expect(d.sellableSqm).toBe(7199);
+    expect(d.totalFloorAreaSqm).toBe(9600);
+    expect(d.sellableSqm).toBe(7200);
     expect(d.units).toBe(189);
     expect(d.unitMix!.map((m) => m.count)).toEqual([57, 94, 38]);
-    // 38 two-bed units need 38 spaces, but the large-building rule needs ceil(9,599 / 120) = 80
+    // 38 two-bed units need 38 spaces, but the large-building rule needs ceil(9,600 / 120) = 80
     expect(d.parkingSpaces).toBe(80);
     const unitRow = d.checks.find((c) => c.ruleId === "parking")!;
     expect(unitRow.actual).toMatch(/38 spaces for 38 units of 60 sqm or more/);
@@ -48,15 +48,15 @@ describe("sellable area and unit mix", () => {
 
   it("a mix of only 2-bed units needs a space for every unit", () => {
     const d = tower(run({ unitMix: [{ type: "2-bed", sizeSqm: 60, share: 1 }] }));
-    expect(d.units).toBe(Math.floor(7199 / 60));
-    expect(d.parkingSpaces).toBe(119);
+    expect(d.units).toBe(Math.floor(7200 / 60));
+    expect(d.parkingSpaces).toBe(120);
   });
 
   it("with only an average unit size and no mix, keeps one unit size", () => {
     const d = tower(run({ assumptions: { avgUnitSqm: 35 } }));
-    expect(d.units).toBe(Math.floor((9599 * 0.75) / 35));
+    expect(d.units).toBe(Math.floor((9600 * 0.75) / 35));
     expect(d.unitMix).toBeUndefined();
-    expect(d.sellableSqm).toBe(7199);
+    expect(d.sellableSqm).toBe(7200);
   });
 
   it("offices get sellable area but no unit mix", () => {
