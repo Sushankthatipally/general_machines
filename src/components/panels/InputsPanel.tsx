@@ -10,6 +10,7 @@ import { ringAreaSqm, zoneStatus } from "../map/geo";
 import { useFeasibility } from "../use-feasibility";
 import { RoadEdges } from "./RoadEdges";
 import { Notice, fmt } from "./ui";
+import { AnimatedValue } from "../motion";
 
 const TYPES: { id: BuildingTypeId; label: string; th: string }[] = [
   { id: "condo", label: "Condominium", th: "อาคารชุด" },
@@ -48,7 +49,7 @@ function PlotSummary() {
     <div className="space-y-2">
       <div className="rounded-2xl border bg-card p-3">
         <p className="font-heading text-2xl font-extrabold tabular-nums">
-          {fmt(area)} <span className="text-sm font-semibold text-muted-foreground">sqm</span>
+          <AnimatedValue value={fmt(area)} /> <span className="text-sm font-semibold text-muted-foreground">sqm</span>
         </p>
         <p className="text-xs text-muted-foreground">
           {(area / 1600).toFixed(2)} rai, {ring.length} corners,{" "}
@@ -102,7 +103,7 @@ function Stat({ label, value, unit, note }: { label: string; value: string; unit
   return (
     <div className="min-w-0 rounded-2xl border bg-card p-3">
       <p className="font-heading text-xl leading-tight font-extrabold tabular-nums">
-        {value}
+        <AnimatedValue value={value} />
         {unit && <span className="ml-1 text-xs font-semibold text-muted-foreground">{unit}</span>}
       </p>
       <p className="mt-0.5 text-xs text-muted-foreground">{label}</p>
