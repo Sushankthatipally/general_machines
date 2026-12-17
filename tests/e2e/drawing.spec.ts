@@ -53,15 +53,15 @@ test("drag a corner: numbers change without a reload", async ({ page }) => {
   await page.waitForTimeout(1500); // camera reset finishes
   const ring = await ringFromUrl(page);
   const areaBefore = await plotAreaText(page);
-  const designsBefore = await readDesigns(page);
+  const maxBefore = await headlineNum(page, "Max floor area");
   const from = await screenPoint(page, ring[2]);
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
   await page.mouse.move(from.x + 60, from.y + 60, { steps: 12 });
   await page.mouse.up();
   await expect.poll(() => plotAreaText(page)).not.toBe(areaBefore);
-  const designsAfter = await readDesigns(page);
-  expect(designsAfter.map((d) => d.floorArea)).not.toEqual(designsBefore.map((d) => d.floorArea));
+  // A plot this big hits the plan size cap, so compare the legal maximum, which follows the plot area.
+  await expect.poll(() => headlineNum(page, "Max floor area")).not.toBe(maxBefore);
   expect(await page.evaluate(() => (window as unknown as { __marker: number }).__marker)).toBe(42);
   expect(errors).toEqual([]);
 });
@@ -106,7 +106,7 @@ test("clear plot and redraw works", async ({ page }) => {
   await expect(page).not.toHaveURL(/[?&]p=/);
   await page.getByRole("button", { name: "Draw your plot" }).first().click();
   const box = await mapBox(page);
-  for (const [dx, dy] of L_SHAPE) await pointerClick(page, box.x + box.width / 2 + dx, box.y + box.height / 2 + dy);
+  for (const [dx, dy] of L_SHAPE) await pointerClick(page, box.x + box.width * 0.6 + dx, box.y + box.height * 0.38 + dy);
   await page.getByRole("button", { name: "Done" }).click();
   await expect(page.getByText(/6 corners/)).toBeVisible();
   expect(errors).toEqual([]);
@@ -115,10 +115,11 @@ test("clear plot and redraw works", async ({ page }) => {
 test("clockwise and counter-clockwise drawing give the same plot area", async ({ page }) => {
   await drawPolygon(page, SQUARE);
   await expect(page.getByText(/4 corners/)).toBeVisible();
+  await page.waitForTimeout(1500); // numbers roll when they change
   const cw = await plotAreaText(page);
   await drawPolygon(page, [...SQUARE].reverse());
   await expect(page.getByText(/4 corners/)).toBeVisible();
-  expect(await plotAreaText(page)).toBe(cw);
+  await expect.poll(() => plotAreaText(page), { timeout: 10_000 }).toBe(cw);
 });
 
 test("a very thin plot gives a sensible message, not a crash", async ({ page }) => {

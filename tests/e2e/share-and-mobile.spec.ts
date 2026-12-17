@@ -53,9 +53,9 @@ for (const [i, junk] of JUNK.entries()) {
     await page.waitForTimeout(1200);
     await expect(page.getByText("Plotline").first()).toBeVisible();
     expect(await page.locator("body").innerText()).not.toMatch(/Application error|Unhandled|NaN/);
-    await expect(page.getByRole("button", { name: /Draw your plot|Try a sample plot/ }).first()).toBeVisible();
-    // Whatever the page did with it, a notice or an empty state is fine; the map and panels stay alive.
-    void (await notices(page));
+    // The page may show the empty state or a plot with a notice; either is fine as long as the app stays up.
+    await expect(page.getByRole("button", { name: /Draw your plot|Redraw plot|Try a sample plot/ }).first()).toBeVisible();
+    expect(await page.locator("body").innerText()).not.toContain("This page couldn");
     expect(errors).toEqual([]);
   });
 }

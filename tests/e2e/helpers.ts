@@ -17,6 +17,10 @@ export function watchErrors(page: Page): string[] {
     if (m.type() === "error" && !/status of 429/.test(m.text())) errors.push(m.text());
   });
   page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+  // Name the rate-limited files, so a dead page can be traced to the one that was refused.
+  page.on("response", (r) => {
+    if (r.status() === 429) console.log(`429 from ${r.url()}`);
+  });
   return errors;
 }
 
@@ -170,15 +174,16 @@ export async function mapBox(page: Page) {
   return (await page.locator(".maplibregl-canvas").boundingBox())!;
 }
 
-/** Draws a polygon with real pointer clicks. Points are offsets from the map centre in pixels. */
+/** Draws a polygon with real pointer clicks. Points are pixel offsets from a spot in the upper right of the map. */
 export async function drawPolygon(page: Page, offsets: [number, number][], finish: "done" | "none" = "done") {
   await page.goto("/");
   await mapHandle(page);
   await page.getByRole("button", { name: "Draw your plot" }).first().click();
   await page.waitForTimeout(300);
   const box = await mapBox(page);
-  const cx = box.x + box.width / 2;
-  const cy = box.y + box.height / 2;
+  // The legend sits bottom left and the toolbar along the top; keep the clicks clear of both.
+  const cx = box.x + box.width * 0.6;
+  const cy = box.y + box.height * 0.38;
   for (const [dx, dy] of offsets) await pointerClick(page, cx + dx, cy + dy);
   if (finish === "done") await page.getByRole("button", { name: "Done" }).click();
 }

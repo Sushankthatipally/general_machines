@@ -37,19 +37,27 @@ Use at most 2 workers against the live site. The shared rate limiter in front of
 
 ## What broke
 
-Found on the live build, 17 Dec:
+Found while writing the suite, 17 Dec:
 
-1. **A road edge index outside the plot crashes the page.** `?p=` with `e: [[99, 8, "manual"]]` on a 3-corner ring shows the Next error screen (`Cannot read properties of undefined (reading '1')`). `decodeInput` accepts it. Test: `junk ?p` case 7.
-2. **Coordinates far outside Bangkok crash the page.** `?p=` with a ring at 1e9 degrees throws in the map layers (`Cannot add layer "gm-buildings-3d" before non-existing layer "gm-zone-line"`) and shows the error screen. Test: `junk ?p` case 6.
-3. **A zero-area plot is accepted.** Three identical corners load as a 0 sqm plot with "outside the zone" as the only message. The test passes because a notice appears, but nothing says the shape is invalid.
-4. **Switching off the front or side setback can change nothing.** On a high-rise plot the 6 m clearance rule is stricter, so the switch has no visible effect and the row still says "Ignored by you". The test uses the narrow soi plot, where the side setback grows the envelope from 8,296 to 9,036 sqm.
-5. **Frame stalls while dragging a corner.** In headless Chrome (software drawing) 10 s of corner drags gave 4 to 5 frames over 200 ms, the longest 430 to 570 ms, about 12 frames a second. Toggling type, design and rules gave none over 200 ms. A real GPU will be better, so this needs a check in a real browser.
-6. **Very long links get a proxy error page.** A `?p` code over about 4,000 characters gets a plain nginx 414 page on the live site instead of the app. Harmless, noted for completeness.
+1. **A road edge index outside the plot crashed the page.** A `?p=` link with a road on edge 99 of a 3-corner plot showed the Next error screen. Fixed on `build` (crafted links are now dropped or rejected); the `junk ?p` cases cover it.
+2. **Coordinates far outside Bangkok crashed the page.** A ring at 1e9 degrees threw in the map layers. Fixed the same way.
+3. **A zero-area plot was accepted with no explanation.** Now it says the corners lie on one line.
+4. **Switching off the front or side setback can change nothing.** On a high-rise plot the 6 m clearance rule is stricter, so the switch has no visible effect and the row still says "Ignored by you". Not a bug in the numbers, but it can look like the switch is broken. The test uses the narrow soi plot, where the side setback grows the envelope from 8,296 to 9,036 sqm.
+5. **Frame stalls while dragging a corner.** In headless Chrome (software drawing) 10 s of corner drags gave 4 to 5 frames over 200 ms, the longest 430 to 570 ms, about 12 frames a second. Toggling type, design and rules gave 0 to 1 over 200 ms. A real GPU will be better, so this needs a check in a real browser.
+6. **Very long links get a proxy error page.** A `?p` code over about 4,000 characters gets a plain nginx 414 page on the live site instead of the app. Harmless.
+7. **The live rate limiter refuses script files during a normal page load.** With 3 parallel browsers, about 10 files under `/_next/static/` (and the two fonts) got a 429, and the page never came alive: the server HTML shows but nothing responds, and a share link shows the empty state. Static files should be outside the limit. The helpers print each refused URL. Keep the test workers at 2 or fewer on the live site.
+
+Test problems that were mine, kept here so they are not repeated:
+
+- Clicking the map before the style has loaded does nothing, because the drawing tool starts late.
+- The legend panel at the bottom left grew and covered clicks. Corners are now drawn in the upper right of the map.
+- Numbers roll when they change, so reading them straight after an edit can give two values glued together. `readCards` waits for them to settle.
+- The address bar is written about half a second after an edit. Wait for it before copying the link.
 
 Things that behaved well: no console errors on any preset, drawing, road width edit (0, empty, -5, 500) or share link round trip; the bow tie shows "The plot outline crosses itself" and dims the last good result; `/api/ar` rejects every malformed query with 400.
 
 Odd but probably intended: the tower with podium on a very large plot on a 6 m road gets 1 floor and the same 9,998 sqm as the slab, so a plan size cap seems to be at work. Worth a look by whoever owns the design rules.
 
-## Tests that need the build to catch up
+## Last result
 
-The two `junk ?p` cases for bugs 1 and 2 fail until `decodeInput` or the store rejects those inputs. They are real checks, not placeholders.
+Local production build: 57 of 57 pass. See the commit message and the lead's report for the live run.
