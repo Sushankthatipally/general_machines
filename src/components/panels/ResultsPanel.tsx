@@ -1,5 +1,6 @@
 "use client";
 
+import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
 import { useStore } from "@/lib/store";
 import type { Design } from "@/lib/types";
@@ -10,6 +11,7 @@ import { Checklist } from "./Checklist";
 import { FloorTable } from "./FloorTable";
 import { RulesList } from "./RulesList";
 import { Notice, fmt } from "./ui";
+import { AnimatedValue, EASE, rise } from "../motion";
 
 function EmptyState() {
   const setMode = useStore((s) => s.setMode);
@@ -50,15 +52,26 @@ function DesignCard({ design, selected, onSelect }: { design: Design; selected: 
   const { pass, total } = counted(design);
   const failing = design.failReason ?? design.checks.find((c) => c.status === "fail")?.label;
   return (
-    <button
+    <motion.button
+      layout="position"
       type="button"
       onClick={onSelect}
       aria-pressed={selected}
-      className={`w-full rounded-2xl border p-3.5 text-left transition-colors ${
-        selected ? "border-primary/60 bg-accent/60 ring-1 ring-primary/30" : "bg-card hover:border-foreground/20"
+      whileHover={{ y: -2 }}
+      transition={{ duration: 0.18, ease: EASE }}
+      className={`relative w-full rounded-2xl border p-3.5 text-left transition-colors ${
+        selected ? "border-primary/60" : "bg-card hover:border-foreground/20"
       }`}
     >
-      <div className="flex items-start justify-between gap-2">
+      {selected && (
+        <motion.span
+          layoutId="design-selected"
+          aria-hidden="true"
+          className="absolute inset-0 -z-0 rounded-2xl bg-accent/60 ring-1 ring-primary/30"
+          transition={{ duration: 0.25, ease: EASE }}
+        />
+      )}
+      <div className="relative flex items-start justify-between gap-2">
         <p className="font-heading text-base font-bold">{design.name}</p>
         {design.isReference ? (
           <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">For comparison</span>
@@ -72,28 +85,36 @@ function DesignCard({ design, selected, onSelect }: { design: Design; selected: 
           </span>
         )}
       </div>
-      <dl className="mt-2.5 grid grid-cols-4 gap-2 text-xs">
+      <dl className="relative mt-2.5 grid grid-cols-4 gap-2 text-xs">
         <div>
           <dt className="text-muted-foreground">Floor area</dt>
-          <dd className="font-heading text-sm font-bold tabular-nums">{fmt(design.totalFloorAreaSqm)}</dd>
+          <dd className="font-heading text-sm font-bold tabular-nums">
+            <AnimatedValue value={fmt(design.totalFloorAreaSqm)} />
+          </dd>
         </div>
         <div>
           <dt className="text-muted-foreground">FAR</dt>
-          <dd className="font-heading text-sm font-bold tabular-nums">{design.far.toFixed(2)}</dd>
+          <dd className="font-heading text-sm font-bold tabular-nums">
+            <AnimatedValue value={design.far.toFixed(2)} />
+          </dd>
         </div>
         <div>
           <dt className="text-muted-foreground">Height</dt>
-          <dd className="font-heading text-sm font-bold tabular-nums">{fmt(design.heightM, 1)} m</dd>
+          <dd className="font-heading text-sm font-bold tabular-nums">
+            <AnimatedValue value={`${fmt(design.heightM, 1)} m`} />
+          </dd>
         </div>
         <div>
           <dt className="text-muted-foreground">Floors</dt>
-          <dd className="font-heading text-sm font-bold tabular-nums">{design.floors.length}</dd>
+          <dd className="font-heading text-sm font-bold tabular-nums">
+            <AnimatedValue value={String(design.floors.length)} />
+          </dd>
         </div>
       </dl>
       {!design.isReference && !design.passes && failing && (
-        <p className="mt-2 text-xs font-medium text-[color:var(--overdue)]">Fails: {failing}</p>
+        <p className="relative mt-2 text-xs font-medium text-[color:var(--overdue)]">Fails: {failing}</p>
       )}
-    </button>
+    </motion.button>
   );
 }
 
@@ -104,24 +125,40 @@ function StateNotices({ shown }: { shown: OkResult | null }) {
   const enableAllRules = useStore((s) => s.enableAllRules);
   const missingWidth = roads.some((r) => r.widthM === null || r.widthM <= 0);
   const noBuildable = shown && Object.values(shown.envelopes).every((e) => !e.available || e.slices.every((sl) => sl.areaSqm <= 0));
-  return (
-    <div className="space-y-2">
-      {result && !result.ok && (
+  const items: { key: string; node: React.ReactNode }[] = [];
+  if (result && !result.ok) {
+    items.push({
+      key: "invalid",
+      node: (
         <Notice tone="red" title={result.error.message}>
           Fix the shape on the map. The last valid result is shown dimmed until then.
         </Notice>
-      )}
-      {roads.length === 0 && (
+      ),
+    });
+  }
+  if (roads.length === 0) {
+    items.push({
+      key: "no-road",
+      node: (
         <Notice tone="amber" title="Pick the road your plot faces">
           Click that edge on the map. Road setbacks and the height limit need it.
         </Notice>
-      )}
-      {roads.length > 0 && missingWidth && (
+      ),
+    });
+  } else if (missingWidth) {
+    items.push({
+      key: "no-width",
+      node: (
         <Notice tone="amber" title="Enter the road width">
           A road edge has no width yet, so its rules are not applied.
         </Notice>
-      )}
-      {disabled.length > 0 && (
+      ),
+    });
+  }
+  if (disabled.length > 0) {
+    items.push({
+      key: "ignored",
+      node: (
         <Notice tone="amber" title={`${disabled.length} ${disabled.length === 1 ? "rule" : "rules"} ignored: results are not a legal envelope`}>
           <button
             type="button"
@@ -129,19 +166,35 @@ function StateNotices({ shown }: { shown: OkResult | null }) {
               enableAllRules();
               toast.success("Every rule is back on");
             }}
-            className="font-medium text-foreground underline underline-offset-2">
+            className="font-medium text-foreground underline underline-offset-2"
+          >
             Turn every rule back on
           </button>
         </Notice>
-      )}
-      {noBuildable && (
+      ),
+    });
+  }
+  if (noBuildable) {
+    items.push({
+      key: "no-area",
+      node: (
         <Notice tone="red" title="Setbacks leave no buildable area">
           The plot is too small or too narrow once the required distances are kept clear.
         </Notice>
-      )}
-      {shown?.warnings.map((w) => (
-        <Notice key={w} tone="grey" title={w} />
-      ))}
+      ),
+    });
+  }
+  for (const w of shown?.warnings ?? []) items.push({ key: `w-${w}`, node: <Notice tone="grey" title={w} /> });
+
+  return (
+    <div className="space-y-2">
+      <AnimatePresence initial={false}>
+        {items.map((it) => (
+          <motion.div key={it.key} layout {...rise}>
+            {it.node}
+          </motion.div>
+        ))}
+      </AnimatePresence>
     </div>
   );
 }
@@ -154,40 +207,46 @@ export function ResultsPanel() {
   const invalid = !!result && !result.ok;
 
   return (
-    <aside className="w-full shrink-0 space-y-5 overflow-y-auto border-t bg-background/80 p-5 min-[1280px]:w-[400px] min-[1280px]:border-t-0 min-[1280px]:border-l">
-      {!hasPlot ? (
-        <EmptyState />
-      ) : (
-        <>
-          <StateNotices shown={shown} />
-          {shown && (
-            <div className={`space-y-5 transition-opacity ${invalid ? "pointer-events-none opacity-45" : ""}`} aria-disabled={invalid}>
-              <section aria-labelledby="designs-h">
-                <h2 id="designs-h" className="mb-2 text-sm font-semibold">
-                  Concept designs
-                </h2>
-                <div className="space-y-2">
-                  {[...shown.designs, shown.reference].map((d) => (
-                    <DesignCard
-                      key={d.id}
-                      design={d}
-                      selected={(selectedDesign?.id ?? shown.designs[0]?.id) === d.id}
-                      onSelect={() => selectDesign(d.id)}
-                    />
-                  ))}
-                </div>
-              </section>
-              {selectedDesign && (
-                <>
-                  <Checklist design={selectedDesign} />
-                  <FloorTable design={selectedDesign} plotAreaSqm={shown.metrics.plotAreaSqm} />
-                </>
-              )}
-              <RulesList result={shown} />
-            </div>
-          )}
-        </>
-      )}
+    <aside className="w-full shrink-0 overflow-y-auto border-t bg-background/80 p-5 min-[1280px]:w-[400px] min-[1280px]:border-t-0 min-[1280px]:border-l">
+      <AnimatePresence mode="wait" initial={false}>
+        {!hasPlot ? (
+          <motion.div key="empty" {...rise}>
+            <EmptyState />
+          </motion.div>
+        ) : (
+          <motion.div key="results" className="space-y-5" {...rise}>
+            <StateNotices shown={shown} />
+            {shown && (
+              <div className={`space-y-5 transition-opacity ${invalid ? "pointer-events-none opacity-45" : ""}`} aria-disabled={invalid}>
+                <section aria-labelledby="designs-h">
+                  <h2 id="designs-h" className="mb-2 text-sm font-semibold">
+                    Concept designs
+                  </h2>
+                  <div className="space-y-2">
+                    {[...shown.designs, shown.reference].map((d) => (
+                      <DesignCard
+                        key={d.id}
+                        design={d}
+                        selected={(selectedDesign?.id ?? shown.designs[0]?.id) === d.id}
+                        onSelect={() => selectDesign(d.id)}
+                      />
+                    ))}
+                  </div>
+                </section>
+                <AnimatePresence mode="wait" initial={false}>
+                  {selectedDesign && (
+                    <motion.div key={selectedDesign.id} className="space-y-5" {...rise}>
+                      <Checklist design={selectedDesign} />
+                      <FloorTable design={selectedDesign} plotAreaSqm={shown.metrics.plotAreaSqm} />
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+                <RulesList result={shown} />
+              </div>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </aside>
   );
 }

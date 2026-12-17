@@ -8,6 +8,9 @@ import type { HoverInfo } from "./map/PlotMap";
 import { InputsPanel } from "./panels/InputsPanel";
 import { ResultsPanel } from "./panels/ResultsPanel";
 
+/** The chat assistant is off unless NEXT_PUBLIC_CHAT is "1". */
+const CHAT_ENABLED = process.env.NEXT_PUBLIC_CHAT === "1";
+
 const PlotMap = dynamic(() => import("./map/PlotMap"), {
   ssr: false,
   loading: () => <div className="absolute inset-0 animate-pulse bg-muted" aria-label="Loading map" />,
@@ -37,6 +40,10 @@ export function App() {
         </main>
         <ResultsPanel />
       </div>
+      {CHAT_ENABLED && (
+        // Mount point for the chat panel: bottom right, above the map and the results panel.
+        <div id="chat-slot" className="pointer-events-none fixed right-4 bottom-4 z-40 flex flex-col items-end gap-2 [&>*]:pointer-events-auto" />
+      )}
     </FeasibilityProvider>
   );
 }
