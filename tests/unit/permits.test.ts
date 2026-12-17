@@ -13,7 +13,7 @@ const condo30 = input(SQ40, [road(0, 30)]);
 
 describe("permitsFor", () => {
   it("condo tower on 1 rai: building permit first, EIA, high-rise extras, condo sales steps", () => {
-    // default design is the tower: 9,600 sqm, 76.8 m, 189 units
+    // default design is the tower: 9,600 sqm, 51.2 m, 189 units
     const s = steps(condo30);
     const permit = byId(s, "building-permit")!;
     expect(permit.applies).toBe("yes");
@@ -28,7 +28,7 @@ describe("permitsFor", () => {
     expect(eia.reason).toMatch(/189 units is 80 or more/);
 
     expect(byId(s, "high-rise")!.applies).toBe("yes");
-    expect(byId(s, "high-rise")!.reason).toMatch(/76\.8 m is 23 m or more/);
+    expect(byId(s, "high-rise")!.reason).toMatch(/51\.2 m is 23 m or more/);
     expect(byId(s, "very-large")!.applies).toBe("no");
     expect(byId(s, "very-large")!.reason).toMatch(/9,600 sqm is under 10,000 sqm/);
     expect(byId(s, "inspections")!.applies).toBe("yes");
