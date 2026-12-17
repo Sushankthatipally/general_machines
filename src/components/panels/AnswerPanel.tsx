@@ -191,7 +191,8 @@ type TabId = "checks" | "rules" | "permits" | "money" | "nearby";
  * A "see the rule" link anywhere opens Rules.
  */
 export function DetailTabs({ shown }: { shown: OkResult }) {
-  const [tab, setTab] = useState<TabId | null>(null);
+  // Checks opens first: it carries the count and the checks to confirm by hand. One tab is always open.
+  const [tab, setTab] = useState<TabId>("checks");
   const { selectedDesign } = useFeasibility();
   const { t } = useI18n();
   const d = selectedDesign ?? shown.designs[0];
@@ -222,7 +223,25 @@ export function DetailTabs({ shown }: { shown: OkResult }) {
   return (
     <section aria-label={t("ui.details")}>
       {/* On very narrow phones the row scrolls sideways rather than squeezing the labels. */}
-      <div role="tablist" aria-label={t("ui.details")} className="flex gap-1 overflow-x-auto rounded-full bg-muted p-1 [scrollbar-width:none]">
+      <div
+        role="tablist"
+        aria-label={t("ui.details")}
+        onKeyDown={(e) => {
+          // Arrow keys, Home and End move between tabs (one tab stop for the row).
+          const i = tabs.findIndex((x) => x.id === tab);
+          const next =
+            e.key === "ArrowRight" ? (i + 1) % tabs.length
+            : e.key === "ArrowLeft" ? (i - 1 + tabs.length) % tabs.length
+            : e.key === "Home" ? 0
+            : e.key === "End" ? tabs.length - 1
+            : -1;
+          if (next < 0) return;
+          e.preventDefault();
+          setTab(tabs[next].id);
+          document.getElementById(`detail-tab-${tabs[next].id}`)?.focus();
+        }}
+        className="flex gap-1 overflow-x-auto rounded-full bg-muted p-1 [scrollbar-width:none]"
+      >
         {tabs.map((t) => {
           const on = tab === t.id;
           return (
@@ -231,9 +250,10 @@ export function DetailTabs({ shown }: { shown: OkResult }) {
               type="button"
               role="tab"
               aria-selected={on}
-              aria-controls={`detail-${t.id}`}
+              aria-controls={on ? `detail-${t.id}` : undefined}
+              tabIndex={on ? 0 : -1}
               id={`detail-tab-${t.id}`}
-              onClick={() => setTab(on ? null : t.id)}
+              onClick={() => setTab(t.id)}
               className={`relative flex-1 shrink-0 rounded-full px-1.5 py-1.5 text-xs whitespace-nowrap transition-colors ${
                 on ? "font-medium text-foreground" : "text-muted-foreground hover:text-foreground"
               }`}
@@ -260,33 +280,31 @@ export function DetailTabs({ shown }: { shown: OkResult }) {
         })}
       </div>
       <AnimatePresence mode="wait" initial={false}>
-        {tab && (
-          <motion.div
-            key={tab}
-            id={`detail-${tab}`}
-            role="tabpanel"
-            aria-labelledby={`detail-tab-${tab}`}
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 6 }}
-            transition={{ duration: 0.18, ease: EASE }}
-            className="mt-3 space-y-5"
-          >
-            {tab === "checks" && d && (
-              <>
-                {shown.warnings.map((w) => (
-                  <Notice key={w} tone="grey" title={w} />
-                ))}
-                <Checklist design={d} />
-                <FloorTable design={d} plotAreaSqm={shown.metrics.plotAreaSqm} />
-              </>
-            )}
-            {tab === "rules" && <RulesList result={shown} />}
-            {tab === "permits" && <PermitsList />}
-            {tab === "money" && <LandAndMoneyList />}
-            {tab === "nearby" && <SiteContextList onShowOnMap={setContextPoints} />}
-          </motion.div>
-        )}
+        <motion.div
+          key={tab}
+          id={`detail-${tab}`}
+          role="tabpanel"
+          aria-labelledby={`detail-tab-${tab}`}
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: 6 }}
+          transition={{ duration: 0.18, ease: EASE }}
+          className="mt-3 space-y-5"
+        >
+          {tab === "checks" && d && (
+            <>
+              {shown.warnings.map((w) => (
+                <Notice key={w} tone="grey" title={w} />
+              ))}
+              <Checklist design={d} />
+              <FloorTable design={d} plotAreaSqm={shown.metrics.plotAreaSqm} />
+            </>
+          )}
+          {tab === "rules" && <RulesList result={shown} />}
+          {tab === "permits" && <PermitsList />}
+          {tab === "money" && <LandAndMoneyList />}
+          {tab === "nearby" && <SiteContextList onShowOnMap={setContextPoints} />}
+        </motion.div>
       </AnimatePresence>
     </section>
   );

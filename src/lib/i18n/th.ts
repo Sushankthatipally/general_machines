@@ -347,6 +347,7 @@ export const th: Record<MessageKey, Msg> = {
   "chat.chip.find1000": "หาที่ดินว่างประมาณ 1,000 ตร.ม.",
   // Chat and place search
   "chat.launcher": "ถามเรื่องแปลงนี้",
+  "chat.launcherNoPlot": "ถาม Plotline",
   "chat.title": "ถามเรื่องแปลงนี้",
   "chat.about": "เกี่ยวกับ {name}",
   "chat.aboutPlot": "เกี่ยวกับแปลงนี้",
