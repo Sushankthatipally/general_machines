@@ -11,9 +11,11 @@
  */
 import * as THREE from "three";
 import { MercatorCoordinate, type CustomLayerInterface, type Map as MlMap } from "maplibre-gl";
+import { buildDesignObject, disposeDesignObject, type DesignObjectOptions } from "@/lib/facade";
 import { FLOOR_M, TILE_BAY, facadeAtlas, neighbourLook } from "@/lib/facade/neighbours";
 import { MIN_SHADOW_ALTITUDE, sunPosition, type Sun } from "@/lib/facade/sun";
-import type { LngLat } from "@/lib/types";
+import { makeFrame } from "@/lib/geometry/frame";
+import type { BuildingTypeId, Design, LngLat } from "@/lib/types";
 
 export type BuildingLook = "light" | "dark" | "satellite";
 
@@ -71,7 +73,21 @@ export interface BuildingsLayer extends CustomLayerInterface {
   setSunTime(date: Date | null): void;
   /** Centres the shadow area (a square of 2 x radius metres) on this point, normally the plot. */
   setShadowFocus(center: LngLat, radiusM?: number): void;
+  /**
+   * Draws the selected design as a full building of its type (shared facade model), lit by the
+   * same sun and casting and catching shadows with the neighbours. Moves the shadow area onto the
+   * plot. Null removes it. The envelope reference is tinted as a comparison, as on the map before.
+   */
+  setDesign(design: Design | null, buildingType?: BuildingTypeId, ring?: LngLat[], opts?: DesignObjectOptions): void;
+  /** Shows or hides the design without rebuilding it (the legend toggle). */
+  setDesignVisible(on: boolean): void;
 }
+
+/** True: this layer draws the selected design, so the map's flat design extrusion should stay hidden. */
+export const DRAWS_DESIGN = true;
+
+/** The envelope reference is not a design to build; it is tinted toward this colour, as the map drew it. */
+const REFERENCE_TINT = "#7f8cf5";
 
 /** Shadow map size and the default half-width of the shadow area, in metres. */
 const SHADOW_MAP = 2048;
@@ -287,6 +303,12 @@ export function createBuildingsLayer(
 
   const scene = new THREE.Scene();
   scene.add(mesh, lines, shadowCatcher);
+
+  // The selected design, in its own y-up frame at the plot origin; turned so y-up becomes z-up here.
+  const designHolder = new THREE.Group();
+  designHolder.rotation.x = Math.PI / 2;
+  scene.add(designHolder);
+  let designArgs: Parameters<BuildingsLayer["setDesign"]> | null = null;
   const hemi = new THREE.HemisphereLight(0xffffff, 0x9a948a, 0.95);
   hemi.position.set(0, 0, 1); // sky straight up in this z-up frame
   const sunLight = new THREE.DirectionalLight(0xfff4e0, 0.8);
@@ -336,12 +358,40 @@ export function createBuildingsLayer(
 
   const camera = new THREE.Camera();
   let map: MlMap | null = null;
+  // Shadow maps are drawn through this 1 x 1 target (see render), never shown.
+  const shadowPass = new THREE.WebGLRenderTarget(1, 1);
   const projection = new THREE.Matrix4();
 
   let currentLook = look;
   let heightTint = false;
+  const buildDesign = () => {
+    for (const child of [...designHolder.children]) {
+      designHolder.remove(child);
+      disposeDesignObject(child);
+    }
+    if (!designArgs) return;
+    const [design, type, ring, opts] = designArgs;
+    if (!design || !ring || ring.length < 3 || !design.floors.length) return;
+    const obj = buildDesignObject(design, type ?? "condo", ring, {
+      ...opts,
+      dark: opts?.dark ?? currentLook === "dark",
+      tint: opts?.tint ?? (design.isReference ? REFERENCE_TINT : undefined),
+    });
+    obj.traverse((o) => {
+      if (o instanceof THREE.Mesh) {
+        // See-through rails would cast solid shadows.
+        o.castShadow = o.name !== "facade-balustrade";
+        o.receiveShadow = true;
+      }
+    });
+    designHolder.add(obj);
+    const [x, y] = local(makeFrame(ring).origin);
+    designHolder.position.set(x, y, 0);
+  };
   const paint = (lk: BuildingLook) => {
+    const lookChanged = lk !== currentLook;
     currentLook = lk;
+    if (lookChanged && designArgs && designArgs[3]?.dark === undefined) buildDesign();
     const pal = PALETTES[lk];
     const white = new THREE.Color(0xffffff);
     const c = new THREE.Color();
@@ -431,14 +481,31 @@ export function createBuildingsLayer(
       shadowCatcher.geometry.dispose();
       (shadowCatcher.material as THREE.Material).dispose();
       sunLight.dispose();
+      shadowPass.dispose();
+      designArgs = null;
+      buildDesign();
     },
     render(gl, options) {
       if (!renderer) return;
-      renderer.setViewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
       projection.fromArray(options.defaultProjectionData.mainMatrix as unknown as number[]);
       camera.projectionMatrix.copy(projection).multiply(modelMatrix);
       camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
       renderer.resetState();
+      if (renderer.shadowMap.needsUpdate && sunLight.castShadow) {
+        // MapLibre narrows the depth range for its 3D layers (about [0, 0.98]). Shadow depths drawn
+        // in that range come out up to tens of metres short and every building shadows itself, so
+        // the shadow map is drawn with the full range, then MapLibre's state is put back.
+        const range = gl.getParameter(gl.DEPTH_RANGE) as Float32Array;
+        const fbo = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+        gl.depthRange(0, 1);
+        renderer.setRenderTarget(shadowPass);
+        renderer.render(scene, camera);
+        renderer.setRenderTarget(null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+        gl.depthRange(range[0], range[1]);
+        renderer.resetState();
+      }
+      renderer.setViewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
       renderer.render(scene, camera);
     },
     setHidden(indices) {
@@ -462,6 +529,23 @@ export function createBuildingsLayer(
       sunTime = date;
       shadows = date !== null;
       applySun();
+      map?.triggerRepaint();
+    },
+    setDesign(...args) {
+      designArgs = args;
+      buildDesign();
+      const ring = args[2];
+      if (args[0] && ring && ring.length >= 3) {
+        const [x, y] = local(makeFrame(ring).origin);
+        focus.set(x, y, 0);
+        applySun();
+      }
+      refreshShadows();
+      map?.triggerRepaint();
+    },
+    setDesignVisible(on) {
+      designHolder.visible = on;
+      refreshShadows();
       map?.triggerRepaint();
     },
     setShadowFocus(center, radiusM = SHADOW_RADIUS_M) {
