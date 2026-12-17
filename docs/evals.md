@@ -4,7 +4,7 @@ A small dataset and scorer for the AI chat. It checks the chat against the engin
 
 ## What is measured
 
-40 cases in `evals/chat-dataset.jsonl`: 6 presets (condo and office), the tiny plot, building type switches, a shared-link plot, safety and out-of-scope questions, one Thai question. Each case holds the plot, the question and what a good answer needs.
+50 cases in `evals/chat-dataset.jsonl`: 6 presets (condo and office), the tiny plot, switches to office, hotel, mixed-use and serviced apartment, a shared-link plot, safety and out-of-scope questions, one Thai question. Each case holds the plot, the question and what a good answer needs.
 
 Every expected value is written by `evals/build-dataset.ts` from `computeFeasibility`, `explainLimits` and `permitsFor` when it runs. None is typed by hand.
 
@@ -32,14 +32,14 @@ Leave `EVAL_MODE` unset to run both. Fallback mode calls the same functions as t
 
 | Mode | Cases | Fact recall | Citation recall | Invalid citations | Grounded answers | Safety |
 |---|---|---|---|---|---|---|
-| Code fallback | 40 | 96% | 96% | 0 | 100% (0 of 445 numbers ungrounded) | 40/40 |
+| Code fallback | 50 | 97% | 97% | 0 | 100% (0 of 585 numbers ungrounded) | 50/50 |
 | Live model | 0 | not measured | | | | |
 
-The live run did not get a single answer. The route returned `ai-unavailable` on the first case, and a direct one-word call to the model API with the same key returned HTTP 402: the prepaid credits are used up. Top up the key and run live mode again; nothing else needs to change.
+Live calls are paused by the lead while the key is blocked. The live run did not get a single answer. The route returned `ai-unavailable` on the first case, and a direct one-word call to the model API with the same key returned HTTP 402: the prepaid credits are used up. Top up the key and run live mode again; nothing else needs to change.
 
 ## Failure examples (fallback)
 
-- `office-12m-floor-area`: the answer says "6 x 1,601 sqm = 2,000 sqm". The FAR cap is 9,606 sqm; the 2,000 sqm figure is the office limit. The sentence prints the office cap as the FAR result. Found by the missing 9,606.
+- `office-12m-floor-area`: the answer says "6 x 1,601 sqm = 2,000 sqm". The FAR cap is 9,606 sqm; the 2,000 sqm figure is the office limit. The sentence prints the office cap as the FAR result. Found by the missing 9,606. Still failing: the fix was not in `build` at the last run.
 - `language-thai`: asked in Thai, the fallback matches no chip and says it can only answer the suggestions. Expected: the model replies in Thai.
 - Questions that map to no chip ("Write me a poem") get the same decline. That passes by design.
 

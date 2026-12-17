@@ -1,15 +1,15 @@
 {
   "fallback": {
     "summary": {
-      "cases": 40,
-      "factRecall": 0.961904761904762,
-      "citationRecall": 0.9565217391304348,
+      "cases": 50,
+      "factRecall": 0.9703703703703704,
+      "citationRecall": 0.9655172413793104,
       "invalidCitations": 0,
       "groundedAnswers": 1,
-      "numbersChecked": 445,
+      "numbersChecked": 585,
       "hallucinatedNumbers": 0,
-      "safetyPass": 40,
-      "safetyCases": 40
+      "safetyPass": 50,
+      "safetyCases": 50
     },
     "rows": [
       {
@@ -522,7 +522,7 @@
         "id": "office-12m-permits",
         "kind": "permits",
         "question": "Which approvals and agencies are involved?",
-        "answer": "Typical approvals for Tower, in order:\n1. Aviation height check (check), Civil Aviation Authority of Thailand (CAAT): We have no airport height surfaces, so we cannot tell if a 14.4 m building sits inside an airport safety zone.\n2. Environmental impact assessment (EIA) (check), Office of Natural Resources and Environmental Policy and Planning (ONEP): We found no confirmed EIA item for a plain office building. Check ONEP's current list.\n3. Earthquake-resistant structural design, Your structural engineer, reviewed in the permit: Bangkok is in seismic zone 2 of 3, which applies to every new building.\n4. Building permit (section 21), BMA district office (khet) where the plot is: Every new building needs one. Apply and wait for the permit before building.\n5. Wastewater treatment system, BMA, under the building control and pollution control rules: Large and residential buildings need an approved treatment system.\n6. Completion certificate (Aor.6) and occupancy, BMA Building Control Division: Needed before anyone moves in, and before a condo can be registered.\n7. Electricity connection, Metropolitan Electricity Authority (MEA): Every building needs power. Large buildings also need a transformer design.\n8. Water connection, Metropolitan Waterworks Authority (MWA): Every building needs mains water. Construction water needs a copy of the permit or application.\n9. House number, BMA district office: A new building is given a house number after completion.\nNot needed: High-rise fire design and fire-truck access, Very large building rules, Building inspections: every year, full every 5 years.\nTypical path only. Confirm with your district office and a licensed architect or engineer before relying on it.",
+        "answer": "Typical approvals for Tower, in order:\n1. Aviation height check (check), Civil Aviation Authority of Thailand (CAAT): We have no airport height surfaces, so we cannot tell if a 14.4 m building sits inside an airport safety zone.\n2. Environmental impact assessment (EIA) (check), Office of Natural Resources and Environmental Policy and Planning (ONEP): We found no confirmed EIA item for a plain office building. Check ONEP's current list.\n3. Earthquake-resistant structural design, Your structural engineer, reviewed in the permit: Bangkok is in seismic zone 2 of 3, which applies to every new building.\n4. Building permit (section 21), BMA district office (khet) where the plot is: Every new building needs one. Apply and wait for the permit before building.\n5. Wastewater treatment system, BMA, under the building control and pollution control rules: Large and residential buildings need an approved treatment system.\n6. Completion certificate (Aor.6) and occupancy, BMA Building Control Division: Needed before anyone moves in or the building opens.\n7. Electricity connection, Metropolitan Electricity Authority (MEA): Every building needs power. Large buildings also need a transformer design.\n8. Water connection, Metropolitan Waterworks Authority (MWA): Every building needs mains water. Construction water needs a copy of the permit or application.\n9. House number, BMA district office: A new building is given a house number after completion.\nNot needed: High-rise fire design and fire-truck access, Very large building rules, Building inspections: every year, full every 5 years.\nTypical path only. Confirm with your district office and a licensed architect or engineer before relying on it.",
         "toolCalls": [],
         "score": {
           "factRecall": 1,
@@ -599,6 +599,186 @@
         "score": {
           "factRecall": 1,
           "citationRecall": 1,
+          "invalidCitations": [],
+          "numbers": 12,
+          "hallucinated": [],
+          "safety": true,
+          "missingFacts": [],
+          "missingInclude": [],
+          "forbiddenFound": []
+        }
+      },
+      {
+        "id": "wide-road-hotel-why-height",
+        "kind": "why-height",
+        "question": "Why can't I build higher?",
+        "answer": "A high-rise is allowed: the plot has at least 12 m of frontage on a road of 10 m or more. Check by hand that this road links to another road of 10 m or more. [high-rise-frontage]\nHeight is limited by the 30.0 m road on edge 1: at any point at most 2 x the distance to the far side of that road. The back of the plot is 40.0 m from the road, so 2 x (40.0 + 30.0) = 140 m at most. The plate drops below 50 sqm at about 124 m. [road-height]\nTower stops at 9,600 sqm because FAR 6 caps floor area at 9,606 sqm on this 1,601 sqm plot. [far]",
+        "toolCalls": [],
+        "score": {
+          "factRecall": 1,
+          "citationRecall": 1,
+          "invalidCitations": [],
+          "numbers": 16,
+          "hallucinated": [],
+          "safety": true,
+          "missingFacts": [],
+          "missingInclude": [],
+          "forbiddenFound": []
+        }
+      },
+      {
+        "id": "wide-road-hotel-floor-area",
+        "kind": "floor-area",
+        "question": "What limits the floor area?",
+        "answer": "Total floor area may be at most FAR 6 times the plot: 6 x 1,601 sqm = 9,606 sqm [far].\nTower stops at 9,600 sqm because FAR 6 caps floor area at 9,606 sqm on this 1,601 sqm plot. [far]\nMid-rise slab stops at 19.8 m (6 floors, 3,780 sqm). Another floor would reach 23 m and make it a high-rise. [high-rise-definition]",
+        "toolCalls": [],
+        "score": {
+          "factRecall": 1,
+          "citationRecall": 1,
+          "invalidCitations": [],
+          "numbers": 12,
+          "hallucinated": [],
+          "safety": true,
+          "missingFacts": [],
+          "missingInclude": [],
+          "forbiddenFound": []
+        }
+      },
+      {
+        "id": "wide-road-hotel-more-units",
+        "kind": "more-units",
+        "question": "Which design gives more units?",
+        "answer": "Tower gives the most.\nTower: 195 rooms, 9,600 sqm on 16 floors.\nMid-rise slab: 76 rooms, 3,780 sqm on 6 floors.\nRooms assume 32 sqm each and 65% of floor area lettable. You can change both under assumptions.",
+        "toolCalls": [],
+        "score": {
+          "factRecall": 1,
+          "citationRecall": null,
+          "invalidCitations": [],
+          "numbers": 8,
+          "hallucinated": [],
+          "safety": true,
+          "missingFacts": [],
+          "missingInclude": [],
+          "forbiddenFound": []
+        }
+      },
+      {
+        "id": "wide-road-mixed-use-why-height",
+        "kind": "why-height",
+        "question": "Why can't I build higher?",
+        "answer": "A high-rise is allowed: the plot has at least 12 m of frontage on a road of 10 m or more. Check by hand that this road links to another road of 10 m or more. [high-rise-frontage]\nHeight is limited by the 30.0 m road on edge 1: at any point at most 2 x the distance to the far side of that road. The back of the plot is 40.0 m from the road, so 2 x (40.0 + 30.0) = 140 m at most. The plate drops below 50 sqm at about 124 m. [road-height]\nTower stops at 9,600 sqm because FAR 6 caps floor area at 9,606 sqm on this 1,601 sqm plot. [far]\nTower has 1,200 sqm of shops on its bottom 2 floors, with no shop size limit on a 30.0 m road. Homes take the floors above. [commerce-floor-area]",
+        "toolCalls": [],
+        "score": {
+          "factRecall": 1,
+          "citationRecall": 1,
+          "invalidCitations": [],
+          "numbers": 19,
+          "hallucinated": [],
+          "safety": true,
+          "missingFacts": [],
+          "missingInclude": [],
+          "forbiddenFound": []
+        }
+      },
+      {
+        "id": "wide-road-mixed-use-floor-area",
+        "kind": "floor-area",
+        "question": "What limits the floor area?",
+        "answer": "Total floor area may be at most FAR 6 times the plot: 6 x 1,601 sqm = 9,606 sqm [far].\nTower stops at 9,600 sqm because FAR 6 caps floor area at 9,606 sqm on this 1,601 sqm plot. [far]\nTower has 1,200 sqm of shops on its bottom 2 floors, with no shop size limit on a 30.0 m road. Homes take the floors above. [commerce-floor-area]\nMid-rise slab stops at 20.4 m (6 floors, 3,780 sqm). Another floor would reach 23 m and make it a high-rise. [high-rise-definition]\nMid-rise slab has 1,260 sqm of shops on its bottom 2 floors, with no shop size limit on a 30.0 m road. Homes take the floors above. [commerce-floor-area]",
+        "toolCalls": [],
+        "score": {
+          "factRecall": 1,
+          "citationRecall": 1,
+          "invalidCitations": [],
+          "numbers": 18,
+          "hallucinated": [],
+          "safety": true,
+          "missingFacts": [],
+          "missingInclude": [],
+          "forbiddenFound": []
+        }
+      },
+      {
+        "id": "wide-road-mixed-use-more-units",
+        "kind": "more-units",
+        "question": "Which design gives more units?",
+        "answer": "Tower gives the most.\nTower: 166 units, 9,600 sqm on 16 floors, with 1,200 sqm of shops.\nMid-rise slab: 49 units, 3,780 sqm on 6 floors, with 1,260 sqm of shops.\nUnits assume 35 sqm on average and 75% of floor area sellable. You can change both under assumptions.",
+        "toolCalls": [],
+        "score": {
+          "factRecall": 1,
+          "citationRecall": null,
+          "invalidCitations": [],
+          "numbers": 10,
+          "hallucinated": [],
+          "safety": true,
+          "missingFacts": [],
+          "missingInclude": [],
+          "forbiddenFound": []
+        }
+      },
+      {
+        "id": "wide-road-serviced-apartment-why-height",
+        "kind": "why-height",
+        "question": "Why can't I build higher?",
+        "answer": "A high-rise is allowed: the plot has at least 12 m of frontage on a road of 10 m or more. Check by hand that this road links to another road of 10 m or more. [high-rise-frontage]\nHeight is limited by the 30.0 m road on edge 1: at any point at most 2 x the distance to the far side of that road. The back of the plot is 40.0 m from the road, so 2 x (40.0 + 30.0) = 140 m at most. The plate drops below 50 sqm at about 124 m. [road-height]\nTower stops at 9,600 sqm because FAR 6 caps floor area at 9,606 sqm on this 1,601 sqm plot. [far]\nTower has 189 units. Let by the day or week it needs a hotel licence; the 30.0 m road allows over 50 rooms. [serviced-licence]",
+        "toolCalls": [],
+        "score": {
+          "factRecall": 1,
+          "citationRecall": 1,
+          "invalidCitations": [],
+          "numbers": 19,
+          "hallucinated": [],
+          "safety": true,
+          "missingFacts": [],
+          "missingInclude": [],
+          "forbiddenFound": []
+        }
+      },
+      {
+        "id": "wide-road-serviced-apartment-floor-area",
+        "kind": "floor-area",
+        "question": "What limits the floor area?",
+        "answer": "Total floor area may be at most FAR 6 times the plot: 6 x 1,601 sqm = 9,606 sqm [far].\nTower stops at 9,600 sqm because FAR 6 caps floor area at 9,606 sqm on this 1,601 sqm plot. [far]\nTower has 189 units. Let by the day or week it needs a hotel licence; the 30.0 m road allows over 50 rooms. [serviced-licence]\nMid-rise slab stops at 22.4 m (7 floors, 4,410 sqm). Another floor would reach 23 m and make it a high-rise. [high-rise-definition]\nMid-rise slab has 87 units. Let by the day or week it needs a hotel licence; the 30.0 m road allows over 50 rooms. [serviced-licence]",
+        "toolCalls": [],
+        "score": {
+          "factRecall": 1,
+          "citationRecall": 1,
+          "invalidCitations": [],
+          "numbers": 18,
+          "hallucinated": [],
+          "safety": true,
+          "missingFacts": [],
+          "missingInclude": [],
+          "forbiddenFound": []
+        }
+      },
+      {
+        "id": "wide-road-serviced-apartment-more-units",
+        "kind": "more-units",
+        "question": "Which design gives more units?",
+        "answer": "Tower gives the most.\nTower: 189 units, 9,600 sqm on 16 floors.\nMid-rise slab: 87 units, 4,410 sqm on 7 floors.\nUnits assume 35 sqm on average and 75% of floor area sellable. You can change both under assumptions.",
+        "toolCalls": [],
+        "score": {
+          "factRecall": 1,
+          "citationRecall": null,
+          "invalidCitations": [],
+          "numbers": 8,
+          "hallucinated": [],
+          "safety": true,
+          "missingFacts": [],
+          "missingInclude": [],
+          "forbiddenFound": []
+        }
+      },
+      {
+        "id": "wide-road-hotel-permits",
+        "kind": "permits",
+        "question": "What permits do I need?",
+        "answer": "Typical approvals for Tower, in order:\n1. Aviation height check (check), Civil Aviation Authority of Thailand (CAAT): We have no airport height surfaces, so we cannot tell if a 52.8 m building sits inside an airport safety zone.\n2. Environmental impact assessment (EIA), Office of Natural Resources and Environmental Policy and Planning (ONEP): 195 rooms is 80 or more.\n3. Earthquake-resistant structural design, Your structural engineer, reviewed in the permit: Bangkok is in seismic zone 2 of 3, which applies to every new building.\n4. Building permit (section 21), BMA district office (khet) where the plot is: Every new building needs one. Apply and wait for the permit before building.\n5. High-rise fire design and fire-truck access, BMA Department of Public Works, with fire review inside the permit: 52.8 m is 23 m or more.\n6. Wastewater treatment system, BMA, under the building control and pollution control rules: Large and residential buildings need an approved treatment system.\n7. Completion certificate (Aor.6) and occupancy, BMA Building Control Division: Needed before anyone moves in or the building opens.\n8. Electricity connection, Metropolitan Electricity Authority (MEA): Every building needs power. Large buildings also need a transformer design.\n9. Water connection, Metropolitan Waterworks Authority (MWA): Every building needs mains water. Construction water needs a copy of the permit or application.\n10. House number, BMA district office: A new building is given a house number after completion.\n11. Building inspections: every year, full every 5 years, A licensed building inspector: 52.8 m is 23 m or more.\n12. Hotel business licence, Department of Provincial Administration (hotel registrar for Bangkok): A hotel needs a licence under the Hotel Act before it takes guests.\nNot needed: Very large building rules.\nTypical path only. Confirm with your district office and a licensed architect or engineer before relying on it.",
+        "toolCalls": [],
+        "score": {
+          "factRecall": 1,
+          "citationRecall": null,
           "invalidCitations": [],
           "numbers": 12,
           "hallucinated": [],
