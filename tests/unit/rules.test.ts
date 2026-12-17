@@ -41,6 +41,48 @@ describe("ya-8 rules for a condo", () => {
     expect(rule(r, "far").valueText).toBe("max 9,600 sqm");
   });
 
+  it("the headline floor area is the binding cap: under 10,000 sqm on a 6 m road, with FAR kept for reference", () => {
+    const r = run(
+      [
+        [0, 0],
+        [100, 0],
+        [100, 100],
+        [0, 100],
+      ],
+      [road(0, 6)],
+    );
+    expect(r.metrics.maxFloorAreaSqm).toBe(9999);
+    expect(r.metrics.farCapSqm).toBe(60000);
+    expect(r.metrics.maxFloorAreaRuleId).toBe("high-rise-frontage");
+    expect(r.metrics.maxFloorAreaReason).toMatch(/under 10,000 sqm/);
+    expect(r.metrics.maxFloorAreaReason).toMatch(/6\.0 m/);
+    for (const d of r.designs) expect(d.totalFloorAreaSqm).toBeLessThanOrEqual(r.metrics.maxFloorAreaSqm);
+  });
+
+  it("FAR is the binding cap on 1 rai on a 30 m road", () => {
+    const r = run(SQ40, [road(0, 30)]);
+    expect(r.metrics.maxFloorAreaSqm).toBe(9600);
+    expect(r.metrics.farCapSqm).toBe(9600);
+    expect(r.metrics.maxFloorAreaRuleId).toBe("far");
+    expect(r.metrics.maxFloorAreaReason).toMatch(/FAR 6/);
+  });
+
+  it("a high-rise plot on a road under 18 m is capped at 30,000 sqm", () => {
+    const r = run(
+      [
+        [0, 0],
+        [100, 0],
+        [100, 100],
+        [0, 100],
+      ],
+      [road(0, 12)],
+    );
+    expect(r.metrics.maxFloorAreaSqm).toBe(30000);
+    expect(r.metrics.farCapSqm).toBe(60000);
+    expect(r.metrics.maxFloorAreaRuleId).toBe("high-rise-frontage");
+    expect(r.metrics.maxFloorAreaReason).toMatch(/18 m/);
+  });
+
   it("AE2: an 8 m road rules out high-rise and the envelope stays under 23 m", () => {
     const r = run(SQ40, [road(0, 8)]);
     expect(r.metrics.regimeAvailable["high-rise"]).toBe(false);
@@ -86,6 +128,27 @@ describe("ya-8 rules for a condo", () => {
       return s.areaSqm;
     };
     for (const h of [0, 5, 10, 15, 20]) expect(areaAt(off, h)).toBeGreaterThan(areaAt(on, h));
+  });
+
+  it("a switched-off setback that the 6 m high-rise clearance overrides says it has no effect on the high-rise envelope", () => {
+    for (const id of ["side-setback", "front-setback"]) {
+      const r = run(SQ40, [road(0, 30)], { disabledRules: [id] });
+      expect(rule(r, id).status).toBe("ignored");
+      expect(rule(r, id).detail).toBe(
+        "Switched off, but no effect on the high-rise envelope: the 6 m high-rise clearance is stricter. The low-rise envelope still changes.",
+      );
+    }
+  });
+
+  it("a switched-off rule with no effect on any envelope says so", () => {
+    const r = run(SQ40, [road(0, 8)], { disabledRules: ["clear-space"] });
+    expect(rule(r, "clear-space").status).toBe("ignored");
+    expect(rule(r, "clear-space").detail).toBe("Switched off, but no effect here: other rules are stricter on every edge.");
+  });
+
+  it("a switched-off rule that changes the envelope is just ignored by you", () => {
+    const r = run(SQ40, [road(0, 8)], { disabledRules: ["front-setback"] });
+    expect(rule(r, "front-setback").detail).toBe("Ignored by you");
   });
 
   it("AE8: 40 x 40 on a 30 m road in the high-rise regime gives a 784 sqm ground slice", () => {

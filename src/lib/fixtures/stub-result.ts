@@ -82,7 +82,7 @@ export function stubResult(input: PlotInput): EngineResult {
     ],
     envelopes: { "low-rise": env("low-rise", 22), "high-rise": env("high-rise", 60) },
     designs: [design("tower-podium", "Tower with podium", 18), design("slab", "Slab", 12)],
-    reference: design("envelope-reference", "Envelope reference", 20, true),
+    reference: design("envelope-reference", "Envelope reference (ignores floor area limits)", 20, true),
     warnings: ["Stub engine: numbers are placeholders."],
   };
 }

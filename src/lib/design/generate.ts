@@ -3,6 +3,7 @@
  * to that regime's plate at the floor's base and top. Floors stop at the floor area cap (FAR and
  * the MR33 size limit), at the regime's height limit, or when the plate is too small.
  * The footprint is held to what the open-space rules allow.
+ * The tower is a compact block as tall as the plate allows; the slab is a long, lower bar.
  */
 import {
   insetShape,
@@ -25,7 +26,7 @@ import {
   type FrontageStatus,
   type LocalEnvelope,
 } from "../rules/evaluate";
-import { clearSpaceM, sideSetbackM } from "../rules/y8";
+import { Y8, clearSpaceM, sideSetbackM } from "../rules/y8";
 import type { Design, DesignId, MultiPolygon, Regime } from "../types";
 import { checkDesign } from "./checklist";
 
@@ -34,9 +35,10 @@ const MIN_FLOOR_SQM = 30;
 /** A design stops when the envelope cuts a floor below this share of its planned plate. */
 const MIN_PLAN_SHARE = 0.6;
 const PODIUM_FLOORS = 3;
-/** The tower plate aims for this share of the podium plate. */
-const TOWER_SHARE = 0.55;
-const MIN_TOWER_SQM = 150;
+/** Smallest tower floor worth a lift core and stairs. */
+const MIN_TOWER_SQM = 600;
+/** A tower is at most this many times as tall as its floor plate is wide. */
+const MAX_SLENDERNESS = 8;
 /** Depth of a double-loaded slab block. */
 const SLAB_DEPTH_M = 18;
 
@@ -120,10 +122,10 @@ function convexHull(pts: Pt[]): Pt[] {
   return [...lower.slice(0, -1), ...upper.slice(0, -1)];
 }
 
-/** Direction of the long side of the smallest rectangle around the shape. */
-function longAxis(s: Shape): Pt {
+/** The smallest rectangle around the shape: direction of its long side and its short side. */
+function minRect(s: Shape): { u: Pt; width: number } {
   const hull = convexHull(shapePoints(s));
-  let best = { area: Infinity, u: { x: 1, y: 0 } };
+  let best = { area: Infinity, u: { x: 1, y: 0 }, width: 0 };
   for (let i = 0; i < hull.length; i++) {
     const a = hull[i];
     const b = hull[(i + 1) % hull.length];
@@ -138,10 +140,15 @@ function longAxis(s: Shape): Pt {
       minN = Math.min(minN, sn); maxN = Math.max(maxN, sn);
     }
     const area = (maxU - minU) * (maxN - minN);
-    if (area < best.area) best = { area, u: maxU - minU >= maxN - minN ? u : { x: -u.y, y: u.x } };
+    if (area < best.area) {
+      best = { area, u: maxU - minU >= maxN - minN ? u : { x: -u.y, y: u.x }, width: Math.min(maxU - minU, maxN - minN) };
+    }
   }
-  return best.u;
+  return best;
 }
+
+/** Direction of the long side of the smallest rectangle around the shape. */
+const longAxis = (s: Shape): Pt => minRect(s).u;
 
 interface StackSpec {
   regime: Regime;
@@ -223,17 +230,75 @@ function capFor(ctx: Context, inp: DesignInputs, regime: Regime): number {
   return Math.min(zoneCapSqm(ctx, inp.plotAreaSqm), sizeCapSqm(inp.status, regime));
 }
 
+/**
+ * The part of the plate inside a square centred on c (turned to u), sized so the part is as
+ * close to targetSqm as possible without going over. A larger target gives a square that
+ * contains the smaller one, so a podium made this way holds the tower above it.
+ */
+function squareIn(plate: Shape, c: Pt, u: Pt, targetSqm: number): Shape {
+  const cut = (side: number) => intersectShapes(plate, rectShape(c, u, side, side));
+  let lo = 0;
+  let hi = Math.sqrt(targetSqm);
+  while (shapeArea(cut(hi)) < targetSqm && hi < 1e4) hi *= 1.5;
+  let best: Shape = [];
+  for (let i = 0; i < 24; i++) {
+    const mid = (lo + hi) / 2;
+    const s = cut(mid);
+    if (shapeArea(s) <= targetSqm) {
+      lo = mid;
+      best = s;
+    } else hi = mid;
+  }
+  return best;
+}
+
 function towerPodiumIn(ctx: Context, inp: DesignInputs, regime: Regime): LocalDesign {
   const f = ctx.assumptions.floorToFloorM;
   const capSqm = capFor(ctx, inp, regime);
   const topLimitM = regimeTop(inp, regime);
   const footprint = maxFootprintSqm(inp.plotAreaSqm, capSqm, ctx.buildingType);
-  const podium = fitArea(inp.slicers[regime](PODIUM_FLOORS * f, { buildingTopM: Math.max(topLimitM, PODIUM_FLOORS * f) }), footprint);
-  const podiumArea = shapeArea(podium);
-  const towerTarget = TOWER_SHARE * podiumArea;
-  const tower = towerTarget >= MIN_TOWER_SQM ? fitArea(podium, towerTarget) : podium;
-  const floors = stack(ctx, inp, { regime, capSqm, topLimitM, plan: (i) => (i < PODIUM_FLOORS ? podium : tower) });
-  return finish("tower-podium", "Tower with podium", regime, floors);
+  const slice = inp.slicers[regime];
+  const plateAt = (h: number, topM: number) => slice(h, { buildingTopM: regime === "high-rise" ? Math.max(topM, Y8.highRiseM) : topM });
+  const lowest = regime === "high-rise" ? Math.ceil(Y8.highRiseM / f - 1e-9) : 1;
+
+  // The tallest tower whose top plate still holds an even share of the cap on every floor,
+  // no taller than MAX_SLENDERNESS times its plate width.
+  for (let n = Math.floor(topLimitM / f + 1e-9); n >= lowest; n--) {
+    const topM = n * f;
+    const plate = plateAt(topM, topM);
+    const target = Math.min(footprint, Math.max(MIN_TOWER_SQM, capSqm / n));
+    if (shapeArea(plate) < target) continue;
+    const c = shapeCentroid(plate);
+    const u = longAxis(plate);
+    const tower = squareIn(plate, c, u, target);
+    if (topM > MAX_SLENDERNESS * minRect(tower).width + 1e-6) continue;
+    const t = shapeArea(tower);
+    // A podium only where the tower alone falls short of the cap and a wider base adds area.
+    let podiumFloors = 0;
+    let podium = tower;
+    if (n * t < capSqm - MIN_FLOOR_SQM) {
+      const wide = squareIn(plateAt(PODIUM_FLOORS * f, topM), c, u, footprint);
+      const p = shapeArea(wide);
+      if (p > t + MIN_FLOOR_SQM) {
+        podium = wide;
+        podiumFloors = PODIUM_FLOORS;
+        for (let k = 1; k < PODIUM_FLOORS; k++) {
+          if (k * p + (n - k) * t >= capSqm) {
+            podiumFloors = k;
+            break;
+          }
+        }
+      }
+    }
+    const floors = stack(ctx, inp, { regime, capSqm, topLimitM: topM, plan: (i) => (i < podiumFloors ? podium : tower) });
+    const hasPodium = podiumFloors > 0 && floors.length > podiumFloors;
+    return finish("tower-podium", hasPodium ? "Tower with podium" : "Tower", regime, floors);
+  }
+
+  // No plate holds a tower floor: build on the largest footprint the plate allows.
+  const base = fitArea(plateAt(f, topLimitM), footprint);
+  const floors = base.length ? stack(ctx, inp, { regime, capSqm, topLimitM, plan: () => base }) : [];
+  return finish("tower-podium", "Tower", regime, floors);
 }
 
 /** Low-rise when that already reaches the floor area cap; otherwise high-rise if the frontage allows it. */
@@ -270,7 +335,7 @@ function slab(ctx: Context, inp: DesignInputs): LocalDesign {
 function reference(ctx: Context, inp: DesignInputs): LocalDesign {
   const regime: Regime = inp.envelopes["high-rise"].available && inp.envelopes["high-rise"].slices.length ? "high-rise" : "low-rise";
   const floors = stack(ctx, inp, { regime, capSqm: Infinity, topLimitM: regimeTop(inp, regime), plan: () => null });
-  return finish("envelope-reference", "Envelope reference", regime, floors, true);
+  return finish("envelope-reference", "Envelope reference (ignores floor area limits)", regime, floors, true);
 }
 
 export function generateLocal(ctx: Context, inp: DesignInputs): { designs: LocalDesign[]; reference: LocalDesign } {

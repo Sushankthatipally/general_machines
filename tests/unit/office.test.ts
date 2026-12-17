@@ -48,6 +48,8 @@ describe("office in ya-8", () => {
   it("3,200 sqm on a 12 m road: every office design stays within 2,000 sqm", () => {
     const r = office(rect(80, 40), [road(0, 12)]);
     expect(r.metrics.maxFloorAreaSqm).toBe(2000);
+    expect(r.metrics.maxFloorAreaRuleId).toBe("office-floor-area");
+    expect(r.metrics.maxFloorAreaReason).toMatch(/12\.0 m road/);
     for (let i = 0; i < r.designs.length; i++) {
       expect(r.designs[i].totalFloorAreaSqm).toBeLessThanOrEqual(2000);
       expect(r.designs[i].totalFloorAreaSqm).toBeGreaterThan(1000);

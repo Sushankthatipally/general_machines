@@ -3,7 +3,7 @@ import { computeFeasibility } from "@/lib/engine";
 import { generateLocal } from "@/lib/design/generate";
 import { buildFrontages } from "@/lib/geometry/frontage";
 import { preparePlot } from "@/lib/geometry/plot";
-import { shapeArea, subtractShapes, toMulti } from "@/lib/geometry/shape";
+import { shapeArea, shapePoints, subtractShapes, toMulti } from "@/lib/geometry/shape";
 import {
   DEFAULT_ASSUMPTIONS,
   buildEnvelope,
@@ -45,6 +45,13 @@ function local(ring: [number, number][], roads: { edgeIndex: number; widthM: num
 }
 
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+
+const SQ100: [number, number][] = [
+  [0, 0],
+  [100, 0],
+  [100, 100],
+  [0, 100],
+];
 
 describe("designs", () => {
   it("AE1: two counted designs on 1 rai, each at most 9,600 sqm, floors summing to the total", () => {
@@ -139,6 +146,39 @@ describe("designs", () => {
         expect(p.y).toBeLessThanOrEqual(34 + 0.01);
       }
     }
+  });
+
+  it("on a 10,000 sqm plot on a 6 m road the tower climbs on a compact footprint and the slab is a lower, longer bar", () => {
+    const { slicers, out } = local(SQ100, [{ edgeIndex: 0, widthM: 6 }]);
+    const tower = out.designs.find((d) => d.id === "tower-podium")!;
+    const slab = out.designs.find((d) => d.id === "slab")!;
+    expect(tower.floors.length).toBeGreaterThanOrEqual(5);
+    expect(tower.footprintSqm).toBeLessThan(slab.footprintSqm);
+    expect(slab.floors.length).toBeLessThan(tower.floors.length);
+    for (const d of [tower, slab]) {
+      expect(d.totalFloorAreaSqm).toBeLessThan(10000);
+      for (const f of d.floors) {
+        const slice = slicers[d.regime](f.topM, { buildingTopM: d.heightM });
+        expect(shapeArea(subtractShapes(f.shape, slice))).toBeLessThan(0.05);
+      }
+    }
+  });
+
+  it("on a 100 x 100 m plot on a 12 m road the tower is no taller than 8 times its plate width, on plates of at least 600 sqm", () => {
+    const { out } = local(SQ100, [{ edgeIndex: 0, widthM: 12 }]);
+    const tower = out.designs.find((d) => d.id === "tower-podium")!;
+    // a typical floor: the top one is trimmed to land on the floor area cap
+    const mid = tower.floors[Math.floor(tower.floors.length / 2)];
+    const pts = shapePoints(mid.shape);
+    const span = (k: "x" | "y") => Math.max(...pts.map((p) => p[k])) - Math.min(...pts.map((p) => p[k]));
+    const width = Math.min(span("x"), span("y"));
+    expect(tower.regime).toBe("high-rise");
+    expect(mid.areaSqm).toBeGreaterThanOrEqual(599);
+    expect(tower.heightM).toBeLessThanOrEqual(8 * width + 1e-6);
+  });
+
+  it("the envelope reference says it ignores floor area limits", () => {
+    expect(run(SQ40, [road(0, 30)]).reference.name).toBe("Envelope reference (ignores floor area limits)");
   });
 
   it("displayed floor areas are whole square metres that sum exactly to the displayed total", () => {
