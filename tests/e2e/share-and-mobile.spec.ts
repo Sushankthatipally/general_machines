@@ -28,7 +28,7 @@ test("share link round trip restores the plot, road, type and design", async ({ 
   await expect.poll(async () => (await readDesigns(other)).map((d) => d.floorArea), { timeout: 10_000 }).toEqual(designs.map((d) => d.floorArea));
   await expect(other.getByRole("radio", { name: /Office/ })).toHaveAttribute("aria-checked", "true");
   await expect(roadInput(other, 0)).toHaveValue("20");
-  await expect(other.locator("button[aria-pressed=true]").first()).toContainText("Mid-rise slab");
+  await expect(other.getByRole("region", { name: "Concept designs" }).locator("button[aria-pressed=true]")).toContainText("Mid-rise slab");
   expect(errors).toEqual([]);
   expect(errors2).toEqual([]);
   await ctx.close();
@@ -95,7 +95,8 @@ test.describe("phone width 390x844", () => {
     await page.getByRole("tab", { name: "Plot" }).click();
     await expect(page.getByText("What the rules allow")).toBeVisible();
     await page.getByRole("tab", { name: "Designs" }).click();
-    await expect(page.getByText("Tower with podium").first()).toBeVisible();
+    await expect(page.getByText("Concept designs")).toBeVisible();
+    await expect(page.getByText("Mid-rise slab").first()).toBeVisible();
     await page.getByRole("tab", { name: "Rules" }).click();
     await expect(page.getByText("Floor area ratio").first()).toBeVisible();
     await page.screenshot({ path: "test-results/mobile-rules.png" });

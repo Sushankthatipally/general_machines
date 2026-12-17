@@ -41,7 +41,7 @@ test("rapid toggles of building type, design and rules for 10 seconds", async ({
     let i = 0;
     while (Date.now() < end) {
       i++;
-      await page.getByRole("radio", { name: i % 2 ? /Office/ : /Condominium/ }).click();
+      await page.getByRole("radio", { name: i % 2 ? /Office/ : /Condo/ }).click();
       await page.getByRole("region", { name: "Concept designs" }).locator("button[aria-pressed]").nth(i % 3).click();
       if (i % 3 === 0) await page.getByRole("switch", { name: "Apply Side and rear setback" }).click({ timeout: 2000 }).catch(() => {});
     }
