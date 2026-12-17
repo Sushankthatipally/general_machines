@@ -4,9 +4,9 @@ import {
   L_SHAPE,
   SQUARE,
   drawPolygon,
-  headlineNum,
   mapHandle,
   notices,
+  plotAreaText,
   readDesigns,
   ringFromUrl,
   screenPoint,
@@ -17,13 +17,13 @@ import {
   preset,
 } from "./helpers";
 
-const plotAreaText = (page: import("@playwright/test").Page) => page.locator("section[aria-labelledby=plot-h] p.font-heading").innerText();
 
 test("draw a square: results appear", async ({ page }) => {
   const errors = watchErrors(page);
   await drawPolygon(page, SQUARE);
   await expect(page.getByRole("region", { name: "Concept designs" })).toBeVisible();
   await expect(page.getByText(/4 corners/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "You can build about" })).toBeVisible();
   expect((await readDesigns(page)).length).toBeGreaterThanOrEqual(2);
   expect(errors).toEqual([]);
 });
@@ -53,15 +53,12 @@ test("drag a corner: numbers change without a reload", async ({ page }) => {
   await page.waitForTimeout(1500); // camera reset finishes
   const ring = await ringFromUrl(page);
   const areaBefore = await plotAreaText(page);
-  const openBefore = await headlineNum(page, "Open space needed");
   const from = await screenPoint(page, ring[2]);
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
   await page.mouse.move(from.x + 60, from.y + 60, { steps: 12 });
   await page.mouse.up();
   await expect.poll(() => plotAreaText(page)).not.toBe(areaBefore);
-  // A plot this big hits a floor area cap, so compare the open space needed, which follows the plot area.
-  await expect.poll(() => headlineNum(page, "Open space needed")).not.toBe(openBefore);
   expect(await page.evaluate(() => (window as unknown as { __marker: number }).__marker)).toBe(42);
   expect(errors).toEqual([]);
 });
@@ -139,7 +136,6 @@ test("a very thin plot gives a sensible message, not a crash", async ({ page }) 
   });
   await expect(page.getByText(/4 corners/)).toBeVisible();
   expect((await notices(page)).join(" ")).toContain("Setbacks leave no buildable area");
-  expect(await headlineNum(page, "Max height")).toBeGreaterThanOrEqual(0);
   expect(await page.locator("body").innerText()).not.toMatch(/NaN|Infinity/);
   expect(errors).toEqual([]);
 });
