@@ -20,11 +20,18 @@ function looksBlank(ctx: CanvasRenderingContext2D, w: number, h: number): boolea
   return true;
 }
 
+export interface CapturedView {
+  dataUrl: string;
+  /** Pixel size of the encoded image, used to frame the render at the same proportions. */
+  width: number;
+  height: number;
+}
+
 /**
  * Scales the canvas down to SNAPSHOT_MAX_PX and encodes it: PNG when small enough, JPEG otherwise.
  * Throws when the canvas cannot be read or comes back empty.
  */
-export function captureSnapshot(source: HTMLCanvasElement): string {
+export function captureSnapshot(source: HTMLCanvasElement): CapturedView {
   const scale = Math.min(1, SNAPSHOT_MAX_PX / Math.max(source.width, source.height));
   const w = Math.max(1, Math.round(source.width * scale));
   const h = Math.max(1, Math.round(source.height * scale));
@@ -36,10 +43,10 @@ export function captureSnapshot(source: HTMLCanvasElement): string {
   ctx.drawImage(source, 0, 0, w, h);
   if (looksBlank(ctx, w, h)) throw new Error("blank-snapshot");
   const png = out.toDataURL("image/png");
-  if (png.length <= MAX_DATA_URL_CHARS) return png;
+  if (png.length <= MAX_DATA_URL_CHARS) return { dataUrl: png, width: w, height: h };
   for (const q of [0.9, 0.8, 0.7]) {
     const jpeg = out.toDataURL("image/jpeg", q);
-    if (jpeg.length <= MAX_DATA_URL_CHARS) return jpeg;
+    if (jpeg.length <= MAX_DATA_URL_CHARS) return { dataUrl: jpeg, width: w, height: h };
   }
   throw new Error("snapshot-too-large");
 }
