@@ -481,7 +481,7 @@ function materialFor(key: PartKey, type: BuildingTypeId, style: TypeStyle, opts:
         roughness: 0.18,
         metalness: 0.45,
         emissive: dark ? new THREE.Color(0xffc27a) : new THREE.Color(0x000000),
-        emissiveIntensity: dark ? 0.3 : 0,
+        emissiveIntensity: dark ? 0.16 : 0,
       });
     case "shopfront":
       return new THREE.MeshStandardMaterial({ color, roughness: 0.3, emissive: new THREE.Color(0xffb45e), emissiveIntensity: dark ? 0.9 : 0.45 });
