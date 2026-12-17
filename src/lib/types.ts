@@ -172,6 +172,12 @@ export interface Metrics {
   requiredPermeableSqm: number;
   maxHeightM: number;
   regimeAvailable: Record<Regime, boolean>;
+  /** Total floor area the zone allows by FAR alone (reference; maxFloorAreaSqm is the binding cap). */
+  farCapSqm?: number;
+  /** Short reason for the binding cap. */
+  maxFloorAreaReason?: string;
+  /** Rule that sets maxFloorAreaSqm: "far", "office-floor-area" or "high-rise-frontage". */
+  maxFloorAreaRuleId?: RuleId;
 }
 
 export type EngineErrorCode = "too-few-vertices" | "self-intersecting" | "zero-area" | "invalid-road-edge";
