@@ -68,7 +68,8 @@ const lowerFirst = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
 const edgesText = (f: Frontage) =>
   f.edgeIndices.length === 1 ? `edge ${f.edgeIndices[0] + 1}` : `edges ${f.edgeIndices.map((i) => i + 1).join(" and ")}`;
 
-function frontagesFor(input: PlotInput): Context | null {
+/** The rule context for a plot (frontages, assumptions, nearest station), without slicing. */
+export function contextFor(input: PlotInput): Context | null {
   const frame = makeFrame(input.ring);
   const p = preparePlot(input.ring.map((q) => frame.toLocal(q)));
   if (!p.ok) return null;
@@ -228,7 +229,7 @@ function explainDesign(d: Design, result: Extract<EngineResult, { ok: true }>, c
 
 export function explainLimits(result: EngineResult, input: PlotInput): Explanation[] {
   if (!result.ok) return [{ topic: "error", ruleId: "", source: "", text: result.error.message }];
-  const ctx = frontagesFor(input);
+  const ctx = contextFor(input);
   if (!ctx) return [];
   const out: Explanation[] = [];
   const hr = result.envelopes["high-rise"];
