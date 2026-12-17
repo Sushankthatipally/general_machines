@@ -9,24 +9,26 @@ import { useFeasibility, type OkResult } from "../use-feasibility";
 import { ChevronIcon, ExternalIcon } from "../icons";
 import { EASE } from "../motion";
 import { ConfidenceBadge, STATUS_ORDER, StatusPill, headline, isAmount, sameText } from "./ui";
+import { useI18n } from "@/lib/i18n/useI18n";
+import { ruleName, type MessageKey } from "@/lib/i18n";
 
 /** One icon per kind of rule, so a long list can be scanned by shape. */
-const CATEGORY: { icon: LucideIcon; label: string; ids: string[] }[] = [
-  { icon: ArrowUpToLine, label: "Height", ids: ["road-height", "high-rise-definition", "high-rise-frontage"] },
-  { icon: Frame, label: "Setbacks", ids: ["front-setback", "side-setback", "clear-space", "corner-plot", "high-rise-clearance"] },
+const CATEGORY: { icon: LucideIcon; label: MessageKey; ids: string[] }[] = [
+  { icon: ArrowUpToLine, label: "rules.cat.height", ids: ["road-height", "high-rise-definition", "high-rise-frontage"] },
+  { icon: Frame, label: "rules.cat.setbacks", ids: ["front-setback", "side-setback", "clear-space", "corner-plot", "high-rise-clearance"] },
   {
     icon: Trees,
-    label: "Open space",
+    label: "rules.cat.openSpace",
     ids: ["osr", "permeable", "open-space-land", "open-space-floor", "open-space-land-office", "open-space-floor-office"],
   },
-  { icon: Layers, label: "Floor area", ids: ["far", "office-floor-area", "commerce-floor-area"] },
-  { icon: Car, label: "Parking", ids: ["parking", "parking-large", "parking-office", "hotel-parking"] },
-  { icon: ClipboardCheck, label: "Approvals", ids: ["eia", "road-link", "hotel-eia", "serviced-licence"] },
-  { icon: LandPlot, label: "Land use", ids: ["land-use", "office-station", "hotel-rooms"] },
+  { icon: Layers, label: "rules.cat.floorArea", ids: ["far", "office-floor-area", "commerce-floor-area"] },
+  { icon: Car, label: "rules.cat.parking", ids: ["parking", "parking-large", "parking-office", "hotel-parking"] },
+  { icon: ClipboardCheck, label: "rules.cat.approvals", ids: ["eia", "road-link", "hotel-eia", "serviced-licence"] },
+  { icon: LandPlot, label: "rules.cat.landUse", ids: ["land-use", "office-station", "hotel-rooms"] },
 ];
 
 function categoryOf(id: string) {
-  return CATEGORY.find((c) => c.ids.includes(id)) ?? { icon: ClipboardCheck, label: "Rule" };
+  return CATEGORY.find((c) => c.ids.includes(id)) ?? { icon: ClipboardCheck, label: "rules.cat.rule" as MessageKey };
 }
 
 /** "Ministerial Regulation 55 (2000)" + "clause 41" -> "MR55 cl. 41". The full citation stays in the tooltip. */
@@ -69,6 +71,9 @@ function RuleRow({ record, res, designLimit }: { record: RuleRecord; res?: RuleR
     });
   }, [record.id, askedOnMount]);
   const disabled = useStore((s) => s.disabledRules.includes(record.id));
+  const { t, locale } = useI18n();
+  const name = ruleName(record.id, locale);
+  const otherName = locale === "th" ? record.nameEn : record.nameTh;
   const toggleRule = useStore((s) => s.toggleRule);
   const status = disabled ? "ignored" : (res?.status ?? "info");
   const ignored = status === "ignored";
@@ -88,11 +93,11 @@ function RuleRow({ record, res, designLimit }: { record: RuleRecord; res?: RuleR
   const noEffectShort = !ignoreNote
     ? null
     : /no effect here/i.test(ignoreNote)
-      ? "No effect here"
+      ? t("rules.noEffect")
       : (ignoreNote.match(/no effect on the [a-z-]+ envelope/i)?.[0].replace(/^no/, "No") ?? null);
   const extras = [
-    !sameText(short, value) ? `This plot: ${value}` : null,
-    !sameText(record.valueText, value) ? `Rule: ${record.valueText}` : null,
+    !sameText(short, value) ? t("rules.thisPlot", { value }) : null,
+    !sameText(record.valueText, value) ? t("rules.rule", { value: record.valueText }) : null,
     res?.detail && !ignoreNote && !sameText(res.detail, record.whatItDoes) && !sameText(res.detail, value) ? res.detail : null,
   ].filter((x): x is string => !!x);
 
@@ -106,11 +111,11 @@ function RuleRow({ record, res, designLimit }: { record: RuleRecord; res?: RuleR
           aria-controls={detailId}
           className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1 text-left"
         >
-          <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground" title={cat.label} aria-hidden="true">
+          <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground" title={t(cat.label)} aria-hidden="true">
             <Icon size={15} />
           </span>
           <span className="min-w-0 flex-1 max-sm:basis-[calc(100%-2.5rem)]">
-            <span className={`line-clamp-2 text-sm font-medium ${ignored ? "line-through" : ""}`}>{record.nameEn}</span>
+            <span className={`line-clamp-2 text-sm font-medium ${ignored ? "line-through" : ""}`}>{name}</span>
             {noEffectShort && <span className="block text-xs text-muted-foreground">{noEffectShort}</span>}
           </span>
           <span
@@ -131,7 +136,7 @@ function RuleRow({ record, res, designLimit }: { record: RuleRecord; res?: RuleR
             type="button"
             role="switch"
             aria-checked={!disabled}
-            aria-label={`Apply ${record.nameEn}`}
+            aria-label={t("rules.apply", { rule: name })}
             onClick={() => toggleRule(record.id)}
             className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${disabled ? "bg-input" : "bg-primary"}`}
           >
@@ -159,8 +164,8 @@ function RuleRow({ record, res, designLimit }: { record: RuleRecord; res?: RuleR
                   {x}
                 </p>
               ))}
-              <p lang="th" className="text-muted-foreground">
-                {record.nameTh}
+              <p lang={locale === "th" ? "en" : "th"} className="text-muted-foreground">
+                {otherName}
               </p>
               <div className="flex flex-wrap items-center gap-2 pt-0.5">
                 <span title={`${record.source.document}, ${record.source.clause}`} className="text-muted-foreground">
@@ -179,7 +184,7 @@ function RuleRow({ record, res, designLimit }: { record: RuleRecord; res?: RuleR
                   )}
                 </span>
                 <ConfidenceBadge confidence={record.confidence} />
-                {disabled && !ignoreNote && <span className="text-muted-foreground">Ignored by you</span>}
+                {disabled && !ignoreNote && <span className="text-muted-foreground">{t("ui.ignoredByYou")}</span>}
               </div>
               {ignoreNote && <p className="mt-2 rounded-lg bg-muted px-2.5 py-1.5 text-xs text-muted-foreground">{ignoreNote}</p>}
             </div>
@@ -227,6 +232,7 @@ export function RulesList({ result }: { result: OkResult }) {
   );
   const buildingType = useStore((s) => s.buildingType);
   const { selectedDesign } = useFeasibility();
+  const { t } = useI18n();
   const byId = new Map(result.rules.map((r) => [r.ruleId, r]));
   const limits = new Map((selectedDesign?.checks ?? []).map((c) => [c.ruleId as string, c.limit]));
   const records = result.ruleRecords.filter((r) => r.appliesTo.includes(buildingType));
@@ -236,15 +242,15 @@ export function RulesList({ result }: { result: OkResult }) {
     <section className="overflow-hidden rounded-2xl border bg-card">
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-center justify-between gap-2 p-3 text-left">
         <span>
-          <span className="block text-sm font-semibold">Rules for this plot</span>
-          <span className="block text-xs text-muted-foreground">Tap a rule for what it does and its source. Switch off a shape rule to see its effect.</span>
+          <span className="block text-sm font-semibold">{t("ui.rulesForPlot")}</span>
+          <span className="block text-xs text-muted-foreground">{t("rules.lead")}</span>
         </span>
         <ChevronIcon className={`shrink-0 text-muted-foreground transition-transform ${open ? "rotate-90" : ""}`} />
       </button>
       {open && (
         <div className="border-t">
-          <Group title="Shape the building" records={shape} byId={byId} limits={limits} />
-          <Group title="Checked for each design" records={checks} byId={byId} limits={limits} />
+          <Group title={t("rules.shape")} records={shape} byId={byId} limits={limits} />
+          <Group title={t("rules.checked")} records={checks} byId={byId} limits={limits} />
         </div>
       )}
     </section>

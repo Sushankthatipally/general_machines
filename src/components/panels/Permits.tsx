@@ -8,32 +8,26 @@ import { useFeasibility } from "../use-feasibility";
 import { ChevronIcon, ExternalIcon } from "../icons";
 import { Notice } from "./ui";
 import { EASE } from "../motion";
+import { useI18n } from "@/lib/i18n/useI18n";
+import { designName, type MessageKey } from "@/lib/i18n";
 
-const STAGE_LABEL: Record<PermitStage, string> = {
-  "before-design": "Before design",
-  "before-permit": "Before the building permit",
-  permit: "Building permit",
-  construction: "During construction",
-  completion: "At completion",
-  sales: "Before selling units",
+const APPLIES: Record<PermitStep["applies"], string> = {
+  yes: "bg-primary/12 text-primary",
+  check: "bg-soon/15 text-[color:oklch(0.5_0.13_65)]",
+  no: "bg-muted text-muted-foreground",
 };
 
-const APPLIES: Record<PermitStep["applies"], { label: string; cls: string }> = {
-  yes: { label: "Needed", cls: "bg-primary/12 text-primary" },
-  check: { label: "Check", cls: "bg-soon/15 text-[color:oklch(0.5_0.13_65)]" },
-  no: { label: "Not needed", cls: "bg-muted text-muted-foreground" },
-};
-
-const CONFIDENCE: Record<PermitStep["confidence"], { label: string; cls: string; title: string }> = {
-  verified: { label: "Verified", cls: "border-good/40 text-[color:var(--good)]", title: "Checked against an official source" },
-  secondary: { label: "Secondary source", cls: "border-soon/50 text-[color:oklch(0.5_0.13_65)]", title: "From a secondary source" },
-  unverified: { label: "Unverified", cls: "border-border text-muted-foreground", title: "Could not be confirmed from an official page" },
+const CONFIDENCE: Record<PermitStep["confidence"], string> = {
+  verified: "border-good/40 text-[color:var(--good)]",
+  secondary: "border-soon/50 text-[color:oklch(0.5_0.13_65)]",
+  unverified: "border-border text-muted-foreground",
 };
 
 function Step({ step }: { step: PermitStep }) {
   const [open, setOpen] = useState(false);
-  const a = APPLIES[step.applies];
-  const c = CONFIDENCE[step.confidence];
+  const { t, locale } = useI18n();
+  // Thai leads with the agency's Thai name when the record has one.
+  const [agency, agencyOther] = locale === "th" && step.agencyTh ? [step.agencyTh, step.agency] : [step.agency, step.agencyTh];
   const docsId = `permit-docs-${step.id}`;
   return (
     <li className={`flex gap-3 p-3 ${step.applies === "no" ? "opacity-60" : ""}`}>
@@ -46,26 +40,28 @@ function Step({ step }: { step: PermitStep }) {
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-2">
           <p className="text-sm font-medium">{step.title}</p>
-          <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${a.cls}`}>{a.label}</span>
+          <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${APPLIES[step.applies]}`}>
+            {t(`permit.applies.${step.applies}` as MessageKey)}
+          </span>
         </div>
         <p className="mt-1 text-xs text-muted-foreground">{step.reason}</p>
         <dl className="mt-1.5 space-y-0.5 text-xs">
           <div className="flex gap-1.5">
-            <dt className="sr-only">Agency</dt>
+            <dt className="sr-only">{t("ui.agency")}</dt>
             <Landmark size={13} className="mt-px shrink-0 text-muted-foreground" aria-hidden="true" />
             <dd>
-              {step.agency}
-              {step.agencyTh && (
-                <span lang="th" className="text-muted-foreground">
+              {agency}
+              {agencyOther && (
+                <span lang={locale === "th" ? "en" : "th"} className="text-muted-foreground">
                   {" "}
-                  ({step.agencyTh})
+                  ({agencyOther})
                 </span>
               )}
             </dd>
           </div>
           {step.duration && (
             <div className="flex gap-1.5">
-              <dt className="sr-only">Typical time</dt>
+              <dt className="sr-only">{t("ui.typicalTime")}</dt>
               <Clock size={13} className="mt-px shrink-0 text-muted-foreground" aria-hidden="true" />
               <dd>{step.duration}</dd>
             </div>
@@ -83,7 +79,7 @@ function Step({ step }: { step: PermitStep }) {
               className="inline-flex items-center gap-1 font-medium text-foreground hover:text-primary"
             >
               <FileText size={12} aria-hidden="true" />
-              {step.documents.length} {step.documents.length === 1 ? "document" : "documents"}
+              {t("permit.docs", { count: step.documents.length })}
               <ChevronIcon width={12} height={12} className={`transition-transform ${open ? "rotate-90" : ""}`} />
             </button>
           )}
@@ -99,8 +95,11 @@ function Step({ step }: { step: PermitStep }) {
               <ExternalIcon width={11} height={11} />
             </a>
           ))}
-          <span title={c.title} className={`inline-flex items-center rounded-full border px-1.5 py-px text-[10px] font-medium ${c.cls}`}>
-            {c.label}
+          <span
+            title={t(`permit.conf.${step.confidence}Title` as MessageKey)}
+            className={`inline-flex items-center rounded-full border px-1.5 py-px text-[10px] font-medium ${CONFIDENCE[step.confidence]}`}
+          >
+            {t(`permit.conf.${step.confidence}` as MessageKey)}
           </span>
         </div>
 
@@ -138,20 +137,30 @@ export function PermitsList() {
     return [...m.entries()];
   }, [steps]);
   const needed = steps.filter((s) => s.applies !== "no").length;
+  const { t, locale } = useI18n();
+  const stageLabel = (stage: PermitStage) => t(`permit.stage.${stage}` as MessageKey);
 
   return (
     <div className="space-y-3">
       <Notice tone="grey" title={PERMITS_NOTE} />
       {steps.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Draw a valid plot to see the permits it needs.</p>
+        <p className="text-sm text-muted-foreground">{t("ui.permitsNeedPlot")}</p>
       ) : (
         <>
           <p className="text-xs text-muted-foreground">
-            {needed} of {steps.length} steps apply to {selectedDesign ? selectedDesign.name.toLowerCase() : "this design"}.
+            {t("permit.count", {
+              needed,
+              total: steps.length,
+              design: selectedDesign
+                ? locale === "th"
+                  ? designName(selectedDesign.name, locale)
+                  : selectedDesign.name.toLowerCase()
+                : t("permit.thisDesign"),
+            })}
           </p>
           {groups.map(([stage, list]) => (
-            <section key={stage} aria-label={STAGE_LABEL[stage]} className="rounded-2xl border bg-card">
-              <h3 className="border-b bg-muted/50 px-3 py-1.5 text-xs font-medium text-muted-foreground">{STAGE_LABEL[stage]}</h3>
+            <section key={stage} aria-label={stageLabel(stage)} className="rounded-2xl border bg-card">
+              <h3 className="border-b bg-muted/50 px-3 py-1.5 text-xs font-medium text-muted-foreground">{stageLabel(stage)}</h3>
               <ol className="divide-y">
                 {list.map((s) => (
                   <Step key={s.id} step={s} />

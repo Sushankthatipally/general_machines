@@ -9,20 +9,19 @@ import { CubeIcon, PenIcon, SparkIcon } from "../icons";
 import { Notice } from "./ui";
 import { rise } from "../motion";
 import { Actions, AnswerCard, DesignPicker, DetailTabs } from "./AnswerPanel";
+import { useI18n } from "@/lib/i18n/useI18n";
 
 function EmptyState() {
   const setMode = useStore((s) => s.setMode);
+  const { t } = useI18n();
   return (
     <div className="flex flex-col items-start gap-3 rounded-3xl border bg-card p-5 shadow-xl shadow-black/5">
       <span className="grid size-11 place-items-center rounded-2xl bg-primary/10 text-primary">
         <CubeIcon width={22} height={22} />
       </span>
       <div>
-        <p className="font-heading text-xl font-extrabold tracking-tight">Draw your plot</p>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Outline your land on the map and pick the road it faces. You will see the rules that apply, the space a building may fill, and two
-          designs that fit.
-        </p>
+        <p className="font-heading text-xl font-extrabold tracking-tight">{t("ui.drawYourPlot")}</p>
+        <p className="mt-1 text-sm text-muted-foreground">{t("results.emptyLead")}</p>
       </div>
       <div className="flex flex-wrap gap-2">
         <button
@@ -30,10 +29,10 @@ function EmptyState() {
           onClick={() => setMode("drawing")}
           className="inline-flex h-9 items-center gap-2 rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
         >
-          <PenIcon /> Draw your plot
+          <PenIcon /> {t("ui.drawYourPlot")}
         </button>
         <button type="button" onClick={loadSample} className="inline-flex h-9 items-center gap-2 rounded-full border px-4 text-sm transition-colors hover:bg-muted">
-          <SparkIcon /> Try the sample plot
+          <SparkIcon /> {t("results.trySample")}
         </button>
       </div>
     </div>
@@ -42,6 +41,7 @@ function EmptyState() {
 
 function StateNotices({ shown }: { shown: OkResult | null }) {
   const { result } = useFeasibility();
+  const { t } = useI18n();
   const roads = useStore((s) => s.roads);
   const disabled = useStore((s) => s.disabledRules);
   const enableAllRules = useStore((s) => s.enableAllRules);
@@ -56,14 +56,14 @@ function StateNotices({ shown }: { shown: OkResult | null }) {
     items.push({
       key: `road-${c.name}`,
       node: (
-        <Notice tone="red" title={`This plot crosses ${c.name}. A plot cannot include a public road; draw within one block.`}>
+        <Notice tone="red" title={t("results.crossesRoad", { road: c.name })}>
           {frontage && !alreadyFrontage && (
             <button
               type="button"
               onClick={() => toggleRoadEdge(frontage.edgeIndex, frontage)}
               className="font-medium text-foreground underline underline-offset-2"
             >
-              Use {c.name} as the frontage
+              {t("results.useFrontage", { road: c.name })}
             </button>
           )}
         </Notice>
@@ -74,8 +74,8 @@ function StateNotices({ shown }: { shown: OkResult | null }) {
     items.push({
       key: "water",
       node: (
-        <Notice tone="red" title="This plot includes water (river or canal).">
-          Move the corners onto dry land; water cannot be built on.
+        <Notice tone="red" title={t("results.water")}>
+          {t("results.waterBody")}
         </Notice>
       ),
     });
@@ -85,7 +85,7 @@ function StateNotices({ shown }: { shown: OkResult | null }) {
       key: "invalid",
       node: (
         <Notice tone="red" title={result.error.message}>
-          Fix the shape on the map. The last valid result is shown dimmed until then.
+          {t("results.invalidBody")}
         </Notice>
       ),
     });
@@ -94,8 +94,8 @@ function StateNotices({ shown }: { shown: OkResult | null }) {
     items.push({
       key: "no-road",
       node: (
-        <Notice tone="amber" title="Pick the road your plot faces">
-          Click that edge on the map. Road setbacks and the height limit need it.
+        <Notice tone="amber" title={t("results.pickRoad")}>
+          {t("results.pickRoadBody")}
         </Notice>
       ),
     });
@@ -103,8 +103,8 @@ function StateNotices({ shown }: { shown: OkResult | null }) {
     items.push({
       key: "no-width",
       node: (
-        <Notice tone="amber" title="Enter the road width">
-          A road edge has no width yet, so its rules are not applied.
+        <Notice tone="amber" title={t("results.enterWidth")}>
+          {t("results.enterWidthBody")}
         </Notice>
       ),
     });
@@ -113,16 +113,16 @@ function StateNotices({ shown }: { shown: OkResult | null }) {
     items.push({
       key: "ignored",
       node: (
-        <Notice tone="amber" title={`${disabled.length} ${disabled.length === 1 ? "rule" : "rules"} ignored: results are not a legal envelope`}>
+        <Notice tone="amber" title={t("results.ignored", { count: disabled.length })}>
           <button
             type="button"
             onClick={() => {
               enableAllRules();
-              toast.success("Every rule is back on");
+              toast.success(t("results.rulesBack"));
             }}
             className="font-medium text-foreground underline underline-offset-2"
           >
-            Turn every rule back on
+            {t("results.allRulesOn")}
           </button>
         </Notice>
       ),
@@ -132,8 +132,8 @@ function StateNotices({ shown }: { shown: OkResult | null }) {
     items.push({
       key: "no-area",
       node: (
-        <Notice tone="red" title="Setbacks leave no buildable area">
-          The plot is too small or too narrow once the required distances are kept clear.
+        <Notice tone="red" title={t("results.noArea")}>
+          {t("results.noAreaBody")}
         </Notice>
       ),
     });
@@ -158,6 +158,7 @@ function StateNotices({ shown }: { shown: OkResult | null }) {
  */
 export function DesignsTab() {
   const { result, lastGood } = useFeasibility();
+  const { t } = useI18n();
   const hasPlot = useStore((s) => s.ring.length >= 3);
   const shown = result?.ok ? result : lastGood;
   const siteBlocked = useStore((s) => s.site.roadsCrossing.length > 0 || s.site.water);
@@ -175,7 +176,7 @@ export function DesignsTab() {
           <StateNotices shown={shown} />
           {shown && (
             <section
-              aria-label="Concept designs"
+              aria-label={t("results.concepts")}
               className={`space-y-4 transition-opacity ${invalid ? "pointer-events-none opacity-45" : ""}`}
               inert={invalid}
             >

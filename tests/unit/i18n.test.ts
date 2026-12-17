@@ -160,3 +160,14 @@ describe("Thai address", () => {
     expect(formatThaiAddress({ city: "กรุงเทพมหานคร" })).toBeNull();
   });
 });
+
+describe("reasonText", () => {
+  it("drops the design and its number, in English and Thai", async () => {
+    const { reasonText } = await import("@/lib/i18n");
+    const inp = input(SQ40, [road(0, 30)]);
+    const e = explainLimits(computeFeasibility(inp), inp).find((x) => x.topic === "floor-area" && x.designId === "tower-podium")!;
+    const name = e.text.split(" stops at ")[0];
+    expect(reasonText(e, name, "en")).toMatch(/^FAR 6 caps floor area at 9,600 sqm/);
+    expect(reasonText(e, name, "th")).toMatch(/^FAR 6 จำกัดพื้นที่อาคารรวมไว้ที่ 9,600 ตร\.ม\./);
+  });
+});
