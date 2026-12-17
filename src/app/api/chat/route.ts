@@ -1,4 +1,3 @@
-import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import {
   APICallError,
   convertToModelMessages,
@@ -10,15 +9,14 @@ import {
   validateUIMessages,
   type UIMessage,
 } from "ai";
+import { chatModel } from "@/lib/ai/model";
+import { CHAT_QUOTA, createQuota } from "@/lib/ai/quota";
 import { buildContext, noPlotContext } from "@/lib/chat/context";
 import { systemPrompt } from "@/lib/chat/prompt";
-import { createRateLimiter } from "@/lib/chat/rate-limit";
 import {
-  DEFAULT_MODEL,
   MAX_BODY_BYTES,
   MAX_HISTORY_MESSAGES,
   MAX_OUTPUT_TOKENS,
-  RATE_LIMIT,
   REASONING,
   abortAsError,
   chatRequestSchema,
@@ -33,18 +31,17 @@ import type { PlotInput } from "@/lib/types";
 export const runtime = "nodejs";
 export const maxDuration = 30;
 
-const limiter = createRateLimiter(RATE_LIMIT);
+/** Per instance, reset on every deploy: see src/lib/ai/quota.ts. */
+const quota = createQuota(CHAT_QUOTA);
 
 function fail(status: number, error: string, headers?: Record<string, string>) {
   return Response.json({ error }, { status, headers });
 }
 
 export async function POST(req: Request) {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) return fail(503, "ai-unavailable");
+  const model = chatModel();
+  if (!model) return fail(503, "ai-unavailable");
 
-  const gate = limiter.check(clientIp(req.headers));
-  if (!gate.ok) return fail(429, "rate-limited", { "Retry-After": String(gate.retryAfterS) });
 
   const raw = await req.text();
   if (raw.length > MAX_BODY_BYTES) return fail(413, "too-large");
@@ -84,9 +81,12 @@ export async function POST(req: Request) {
     return fail(422, "engine-failed");
   }
 
-  const google = createGoogleGenerativeAI({ apiKey });
+  // Counted only for requests that reach the model. Over a cap the client answers from the rules.
+  const gate = quota.check(clientIp(req.headers));
+  if (!gate.ok) return fail(429, gate.daily ? "daily-limit" : "rate-limited", { "Retry-After": String(gate.retryAfterS) });
+
   const result = streamText({
-    model: google(process.env.GEMINI_MODEL || DEFAULT_MODEL),
+    model,
     instructions: systemPrompt(context, parsed.data.locale),
     messages: await convertToModelMessages(messages),
     tools: toolSet,

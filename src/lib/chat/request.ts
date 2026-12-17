@@ -10,10 +10,7 @@ export const MAX_HISTORY_MESSAGES = 16;
 /** Gemini counts thinking inside this budget, so keep thinking minimal and leave room for the answer. */
 export const MAX_OUTPUT_TOKENS = 1000;
 export const REASONING = "minimal";
-/** Answers in about a second on the free tier. Override with GEMINI_MODEL. */
-export const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 export const MAX_BODY_BYTES = 64_000;
-export const RATE_LIMIT = { limit: 10, windowMs: 10 * 60_000 };
 
 const lngLat = z.tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)]);
 
