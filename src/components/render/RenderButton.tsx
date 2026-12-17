@@ -1,12 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Download, Sparkles, X } from "lucide-react";
 import { captureSnapshot, findMapCanvas, type CapturedView } from "@/lib/render/capture";
 import type { RenderView } from "@/lib/render/request";
 import { encodeInput } from "@/lib/share";
+import { useStore } from "@/lib/store";
 import type { Design, PlotInput } from "@/lib/types";
+
+const StreetView = dynamic(() => import("../street/StreetView").then((m) => m.StreetView), {
+  ssr: false,
+  loading: () => <div className="h-[min(68dvh,560px)] w-full animate-pulse bg-neutral-900" aria-label="Loading Street View" />,
+});
 
 interface Props {
   design: Design;
@@ -22,10 +29,15 @@ type Shot =
   | { status: "unavailable" }
   | { status: "error"; message: string };
 
-const VIEWS: [RenderView, string][] = [
-  ["aerial", "Aerial"],
+type Tab = "street" | "ai";
+
+const TABS: [Tab, string][] = [
   ["street", "Street"],
+  ["ai", "AI render"],
 ];
+
+/** The AI tab renders the aerial view; the Street tab shows the real street instead. */
+const AI_VIEW: RenderView = "aerial";
 
 function errorMessage(code: string, retryAfterS?: number): string {
   switch (code) {
@@ -42,7 +54,10 @@ function errorMessage(code: string, retryAfterS?: number): string {
   }
 }
 
-/** "Real-life view": an AI concept image of the design on its site, made from the current 3D view. */
+/**
+ * "Real-life view": the design drawn into Google Street View from the road in front of the plot,
+ * plus an AI concept image of the design on its site, made from the current 3D view.
+ */
 export function RenderButton({ design, input, className }: Props) {
   const [snapshot, setSnapshot] = useState<CapturedView | null>(null);
   const [captureError, setCaptureError] = useState<string | null>(null);
@@ -99,7 +114,8 @@ function RenderModal({
   onClose: () => void;
 }) {
   const reduce = useReducedMotion();
-  const [view, setView] = useState<RenderView>("aerial");
+  const [tab, setTab] = useState<Tab>("street");
+  const view = AI_VIEW;
   const [shots, setShots] = useState<Partial<Record<RenderView, Shot>>>({});
   const code = useMemo(() => encodeInput(input), [input]);
   const closeRef = useRef<HTMLButtonElement | null>(null);
@@ -134,10 +150,15 @@ function RenderModal({
     [code, design.id, snapshot],
   );
 
-  // One render on open; switching views renders that view once and keeps it.
+  // One render the first time the AI tab opens; it is kept after that.
   useEffect(() => {
-    if (!requested.current.has(view)) void render(view);
-  }, [view, render]);
+    if (tab === "ai" && !requested.current.has(view)) void render(view);
+  }, [tab, view, render]);
+
+  const openCity = useCallback(() => {
+    onClose();
+    useStore.getState().setPhotoreal(true);
+  }, [onClose]);
 
   useEffect(() => {
     closeRef.current?.focus();
@@ -177,24 +198,22 @@ function RenderModal({
             </p>
           </div>
           <div className="flex items-center gap-2">
-            {snapshot && (
-              <div role="radiogroup" aria-label="Camera" className="inline-flex rounded-full bg-muted p-0.5 text-sm">
-                {VIEWS.map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    role="radio"
-                    aria-checked={view === value}
-                    onClick={() => setView(value)}
-                    className={`rounded-full px-3 py-1 transition-colors ${
-                      view === value ? "bg-card font-medium text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            )}
+            <div role="radiogroup" aria-label="View" className="inline-flex rounded-full bg-muted p-0.5 text-sm">
+              {TABS.map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={tab === value}
+                  onClick={() => setTab(value)}
+                  className={`whitespace-nowrap rounded-full px-3 py-1 transition-colors ${
+                    tab === value ? "bg-card font-medium text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             <button
               ref={closeRef}
               type="button"
@@ -208,7 +227,11 @@ function RenderModal({
         </header>
 
         <div className="relative min-h-0 flex-1 overflow-auto bg-muted">
-          {!snapshot ? (
+          {/* Kept mounted while the AI tab shows, so coming back reuses the same Street View session. */}
+          <div className={tab === "street" ? undefined : "hidden"}>
+            <StreetView ring={input.ring} roads={input.roads} design={design} buildingType={input.buildingType} onOpenCity={openCity} />
+          </div>
+          {tab === "street" ? null : !snapshot ? (
             <p className="p-6 text-sm text-destructive">{captureError}</p>
           ) : shot?.status === "done" ? (
             <Compare
@@ -248,8 +271,12 @@ function RenderModal({
         </div>
 
         <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3">
-          <p className="text-xs text-muted-foreground">AI concept image of {design.name}, not an exact rendering.</p>
-          {shot?.status === "done" && (
+          <p className="text-xs text-muted-foreground">
+            {tab === "street"
+              ? "Google Street View with your design drawn in. Position is approximate (about 1 to 3 m)."
+              : `AI concept image of ${design.name}, not an exact rendering.`}
+          </p>
+          {tab === "ai" && shot?.status === "done" && (
             <a
               href={shot.image}
               download={`plotline-${design.id}-${view}.${ext}`}

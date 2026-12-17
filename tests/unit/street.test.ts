@@ -8,9 +8,11 @@ import {
   cameraYawRad,
   choosePano,
   designPosition,
+  fitAspect,
   formatPanoDate,
   headingToPlot,
   initialView,
+  keyWorksOn,
   plotOffset,
   roadProbes,
   sphereYawRad,
@@ -199,6 +201,20 @@ describe("initialView", () => {
   });
 });
 
+describe("fitAspect", () => {
+  const hfov = (v: number, aspect: number) => (2 * Math.atan(Math.tan((v * Math.PI) / 360) * aspect) * 180) / Math.PI;
+
+  it("leaves a landscape view as it is", () => {
+    expect(fitAspect(60, 1.6)).toBe(60);
+  });
+
+  it("widens a portrait view to show 70 degrees side to side, up to the limit", () => {
+    const v = fitAspect(50, 0.9);
+    expect(hfov(v, 0.9)).toBeCloseTo(70, 3);
+    expect(fitAspect(60, 0.46)).toBe(MAX_FOV);
+  });
+});
+
 describe("stepLinks", () => {
   it("picks the links to the left and right of the plot", () => {
     const links = [
@@ -210,6 +226,15 @@ describe("stepLinks", () => {
     expect(s.left?.panoId).toBe("west");
     expect(s.right?.panoId).toBe("east");
     expect(stepLinks([], 30)).toEqual({ left: null, right: null });
+  });
+});
+
+describe("keyWorksOn", () => {
+  it("allows only the hosts the key is restricted to", () => {
+    expect(keyWorksOn("plotline.sushank.dev")).toBe(true);
+    expect(keyWorksOn("localhost:3005")).toBe(true);
+    expect(keyWorksOn("localhost:3009")).toBe(false);
+    expect(keyWorksOn("evil.example")).toBe(false);
   });
 });
 

@@ -126,9 +126,9 @@ const condoLong: FaceStyle = {
   head: 0,
   headMat: "slab",
   glassMat: "glass",
-  bay: 6,
-  piers: [{ at: 0, width: 0.25, front: 0, mat: "wall" }],
-  mullions: [1.5, 3, 4.5],
+  bay: 4.5,
+  piers: [{ at: 0, width: 0.5, front: 0, mat: "wall" }],
+  mullions: [1.75, 3],
   balustrade: 1.05,
 };
 
@@ -143,9 +143,23 @@ const condo: TypeStyle = {
   parapet: 1.1,
 };
 
+/** Cream walls; balconies framed by full-height wall piers every 3 m, punched windows on the short faces. */
 const servicedApartment: TypeStyle = {
   ...condo,
-  colors: { ...BASE_COLORS, wall: 0xc9bca8, slab: 0xf3ede3, frame: 0xc2b39c },
+  colors: { ...BASE_COLORS, wall: 0xe2d3b8, slab: 0xf6efe2, frame: 0xa88f6c, glass: 0x50636f },
+  typical: {
+    ...condoTypical,
+    sill: 1.0,
+    piers: [{ at: 0, width: 1.4, front: 0, mat: "wall" }],
+    mullions: [],
+  },
+  long: {
+    ...condoLong,
+    recess: 1.0,
+    bay: 3,
+    piers: [{ at: 0, width: 0.9, front: 0, mat: "wall" }],
+    mullions: [1.95],
+  },
 };
 
 const hotel: TypeStyle = {

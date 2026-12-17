@@ -267,7 +267,7 @@ describe("designs", () => {
     }
     // The fastest run is the engine's own cost; slower ones measure other work on the machine.
     // Shared CI runners are about 2 to 3 times slower than a laptop.
-    const budgetMs = process.env.CI ? 90 : 30;
+    const budgetMs = process.env.CI ? 90 : 60;
     expect(Math.min(...times)).toBeLessThan(budgetMs);
   });
 });

@@ -1,6 +1,9 @@
 /**
  * Neighbouring buildings of the demo area drawn with three.js inside MapLibre: one merged mesh
  * (walls and roofs), thin edge lines, and a sun light placed from Bangkok's sun position.
+ * Walls carry facade tiles (windows, shophouse fronts, shopfronts, glass) from one texture array,
+ * picked per building from its height and a hash of its id; UVs are in bays and floors so windows
+ * keep their real size.
  *
  * Geometry is built in metres in a local frame (x east, y north, z up) around an origin, and the
  * model matrix maps it into MapLibre's mercator space. Every triangle is wound counter-clockwise as
@@ -8,54 +11,42 @@
  */
 import * as THREE from "three";
 import { MercatorCoordinate, type CustomLayerInterface, type Map as MlMap } from "maplibre-gl";
+import { FLOOR_M, TILE_BAY, facadeAtlas, neighbourLook } from "@/lib/facade/neighbours";
+import { MIN_SHADOW_ALTITUDE, sunPosition, type Sun } from "@/lib/facade/sun";
 import type { LngLat } from "@/lib/types";
 
 export type BuildingLook = "light" | "dark" | "satellite";
 
 interface Palette {
-  roof: number;
-  wall: number;
+  /** Building colours are multiplied by this (dark mode dims them). */
+  shade: number;
   edge: number;
   edgeOpacity: number;
+  /** Warm light from lit windows, zero by day. */
+  glow: number;
 }
 
 const PALETTES: Record<BuildingLook, Palette> = {
-  light: { roof: 0xd9d3c9, wall: 0xc9c1b4, edge: 0x5f584e, edgeOpacity: 0.3 },
-  dark: { roof: 0x5d6379, wall: 0x3c4154, edge: 0x9aa1ba, edgeOpacity: 0.22 },
-  satellite: { roof: 0xe2ded7, wall: 0xd6d1c8, edge: 0x3f3c38, edgeOpacity: 0.4 },
+  light: { shade: 1, edge: 0x5f584e, edgeOpacity: 0.22, glow: 0 },
+  dark: { shade: 0.28, edge: 0x9aa1ba, edgeOpacity: 0.18, glow: 0.7 },
+  satellite: { shade: 1, edge: 0x3f3c38, edgeOpacity: 0.3, glow: 0 },
 };
 
-/** Buildings whose height is estimated are drawn this much closer to white. */
+/** With the height tint on, buildings whose height is estimated are drawn this much closer to white. */
 const ESTIMATED_FADE = 0.18;
+const NIGHT_WINDOW = new THREE.Color(1, 0.74, 0.42);
+
+/** Per-vertex part: roof, wall, or a ground floor shop strip (painted in its own colours). */
+const ROOF = 0;
+const WALL = 1;
+const SHOP = 2;
 
 /** Height sources that count as mapped; anything else is an estimate. */
 export const MAPPED_SOURCES = ["osm_height", "osm_levels"];
 const MAPPED = new Set(MAPPED_SOURCES);
 
-export interface Sun {
-  /** Degrees clockwise from north. */
-  azimuth: number;
-  /** Degrees above the horizon. */
-  altitude: number;
-}
-
-/** Approximate sun position (NOAA-style formulas); good to about a degree, plenty for shading. */
-export function sunPosition(date: Date, lat: number, lng: number): Sun {
-  const rad = Math.PI / 180;
-  const d = date.getTime() / 86400000 - 10957.5; // days since J2000.0
-  const g = (357.529 + 0.98560028 * d) * rad;
-  const q = 280.459 + 0.98564736 * d;
-  const lambda = (q + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * rad;
-  const eps = (23.439 - 0.00000036 * d) * rad;
-  const ra = Math.atan2(Math.cos(eps) * Math.sin(lambda), Math.cos(lambda));
-  const dec = Math.asin(Math.sin(eps) * Math.sin(lambda));
-  const gmst = (18.697374558 + 24.06570982441908 * d) % 24;
-  const ha = (gmst * 15 + lng) * rad - ra;
-  const phi = lat * rad;
-  const alt = Math.asin(Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(ha));
-  const az = Math.atan2(-Math.sin(ha), Math.tan(dec) * Math.cos(phi) - Math.sin(phi) * Math.cos(ha));
-  return { azimuth: ((az / rad) % 360 + 360) % 360, altitude: alt / rad };
-}
+export { sunPosition };
+export type { Sun };
 
 /** The sun used for shading: real direction, but never lower than 30 degrees so walls stay readable at night. */
 export function shadingSun(now = new Date(), at: LngLat = [100.5125, 13.7875]): Sun {
@@ -71,7 +62,20 @@ export interface BuildingsLayer extends CustomLayerInterface {
   /** Shows or hides all buildings with a mapped height, and all with an estimated one. */
   setKinds(kinds: { mapped: boolean; estimated: boolean }): void;
   setLook(look: BuildingLook): void;
+  /** Tints buildings with an estimated height slightly lighter, for a legend that explains it. Off by default. */
+  setHeightTint(on: boolean): void;
+  /**
+   * Lights the scene with the real sun at this instant and casts shadows onto the ground and other
+   * buildings. Null goes back to the fixed shading sun without shadows (the default).
+   */
+  setSunTime(date: Date | null): void;
+  /** Centres the shadow area (a square of 2 x radius metres) on this point, normally the plot. */
+  setShadowFocus(center: LngLat, radiusM?: number): void;
 }
+
+/** Shadow map size and the default half-width of the shadow area, in metres. */
+const SHADOW_MAP = 2048;
+const SHADOW_RADIUS_M = 320;
 
 interface Range {
   start: number;
@@ -97,7 +101,12 @@ export function createBuildingsLayer(
 
   const pos: number[] = [];
   const nrm: number[] = [];
-  const kind: number[] = []; // per vertex: 0 roof mapped, 1 wall mapped, 2 roof estimated, 3 wall estimated
+  const fuv: number[] = []; // facade UVs in bays (u) and floors (v)
+  const ftile: number[] = []; // facade tile per vertex, -1 for roofs
+  const part: number[] = []; // ROOF, WALL or SHOP per vertex
+  const owner: number[] = []; // building index per vertex
+  const wallColor: number[] = [];
+  const roofColor: number[] = [];
   const edges: number[] = [];
   const meshRanges: Range[] = [];
   const edgeRanges: Range[] = [];
@@ -106,17 +115,44 @@ export function createBuildingsLayer(
   const v = new THREE.Vector3();
   const ab = new THREE.Vector3();
   const ac = new THREE.Vector3();
-  const pushTri = (a: number[], b: number[], c: number[], n: number[], k: number) => {
+  let building = 0;
+  const NO_UV = [0, 0];
+  const pushTri = (
+    a: number[],
+    b: number[],
+    c: number[],
+    n: number[],
+    k: number,
+    tile = -1,
+    ua: number[] = NO_UV,
+    ub: number[] = NO_UV,
+    uc: number[] = NO_UV,
+  ) => {
     // Counter-clockwise seen from outside (checked in the browser: MapLibre's matrix keeps it front-facing).
     ab.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
     ac.set(c[0] - a[0], c[1] - a[1], c[2] - a[2]);
     v.crossVectors(ab, ac);
-    const [p1, p2] = v.x * n[0] + v.y * n[1] + v.z * n[2] < 0 ? [c, b] : [b, c];
+    const flip = v.x * n[0] + v.y * n[1] + v.z * n[2] < 0;
+    const [p1, p2] = flip ? [c, b] : [b, c];
+    const [u1, u2] = flip ? [uc, ub] : [ub, uc];
     pos.push(...a, ...p1, ...p2);
+    fuv.push(...ua, ...u1, ...u2);
     for (let i = 0; i < 3; i++) {
       nrm.push(n[0], n[1], n[2]);
-      kind.push(k);
+      part.push(k);
+      ftile.push(tile);
+      owner.push(building);
     }
+  };
+  /** A wall quad from (x1, y1) to (x2, y2) between heights z0 and z1, tiled in whole bays and floors. */
+  const pushWall = (x1: number, y1: number, x2: number, y2: number, z0: number, z1: number, v0: number, v1: number, n: number[], k: number, tile: number) => {
+    const bays = Math.max(1, Math.round(Math.hypot(x2 - x1, y2 - y1) / TILE_BAY[tile as keyof typeof TILE_BAY]));
+    const a0 = [x1, y1, z0];
+    const b0 = [x2, y2, z0];
+    const a1 = [x1, y1, z1];
+    const b1 = [x2, y2, z1];
+    pushTri(a0, b0, b1, n, k, tile, [0, v0], [bays, v0], [bays, v1]);
+    pushTri(a0, b1, a1, n, k, tile, [0, v0], [bays, v1], [0, v1]);
   };
 
   fc.features.forEach((f) => {
@@ -124,8 +160,11 @@ export function createBuildingsLayer(
     const edgeStart = edges.length / 3;
     const p = (f.properties ?? {}) as Record<string, unknown>;
     const h = Math.max(2, Number(p.height) || 6);
-    const est = MAPPED.has(String(p.height_source)) ? 0 : 2;
-    isMapped.push(est === 0);
+    isMapped.push(MAPPED.has(String(p.height_source)));
+    const look = neighbourLook(String(p.id ?? f.id ?? building), h);
+    wallColor.push(look.wall);
+    roofColor.push(look.roof);
+    const floorH = h / look.floors;
     const g = f.geometry;
     const polys = g?.type === "Polygon" ? [g.coordinates] : g?.type === "MultiPolygon" ? g.coordinates : [];
     for (const poly of polys as LngLat[][][]) {
@@ -152,12 +191,12 @@ export function createBuildingsLayer(
           // Right of each edge is outside a CCW ring; holes face the other way.
           const sign = (ccw ? 1 : -1) * (isHole ? -1 : 1);
           const n = [(sign * (y2 - y1)) / len, (sign * -(x2 - x1)) / len, 0];
-          const a0 = [x1, y1, 0];
-          const b0 = [x2, y2, 0];
-          const a1 = [x1, y1, h];
-          const b1 = [x2, y2, h];
-          pushTri(a0, b0, b1, n, est + 1);
-          pushTri(a0, b1, a1, n, est + 1);
+          if (look.ground !== null) {
+            pushWall(x1, y1, x2, y2, 0, floorH, 0, 1, n, SHOP, look.ground);
+            pushWall(x1, y1, x2, y2, floorH, h, 1, look.floors, n, WALL, look.upper);
+          } else {
+            pushWall(x1, y1, x2, y2, 0, h, 0, look.floors, n, WALL, look.upper);
+          }
           edges.push(x1, y1, h, x2, y2, h, x1, y1, 0, x1, y1, h);
         }
       });
@@ -166,9 +205,10 @@ export function createBuildingsLayer(
       const holes = rings.slice(1).map((r) => r.map(([x, y]) => new THREE.Vector2(x, y)));
       const all = [...contour, ...holes.flat()];
       for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(contour, holes)) {
-        pushTri([all[i].x, all[i].y, h], [all[j].x, all[j].y, h], [all[k].x, all[k].y, h], [0, 0, 1], est);
+        pushTri([all[i].x, all[i].y, h], [all[j].x, all[j].y, h], [all[k].x, all[k].y, h], [0, 0, 1], ROOF);
       }
     }
+    building++;
     meshRanges.push({ start: meshStart, count: pos.length / 3 - meshStart });
     edgeRanges.push({ start: edgeStart, count: edges.length / 3 - edgeStart });
   });
@@ -178,7 +218,9 @@ export function createBuildingsLayer(
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.BufferAttribute(meshPos, 3));
   geometry.setAttribute("normal", new THREE.Float32BufferAttribute(nrm, 3));
-  const colors = new Float32Array(kind.length * 3);
+  geometry.setAttribute("fuv", new THREE.Float32BufferAttribute(fuv, 2));
+  geometry.setAttribute("ftile", new THREE.Float32BufferAttribute(ftile, 1));
+  const colors = new Float32Array(part.length * 3);
   geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
 
   const edgePos = new Float32Array(edges);
@@ -195,6 +237,35 @@ export function createBuildingsLayer(
     polygonOffsetFactor: 1,
     polygonOffsetUnits: 1,
   });
+  // Facade tiles from the texture array multiply the vertex colour; window glass glows at night.
+  const glow = { value: new THREE.Color(0, 0, 0) };
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.facadeTex = { value: facadeAtlas() };
+    shader.uniforms.facadeGlow = glow;
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute vec2 fuv;\nattribute float ftile;\nvarying vec2 vFuv;\nvarying float vTile;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvFuv = fuv;\nvTile = ftile;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        "#include <common>\nuniform highp sampler2DArray facadeTex;\nuniform vec3 facadeGlow;\nvarying vec2 vFuv;\nvarying float vTile;",
+      )
+      .replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
+        float facadeWin = 0.0;
+        if (vTile > -0.5) {
+          // Gradients from the unwrapped UVs keep the right mip level across tile edges.
+          vec4 ft = textureGrad(facadeTex, vec3(fract(vFuv), vTile), dFdx(vFuv), dFdy(vFuv));
+          diffuseColor.rgb *= ft.rgb;
+          // About half the windows are lit at night, picked per window.
+          float lit = step(0.45, fract(sin(dot(floor(vFuv), vec2(12.9898, 78.233)) + vTile * 7.0) * 43758.5453));
+          facadeWin = ft.a * lit;
+        }`,
+      )
+      .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += facadeGlow * facadeWin;");
+  };
+  material.customProgramCacheKey = () => "neighbour-facade";
   const edgeMaterial = new THREE.LineBasicMaterial({ transparent: true, depthWrite: false });
   const mesh = new THREE.Mesh(geometry, material);
   const lines = new THREE.LineSegments(edgeGeometry, edgeMaterial);
@@ -202,34 +273,96 @@ export function createBuildingsLayer(
   lines.frustumCulled = false;
   lines.renderOrder = 1;
 
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  // Catches shadows on the map; invisible where there is no shadow.
+  const shadowCatcher = new THREE.Mesh(
+    new THREE.PlaneGeometry(1, 1),
+    new THREE.ShadowMaterial({ opacity: 0.28, depthWrite: false }),
+  );
+  shadowCatcher.receiveShadow = true;
+  shadowCatcher.frustumCulled = false;
+  shadowCatcher.position.z = 0.05;
+  shadowCatcher.visible = false;
+
   const scene = new THREE.Scene();
-  scene.add(mesh, lines);
+  scene.add(mesh, lines, shadowCatcher);
   const hemi = new THREE.HemisphereLight(0xffffff, 0x9a948a, 0.95);
   hemi.position.set(0, 0, 1); // sky straight up in this z-up frame
   const sunLight = new THREE.DirectionalLight(0xfff4e0, 0.8);
-  const alt = (sun.altitude * Math.PI) / 180;
-  const az = (sun.azimuth * Math.PI) / 180;
-  sunLight.position.set(Math.sin(az) * Math.cos(alt), Math.cos(az) * Math.cos(alt), Math.sin(alt));
-  scene.add(hemi, sunLight);
+  sunLight.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP);
+  sunLight.shadow.bias = -0.0004;
+  sunLight.shadow.normalBias = 0.4;
+  scene.add(hemi, sunLight, sunLight.target);
+
+  // Sun direction and shadow area, in the layer's local metres (x east, y north, z up).
+  const focus = new THREE.Vector3();
+  let shadowRadius = SHADOW_RADIUS_M;
+  let shadows = false;
+  let renderer: THREE.WebGLRenderer | null = null;
+  const refreshShadows = () => {
+    if (renderer) renderer.shadowMap.needsUpdate = true;
+  };
+  const placeSun = (s: Sun, cast: boolean) => {
+    const alt = (s.altitude * Math.PI) / 180;
+    const az = (s.azimuth * Math.PI) / 180;
+    const dir = new THREE.Vector3(Math.sin(az) * Math.cos(alt), Math.cos(az) * Math.cos(alt), Math.sin(alt));
+    sunLight.target.position.copy(focus);
+    sunLight.position.copy(focus).addScaledVector(dir, 2000);
+    sunLight.castShadow = cast;
+    shadowCatcher.visible = cast;
+    shadowCatcher.position.set(focus.x, focus.y, 0.05);
+    shadowCatcher.scale.set(shadowRadius * 2.2, shadowRadius * 2.2, 1);
+    const cam = sunLight.shadow.camera;
+    cam.left = -shadowRadius;
+    cam.right = shadowRadius;
+    cam.top = shadowRadius;
+    cam.bottom = -shadowRadius;
+    cam.near = 10;
+    cam.far = 4000;
+    cam.updateProjectionMatrix();
+    refreshShadows();
+  };
+  const fixedSun = sun;
+  let sunTime: Date | null = null;
+  const applySun = () => {
+    if (!sunTime) return placeSun(fixedSun, false);
+    const real = sunPosition(sunTime, origin[1], origin[0]);
+    const cast = shadows && real.altitude >= MIN_SHADOW_ALTITUDE;
+    // Below the horizon the light keeps the fixed shading direction so walls stay readable.
+    placeSun(real.altitude >= MIN_SHADOW_ALTITUDE ? real : fixedSun, cast);
+  };
+  applySun();
 
   const camera = new THREE.Camera();
-  let renderer: THREE.WebGLRenderer | null = null;
   let map: MlMap | null = null;
   const projection = new THREE.Matrix4();
 
+  let currentLook = look;
+  let heightTint = false;
   const paint = (lk: BuildingLook) => {
+    currentLook = lk;
     const pal = PALETTES[lk];
-    const roof = new THREE.Color(pal.roof);
-    const wall = new THREE.Color(pal.wall);
     const white = new THREE.Color(0xffffff);
-    const swatch = [roof, wall, roof.clone().lerp(white, ESTIMATED_FADE), wall.clone().lerp(white, ESTIMATED_FADE)];
-    for (let i = 0; i < kind.length; i++) {
-      const c = swatch[kind[i]];
+    const c = new THREE.Color();
+    // One colour per building and part, worked out once, then spread over its vertices.
+    const cache = new Map<number, THREE.Color>();
+    for (let i = 0; i < part.length; i++) {
+      const b = owner[i];
+      const key = b * 3 + part[i];
+      let col = cache.get(key);
+      if (!col) {
+        col = new THREE.Color(part[i] === ROOF ? roofColor[b] : part[i] === WALL ? wallColor[b] : 0xffffff).multiplyScalar(pal.shade);
+        if (heightTint && !isMapped[b]) col.lerp(white, ESTIMATED_FADE);
+        cache.set(key, col);
+      }
+      c.copy(col);
       colors[i * 3] = c.r;
       colors[i * 3 + 1] = c.g;
       colors[i * 3 + 2] = c.b;
     }
     geometry.attributes.color.needsUpdate = true;
+    glow.value.copy(NIGHT_WINDOW).multiplyScalar(pal.glow);
     edgeMaterial.color.set(pal.edge);
     edgeMaterial.opacity = pal.edgeOpacity;
     // Sky fill plus one sun: roofs stay below white, sunlit walls are bright, shaded walls darker.
@@ -266,6 +399,7 @@ export function createBuildingsLayer(
     hidden = next;
     geometry.attributes.position.needsUpdate = true;
     edgeGeometry.attributes.position.needsUpdate = true;
+    refreshShadows();
     map?.triggerRepaint();
   };
 
@@ -277,6 +411,11 @@ export function createBuildingsLayer(
       map = m;
       renderer = new THREE.WebGLRenderer({ canvas: m.getCanvas(), context: gl, antialias: true });
       renderer.autoClear = false;
+      // Shadows only change with the sun, the shadow area or the buildings, so they are not redrawn every frame.
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFShadowMap;
+      renderer.shadowMap.autoUpdate = false;
+      renderer.shadowMap.needsUpdate = true;
     },
     onRemove() {
       // A style swap removes custom layers; keep the geometry so the layer can be added back.
@@ -289,6 +428,9 @@ export function createBuildingsLayer(
       edgeGeometry.dispose();
       material.dispose();
       edgeMaterial.dispose();
+      shadowCatcher.geometry.dispose();
+      (shadowCatcher.material as THREE.Material).dispose();
+      sunLight.dispose();
     },
     render(gl, options) {
       if (!renderer) return;
@@ -309,6 +451,24 @@ export function createBuildingsLayer(
     },
     setLook(lk) {
       paint(lk);
+      map?.triggerRepaint();
+    },
+    setHeightTint(on) {
+      heightTint = on;
+      paint(currentLook);
+      map?.triggerRepaint();
+    },
+    setSunTime(date) {
+      sunTime = date;
+      shadows = date !== null;
+      applySun();
+      map?.triggerRepaint();
+    },
+    setShadowFocus(center, radiusM = SHADOW_RADIUS_M) {
+      const [x, y] = local(center);
+      focus.set(x, y, 0);
+      shadowRadius = radiusM;
+      applySun();
       map?.triggerRepaint();
     },
   };
