@@ -277,10 +277,10 @@ export function Legend() {
       </p>
       <ul className="space-y-1.5 text-muted-foreground">
         <li className="flex items-center gap-2">
-          <Swatch color={COLORS.design} /> Selected design
+          <Swatch color="var(--map-design)" /> Selected design
         </li>
         <li className="flex items-center gap-2">
-          <Swatch color={COLORS.envelope} opacity={0.45} /> Legal envelope
+          <Swatch color="var(--map-envelope)" opacity={0.45} /> Legal envelope
         </li>
         {disabled && (
           <li className="flex items-center gap-2">
