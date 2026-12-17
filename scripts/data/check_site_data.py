@@ -38,8 +38,26 @@ zone = load("zone-y8.geojson")
 if not zone:
     errors.append("zone-y8.geojson: no features")
 total = sum((DATA / n).stat().st_size for n in ("buildings.geojson", "roads.geojson", "zone-y8.geojson"))
+stations = load("stations.geojson")
+rail = load("rail-lines.geojson")
+if len(stations) < 100:
+    errors.append(f"stations.geojson: only {len(stations)} stations")
+for f in stations:
+    p = f["properties"]
+    if not (p.get("name") and p.get("network") and p.get("line")) or f["geometry"]["type"] != "Point":
+        errors.append(f"stations {p.get('id')}: needs name, network, line and a Point")
+if len(rail) < 8:
+    errors.append(f"rail-lines.geojson: only {len(rail)} lines")
+for f in rail:
+    p = f["properties"]
+    if not (p.get("name") and p.get("network") and p.get("colour")):
+        errors.append(f"rail-lines {p.get('id')}: needs name, network and colour")
+    if f["geometry"]["type"] not in ("LineString", "MultiLineString"):
+        errors.append(f"rail-lines {p.get('id')}: geometry {f['geometry']['type']}")
+total += sum((DATA / n).stat().st_size for n in ("stations.geojson", "rail-lines.geojson"))
 if total > 5e6:
     errors.append(f"data files total {total / 1e6:.1f} MB, over 5 MB")
+print(f"stations {len(stations)}, rail lines {len(rail)}")
 print(f"buildings {len(b)}, roads {len(r)}, zone features {len(zone)}, {total / 1e6:.2f} MB")
 if errors:
     print("\n".join(errors[:20]))
