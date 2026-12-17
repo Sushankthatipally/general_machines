@@ -14,13 +14,13 @@ export interface QuotaConfig {
   global: Window[];
 }
 
-/** Chat: 6 a minute and 30 a day per address, 600 a day in all. */
+/** Chat: 6 a minute and 5 a day per address, 25 a day in all, far inside Google's free tier. */
 export const CHAT_QUOTA: QuotaConfig = {
   perIp: [
     { limit: 6, windowMs: 60_000 },
-    { limit: 30, windowMs: DAY_MS },
+    { limit: 5, windowMs: DAY_MS },
   ],
-  global: [{ limit: 600, windowMs: DAY_MS }],
+  global: [{ limit: 25, windowMs: DAY_MS }],
 };
 
 /** Concept renders: 3 per 10 minutes and 5 a day per address, 50 a day in all. */

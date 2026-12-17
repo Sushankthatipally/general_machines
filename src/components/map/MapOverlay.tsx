@@ -91,18 +91,19 @@ export function DrawToolbar() {
             <PenIcon /> {t(hasPlot ? "ui.redraw" : "ui.drawYourPlot")}
           </button>
           {!hasPlot && (
-            <button type="button" className={`${btn} hover:bg-muted`} onClick={loadSample}>
-              <SparkIcon /> {t("inputs.trySample")}
+            <button type="button" className={`${btn} hover:bg-muted @max-[52rem]/map:px-3`} onClick={loadSample} title={t("inputs.trySample")}>
+              <SparkIcon /> <span className="@max-[52rem]/map:sr-only">{t("inputs.trySample")}</span>
+            </button>
+          )}
+          {/* Copy link and Clear plot are icon only on phones and when the map is narrow (desktop between the two panels), so the bar stays one row. */}
+          {hasPlot && (
+            <button type="button" className={`${btn} hover:bg-muted max-sm:px-3 @max-[52rem]/map:px-3`} onClick={copyLink} aria-label={t("ui.copyLink")} title={t("ui.copyLink")}>
+              <Link2 size={16} aria-hidden="true" /> <span className="max-sm:sr-only @max-[52rem]/map:sr-only">{t("ui.copyLink")}</span>
             </button>
           )}
           {hasPlot && (
-            <button type="button" className={`${btn} hover:bg-muted max-sm:px-3`} onClick={copyLink} aria-label={t("ui.copyLink")}>
-              <Link2 size={16} aria-hidden="true" /> <span className="max-sm:sr-only">{t("ui.copyLink")}</span>
-            </button>
-          )}
-          {hasPlot && (
-            <button type="button" className={`${btn} hover:bg-muted max-sm:px-3`} onClick={clearPlot} aria-label={t("ui.clearPlot")}>
-              <TrashIcon /> <span className="max-sm:sr-only">{t("ui.clearPlot")}</span>
+            <button type="button" className={`${btn} hover:bg-muted max-sm:px-3 @max-[52rem]/map:px-3`} onClick={clearPlot} aria-label={t("ui.clearPlot")} title={t("ui.clearPlot")}>
+              <TrashIcon /> <span className="max-sm:sr-only @max-[52rem]/map:sr-only">{t("ui.clearPlot")}</span>
             </button>
           )}
         </>
@@ -203,7 +204,7 @@ export function CameraControls() {
     dismissHint();
     setPhotoreal(true);
   };
-  const seg = "relative inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-sm transition-colors";
+  const seg = "touch-44 relative inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-sm transition-colors";
   return (
     <div className="pointer-events-auto relative flex flex-col items-end gap-2">
       <AnimatePresence>
@@ -211,7 +212,8 @@ export function CameraControls() {
           // On phones it sits higher and shorter, clear of the chat button and the zoom control.
           <motion.div
             {...rise}
-            className="glass flex items-center gap-1 rounded-full border py-1 pr-1 pl-3 text-xs shadow-lg max-sm:mr-11 max-sm:mb-12"
+            // Desktop: at the bar's left end, clear of the map credits "i" at the right edge.
+            className="glass flex items-center gap-1 self-start rounded-full border py-1 pr-1 pl-3 text-xs shadow-lg max-sm:mr-11 max-sm:mb-12 max-sm:self-end"
           >
             <button type="button" onClick={openCity} className="inline-flex items-center gap-1.5 font-medium text-foreground">
               <Globe size={14} aria-hidden="true" className="text-primary" />
@@ -222,7 +224,7 @@ export function CameraControls() {
               type="button"
               onClick={dismissHint}
               aria-label={t("map.dismiss")}
-              className="grid size-6 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              className="touch-44 grid size-6 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
               <X size={13} aria-hidden="true" />
             </button>
@@ -295,6 +297,7 @@ export function CameraControls() {
         <button
           type="button"
           onClick={openCity}
+          data-city-button
           title={t("map.cityTitle")}
           className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary/10 px-3 text-sm font-medium whitespace-nowrap text-primary transition-colors hover:bg-primary/15"
         >

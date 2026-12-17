@@ -68,6 +68,14 @@ export function MobileSheet() {
     [],
   );
 
+  // Tell the map how much the sheet covers, so it keeps the plot in the strip above it. At full height
+  // the map is hidden anyway, so it keeps the half-height framing.
+  useEffect(() => {
+    if (snap === "full") return;
+    useStore.getState().setSheetInset(snap === "peek" ? SHEET_PEEK_PX : Math.round(window.innerHeight * 0.52));
+  }, [snap]);
+  useEffect(() => () => useStore.getState().setSheetInset(0), []);
+
   const step = (dir: 1 | -1) => {
     const i = ORDER.indexOf(snap) + dir;
     setSnap(ORDER[Math.max(0, Math.min(ORDER.length - 1, i))]);
@@ -97,7 +105,8 @@ export function MobileSheet() {
           type="button"
           onClick={() => setSnap(peek ? "half" : "peek")}
           aria-label={t(peek ? "sheet.open" : "sheet.lower")}
-          className="mb-1.5 h-5 w-14 rounded-full"
+          // A 44 px tall, wide target for a thumb; the visible grip stays small.
+          className="-mt-2 mb-0 grid h-11 w-24 place-items-center rounded-full"
         >
           <span className="mx-auto block h-1.5 w-10 rounded-full bg-muted-foreground/30" />
         </button>

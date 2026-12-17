@@ -104,6 +104,8 @@ interface State {
   ruleRequest: { id: string; at: number } | null;
   /** When "Find open land" was asked for from elsewhere (the real-city view); the plot step opens its search. */
   findLandRequest: number;
+  /** Phones: how much of the map the results sheet covers from the bottom, in px; the map centres the plot above it. */
+  sheetInsetPx: number;
 
   setRing: (ring: LngLat[]) => void;
   setMode: (mode: DrawMode) => void;
@@ -135,6 +137,7 @@ interface State {
   requestCamera: (kind: "top" | "reset") => void;
   showRule: (id: string) => void;
   requestFindLand: () => void;
+  setSheetInset: (px: number) => void;
   setPin: (pin: LngLat | null) => void;
   setPinMode: (on: boolean) => void;
   showEditTips: () => void;
@@ -176,6 +179,7 @@ export const useStore = create<State>()((set, get) => ({
   cameraRequest: null,
   ruleRequest: null,
   findLandRequest: 0,
+  sheetInsetPx: 0,
   pin: null,
   pinMode: false,
   sunTime: null,
@@ -230,6 +234,7 @@ export const useStore = create<State>()((set, get) => ({
   requestCamera: (kind) => set({ cameraRequest: { kind, at: Date.now() } }),
   showRule: (id) => set({ ruleRequest: { id, at: Date.now() } }),
   requestFindLand: () => set({ findLandRequest: Date.now() }),
+  setSheetInset: (sheetInsetPx) => set({ sheetInsetPx }),
   setPin: (pin) => set({ pin, pinMode: false }),
   setPinMode: (pinMode) => set({ pinMode }),
   showEditTips: () => set({ editTips: "show" }),

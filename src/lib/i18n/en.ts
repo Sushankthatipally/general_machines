@@ -362,6 +362,7 @@ export const en = {
 
   // Chat and place search
   "chat.launcher": "Ask about this plot",
+  "chat.launcherNoPlot": "Ask Plotline",
   "chat.title": "Ask about this plot",
   "chat.about": "About {name}",
   "chat.aboutPlot": "About this plot",
