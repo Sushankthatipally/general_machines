@@ -1,6 +1,17 @@
 import { LogoMark } from "../icons";
 import { PERMITS_NOTE, type PermitStage, type PermitStep } from "@/lib/permits";
-import { DISCLAIMER, DISCLAIMER_TH, fmt, statusWord, type Elevation, type Report, type ReportDesign, type SitePlan } from "./data";
+import { formatPerWah, formatTHB } from "@/lib/value/format";
+import {
+  DISCLAIMER,
+  DISCLAIMER_TH,
+  fmt,
+  statusWord,
+  type Elevation,
+  type MoneySummary,
+  type Report,
+  type ReportDesign,
+  type SitePlan,
+} from "./data";
 import { ElevationLegend, ElevationSvg } from "./ElevationSvg";
 import { PlanLegend, SitePlanSvg } from "./SitePlanSvg";
 
@@ -18,6 +29,8 @@ interface Props {
   dateTh: string;
   /** Absolute link back to this plot in the app. */
   appUrl: string;
+  /** Land value and pro forma for the selected design; null when the value data could not be read. */
+  money: MoneySummary | null;
 }
 
 const STAGE: Record<PermitStage, { en: string; th: string }> = {
@@ -54,10 +67,10 @@ function Th({ children }: { children: React.ReactNode }) {
   );
 }
 
-function SectionHead({ n, en, th, lead }: { n: number; en: string; th: string; lead?: string }) {
+function SectionHead({ n, label, en, th, lead }: { n: number; label?: string; en: string; th: string; lead?: string }) {
   return (
     <header className="mb-5 border-b pb-3">
-      <p className="text-[11px] font-semibold tracking-[0.14em] text-primary uppercase">Section {n}</p>
+      <p className="text-[11px] font-semibold tracking-[0.14em] text-primary uppercase">{label ?? `Section ${n}`}</p>
       <h2 className="mt-1 font-heading text-[26px] leading-tight font-extrabold tracking-tight">
         {en} <Th>· {th}</Th>
       </h2>
@@ -66,16 +79,17 @@ function SectionHead({ n, en, th, lead }: { n: number; en: string; th: string; l
   );
 }
 
-export function ReportDocument({ report, views, dateEn, dateTh, appUrl }: Props) {
+export function ReportDocument({ report, views, dateEn, dateTh, appUrl, money }: Props) {
   const best = report.designs.find((d) => d.selected) ?? report.designs[0];
   const cap = report.headlines[0];
   const height = report.headlines[2];
   return (
     <article className="report-paper">
-      <Cover report={report} views={views} dateEn={dateEn} dateTh={dateTh} best={best} cap={cap.value} height={height.value} />
+      <Cover report={report} views={views} dateEn={dateEn} dateTh={dateTh} best={best} cap={cap.value} height={height.value} appUrl={appUrl} />
       <RulesSection report={report} />
       <DesignsSection report={report} views={views} />
       <PermitsSection steps={report.permits} designName={best?.name} />
+      {money && <MoneySection money={money} />}
       <SourcesSection report={report} appUrl={appUrl} />
     </article>
   );
@@ -89,6 +103,7 @@ function Cover({
   best,
   cap,
   height,
+  appUrl,
 }: {
   report: Report;
   views: ReportViews;
@@ -97,6 +112,7 @@ function Cover({
   best?: ReportDesign;
   cap: string;
   height: string;
+  appUrl: string;
 }) {
   const units = best?.stats.find((s) => s.label === "Units" || s.label === "Hotel rooms");
   const facts: { k: string; th: string; v: React.ReactNode }[] = [
@@ -184,8 +200,11 @@ function Cover({
         <div className="rounded-2xl border bg-[oklch(0.99_0.003_95)] p-3">
           <SitePlanSvg plan={views.plan} maxHeight={430} />
         </div>
-        <figcaption className="mt-2">
+        <figcaption className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
           <PlanLegend hasFootprint={views.plan.footprint.length > 0} />
+          <a href={appUrl} className="text-[11px] font-medium text-primary underline underline-offset-2">
+            See it from the street in Plotline
+          </a>
         </figcaption>
       </figure>
 
@@ -444,6 +463,136 @@ function PermitsSection({ steps, designName }: { steps: PermitStep[]; designName
         </p>
       )}
       <p className="mt-3 rounded-xl bg-soon/10 p-3 text-xs">{PERMITS_NOTE}</p>
+    </section>
+  );
+}
+
+function MoneySection({ money }: { money: MoneySummary }) {
+  const { land, proForma: pf } = money;
+  const rows: { label: string; value: string; strong?: boolean }[] = [
+    { label: "Land", value: formatTHB(pf.landCostTHB) },
+    { label: "Transfer fee", value: formatTHB(pf.acquisitionFeesTHB) },
+    { label: "Construction", value: formatTHB(pf.constructionCostTHB) },
+    { label: "Soft costs", value: formatTHB(pf.softCostTHB) },
+    ...(pf.salesCostTHB !== null ? [{ label: "Sales cost", value: formatTHB(pf.salesCostTHB) }] : []),
+    { label: "Total cost", value: formatTHB(pf.totalCostTHB), strong: true },
+    ...(pf.revenueTHB !== null ? [{ label: "Revenue", value: formatTHB(pf.revenueTHB) }] : []),
+    ...(pf.grossMarginTHB !== null
+      ? [
+          {
+            label: "Gross margin",
+            value: `${pf.grossMarginTHB < 0 ? "Loss " : ""}${formatTHB(pf.grossMarginTHB)}${pf.grossMarginPct !== null ? ` (${Math.round(pf.grossMarginPct * 1000) / 10}%)` : ""}`,
+            strong: true,
+          },
+        ]
+      : []),
+    ...(pf.residualLandValueTHB !== null
+      ? [
+          {
+            label: "Residual land value",
+            value: `${formatTHB(pf.residualLandValueTHB)}${pf.residualPerSqWah !== null ? `, ${formatPerWah(pf.residualPerSqWah)}` : ""}`,
+          },
+        ]
+      : []),
+  ];
+  const m = land.marketValueTHB;
+  return (
+    <section className="report-page" aria-labelledby="s3b">
+      <div id="s3b">
+        <SectionHead
+          n={3}
+          label="Section 3b"
+          en="Land and money"
+          th="มูลค่าที่ดินและต้นทุน"
+          lead={`A rough land value and a quick pro forma for the ${money.designName.toLowerCase()} design, at Plotline's default assumptions.`}
+        />
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2 print:grid-cols-2">
+        <div className="min-w-0 rounded-2xl border p-4">
+          <h3 className="text-sm font-semibold">
+            Land value <Th>· มูลค่าที่ดิน</Th>
+          </h3>
+          <p className="mt-0.5 text-xs text-muted-foreground">{fmt(land.plotAreaSqWah)} sq wah</p>
+          <dl className="mt-3 space-y-3">
+            <div>
+              <dt className="text-[11px] text-muted-foreground">
+                Official appraisal <Th>· ราคาประเมินกรมธนารักษ์</Th>
+              </dt>
+              <dd className="font-heading text-[22px] leading-tight font-extrabold tabular-nums">
+                {land.appraisedValueTHB !== null ? formatTHB(land.appraisedValueTHB) : "No rate found"}
+              </dd>
+              {land.appraisalPerSqWah !== null && land.roadUsed && (
+                <p className="text-[11px] text-muted-foreground">
+                  {formatPerWah(land.appraisalPerSqWah)}, {land.roadUsed.nameEn}
+                </p>
+              )}
+            </div>
+            <div>
+              <dt className="text-[11px] text-muted-foreground">
+                Market estimate <Th>· ราคาตลาดโดยประมาณ</Th>
+              </dt>
+              <dd className="font-heading text-[22px] leading-tight font-extrabold tabular-nums">{formatTHB(m.mid)}</dd>
+              <p className="text-[11px] text-muted-foreground">
+                Range {formatTHB(m.low)} to {formatTHB(m.high)}, {land.marketRange.area}
+              </p>
+            </div>
+          </dl>
+          {land.notes.length > 0 && (
+            <ul className="mt-3 space-y-1 text-[11px] text-muted-foreground">
+              {land.notes.map((n) => (
+                <li key={n}>{n}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <div className="min-w-0 rounded-2xl border p-4">
+          <h3 className="text-sm font-semibold">
+            Quick pro forma <Th>· ประมาณการต้นทุนและรายได้</Th>
+          </h3>
+          <dl className="mt-2 divide-y text-xs">
+            {rows.map((r) => (
+              <div key={r.label} className={`flex justify-between gap-3 py-1.5 ${r.strong ? "font-semibold" : ""}`}>
+                <dt className={r.strong ? "" : "text-muted-foreground"}>{r.label}</dt>
+                <dd className="text-right font-heading tabular-nums">{r.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      </div>
+      <div className="mt-4 grid gap-4 sm:grid-cols-2 print:grid-cols-2">
+        <div className="min-w-0">
+          <h3 className="mb-1.5 text-xs font-semibold">Assumptions used</h3>
+          <dl className="space-y-0.5 text-[11px]">
+            {money.basis.map((b) => (
+              <div key={b.label} className="flex justify-between gap-3">
+                <dt className="text-muted-foreground">{b.label}</dt>
+                <dd className="text-right tabular-nums">{b.value}</dd>
+              </div>
+            ))}
+          </dl>
+          {pf.notes.length > 0 && (
+            <ul className="mt-2 space-y-1 text-[11px] text-muted-foreground">
+              {pf.notes.map((n) => (
+                <li key={n}>{n}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <div className="min-w-0">
+          <h3 className="mb-1.5 text-xs font-semibold">Sources</h3>
+          <ul className="space-y-1 text-[11px] text-muted-foreground">
+            {money.sources.map((s) => (
+              <li key={s.id}>
+                <a href={s.url} className="underline decoration-primary/40 underline-offset-2">
+                  {s.title}
+                </a>
+                , {s.publisher}, {s.date}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+      <p className="mt-4 rounded-xl bg-soon/10 p-3 text-xs">{pf.disclaimer} Change the assumptions in Plotline to test your own numbers.</p>
     </section>
   );
 }

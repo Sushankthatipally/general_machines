@@ -6,13 +6,24 @@ import { computeFeasibility } from "@/lib/engine";
 import { decodeInput } from "@/lib/share";
 import type { DesignId } from "@/lib/types";
 import { LogoMark } from "@/components/icons";
-import { buildReport, elevation, mainEdge, sitePlan } from "@/components/report/data";
+import { buildReport, elevation, mainEdge, moneySummary, sitePlan } from "@/components/report/data";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { linesFromGeoJson, type NamedLine } from "@/lib/value/nearby";
+import type { ValueData } from "@/lib/value";
 import { ReportDocument, type ReportViews } from "@/components/report/ReportDocument";
 import { PrintButton } from "@/components/report/PrintButton";
 
 export const metadata: Metadata = { title: "Client report · Plotline", robots: { index: false } };
 
 type Search = Promise<{ [key: string]: string | string[] | undefined }>;
+
+/** The land value file and the road lines from public/data, read on the server. Null data when the file is missing. */
+async function valueData(): Promise<{ data: ValueData | null; lines: NamedLine[] }> {
+  const read = (f: string) => readFile(path.join(process.cwd(), "public", "data", f), "utf8").then((t) => JSON.parse(t));
+  const [data, roads] = await Promise.all([read("land-value.json").catch(() => null), read("roads.geojson").catch(() => null)]);
+  return { data: data as ValueData | null, lines: roads ? linesFromGeoJson(roads as GeoJSON.FeatureCollection) : [] };
+}
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
@@ -93,6 +104,9 @@ export default async function ReportPage({ searchParams }: { searchParams: Searc
     mainRoad: { name: main?.roadName ?? (main ? "the road" : "the front"), widthM: main?.widthM ?? 0 },
   };
 
+  const value = await valueData();
+  const money = value.data ? moneySummary(input, result, selected, value.data, value.lines) : null;
+
   const now = new Date();
   const dateEn = now.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Bangkok" });
   const dateTh = now.toLocaleDateString("th-TH", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Bangkok" });
@@ -105,7 +119,7 @@ export default async function ReportPage({ searchParams }: { searchParams: Searc
   return (
     <main className="py-4 sm:py-6 print:p-0">
       <Toolbar back={back} />
-      <ReportDocument report={report} views={views} dateEn={dateEn} dateTh={dateTh} appUrl={`${proto}://${host}${back}`} />
+      <ReportDocument report={report} views={views} dateEn={dateEn} dateTh={dateTh} appUrl={`${proto}://${host}${back}`} money={money} />
     </main>
   );
 }

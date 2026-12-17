@@ -6,6 +6,8 @@ import { RAI_SQM } from "@/lib/geometry/plotAt";
 import { permitsFor, type PermitStep } from "@/lib/permits";
 import { defaultAssumptions } from "@/lib/rules/evaluate";
 import { USES, ruleById } from "@/lib/rules/y8";
+import { defaultAssumptions as moneyDefaults, landValue, proForma, type LandValue, type ProForma, type ValueData, type ValueSource } from "@/lib/value";
+import { nearbyRoads, type NamedLine } from "@/lib/value/nearby";
 import type {
   Assumptions,
   BuildingTypeId,
@@ -524,3 +526,50 @@ const WIDTH_SOURCE: Record<PlotInput["roads"][number]["widthSource"], string> = 
   "road-class": "estimated from road class",
   manual: "entered by hand",
 };
+
+// ---------------------------------------------------------------------------------------------
+// Land and money: the land value and a quick pro forma for the selected design, at default assumptions.
+
+export interface MoneySummary {
+  land: LandValue;
+  proForma: ProForma;
+  designName: string;
+  /** The default assumptions behind the numbers, in words. */
+  basis: { label: string; value: string }[];
+  sources: ValueSource[];
+}
+
+export function moneySummary(input: PlotInput, result: OkResult, design: Design | undefined, data: ValueData, lines: NamedLine[]): MoneySummary | null {
+  if (!design) return null;
+  const land = landValue(
+    {
+      plotAreaSqm: result.metrics.plotAreaSqm,
+      frontageRoads: input.roads.map((r) => r.roadName).filter((n): n is string => !!n),
+      nearbyRoads: nearbyRoads(input.ring, lines),
+    },
+    data,
+  );
+  const a = moneyDefaults(input.buildingType, data);
+  const pf = proForma(
+    { totalFloorAreaSqm: design.totalFloorAreaSqm, ...(design.sellableSqm !== undefined ? { sellableSqm: design.sellableSqm } : {}) },
+    input.buildingType,
+    { plotAreaSqm: result.metrics.plotAreaSqm, appraisedValueTHB: land.appraisedValueTHB },
+    a,
+    data.fees.transferFeePct,
+  );
+  const pct = (x: number) => `${Math.round(x * 1000) / 10}%`;
+  const basis = [
+    { label: "Land price", value: `฿${fmt(a.marketPerSqWah)} / sq wah (market mid)` },
+    { label: "Construction", value: `฿${fmt(a.constructionPerSqm)} / sqm` },
+    { label: "Soft costs", value: `${pct(a.softCostPct)} of construction` },
+    ...(pf.revenueTHB !== null
+      ? [
+          { label: "Selling price", value: `฿${fmt(a.pricePerSqm)} / sqm sellable` },
+          { label: "Sales cost", value: `${pct(a.salesCostPct)} of sales` },
+          { label: "Target margin", value: `${pct(a.targetMarginPct)} of sales` },
+        ]
+      : []),
+  ];
+  const ids = new Set([...land.sources.map((x) => x.id), ...data.construction[input.buildingType].sourceIds, ...(data.sellingPrice[input.buildingType]?.sourceIds ?? [])]);
+  return { land, proForma: pf, designName: design.name, basis, sources: data.sources.filter((x) => ids.has(x.id)) };
+}
