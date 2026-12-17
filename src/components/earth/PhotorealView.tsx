@@ -3,13 +3,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Box, Focus, Globe, Loader2, X } from "lucide-react";
 import { useFeasibility } from "../use-feasibility";
+import { roadEdgeOf } from "@/lib/ar/model";
 import { googleMapsKey } from "@/lib/earth/key";
 import { earthOrigin } from "@/lib/earth/placement";
 import { contextLabels, tagLabels, type RoadLine, type StationPoint, type XY } from "@/lib/earth/labels";
 import type { Tint } from "@/lib/earth/overlay";
 import type { EarthScene } from "@/lib/earth/scene";
 import { makeFrame, type Frame } from "@/lib/geometry/frame";
-import type { Design, Envelope, LngLat } from "@/lib/types";
+import type { BuildingTypeId, Design, Envelope, LngLat } from "@/lib/types";
 
 const btn =
   "inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-sm transition-colors hover:bg-muted focus-visible:outline-2 disabled:opacity-50";
@@ -31,6 +32,7 @@ export function PhotorealView({ onClose }: PhotorealViewProps) {
   const { input, lastGood, selectedDesign } = useFeasibility();
   const ring = input?.ring ?? [];
   const roadEdges = useMemo(() => (input?.roads ?? []).map((r) => r.edgeIndex), [input]);
+  const roadEdge = useMemo(() => (input ? roadEdgeOf(input.ring, input.roads) : undefined), [input]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -59,6 +61,8 @@ export function PhotorealView({ onClose }: PhotorealViewProps) {
           apiKey={apiKey}
           ring={ring}
           design={selectedDesign}
+          buildingType={input?.buildingType ?? "condo"}
+          roadEdge={roadEdge}
           envelope={selectedDesign && lastGood ? lastGood.envelopes[selectedDesign.regime] : undefined}
           roadEdges={roadEdges}
           onClose={onClose}
@@ -133,12 +137,14 @@ interface CanvasProps {
   apiKey: string;
   ring: LngLat[];
   design: Design | null;
+  buildingType: BuildingTypeId;
+  roadEdge?: [LngLat, LngLat];
   envelope?: Envelope;
   roadEdges: number[];
   onClose: () => void;
 }
 
-function EarthCanvas({ apiKey, ring, design, envelope, roadEdges, onClose }: CanvasProps) {
+function EarthCanvas({ apiKey, ring, design, buildingType, roadEdge, envelope, roadEdges, onClose }: CanvasProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<EarthScene | null>(null);
   const needleRef = useRef<SVGSVGElement>(null);
@@ -147,7 +153,7 @@ function EarthCanvas({ apiKey, ring, design, envelope, roadEdges, onClose }: Can
   const [credits, setCredits] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [showEnvelope, setShowEnvelope] = useState(false);
-  const [tint, setTint] = useState<Tint>("cobalt");
+  const [tint, setTint] = useState<Tint>("natural");
   const [nudge, setNudge] = useState(0);
   const [data, setData] = useState<SiteData | null>(null);
 
@@ -193,8 +199,8 @@ function EarthCanvas({ apiKey, ring, design, envelope, roadEdges, onClose }: Can
 
   useEffect(() => {
     if (!ready) return;
-    sceneRef.current?.setOverlay({ ring, design, envelope: showEnvelope ? envelope : undefined, roadEdges, tint });
-  }, [ready, ring, design, envelope, showEnvelope, roadEdges, tint]);
+    sceneRef.current?.setOverlay({ ring, design, buildingType, envelope: showEnvelope ? envelope : undefined, roadEdges, roadEdge, tint });
+  }, [ready, ring, design, buildingType, envelope, showEnvelope, roadEdges, roadEdge, tint]);
 
   // Roads and stations depend only on where the plot is; the tags follow the design.
   const frame = useMemo(() => makeFrame(ring), [ring]);
@@ -236,7 +242,7 @@ function EarthCanvas({ apiKey, ring, design, envelope, roadEdges, onClose }: Can
             className={btn}
             onClick={() => setTint((t) => (t === "cobalt" ? "natural" : "cobalt"))}
             aria-label={`Building colour: ${tint}. Switch to ${tint === "cobalt" ? "natural" : "cobalt"}`}
-            title="Cobalt matches the map; natural sits in with the photo city"
+            title="Natural shows the building as designed; cobalt matches the map"
           >
             <span
               aria-hidden="true"
