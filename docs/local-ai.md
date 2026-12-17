@@ -5,6 +5,8 @@ Two experiments, both run on the laptop with no cloud model:
 1. An open LLM answers the Plotline chat questions, scored on the same eval set as the live chat.
 2. An open diffusion model turns a Plotline Map 3D capture into a photoreal concept image while keeping the massing.
 
+These models are tested locally with real results and are not deployed. The production server (an EC2 instance) has only 412 MB of RAM, far too little to hold either model. The live site keeps its cloud chat model and the rules-only answers.
+
 Hardware: MacBook Pro, Apple M1 Pro, 16 GB unified memory, macOS 27. Everything runs on the Apple GPU (MLX for the LLM, PyTorch MPS for diffusion). All Python packages, models, caches and the headless browser live inside `local-ai/` (gitignored), nothing global.
 
 ## 1. Local LLM as the chat model
@@ -58,7 +60,7 @@ Model load 5 s, then under 2 s per image after one warm-up. GPU memory 4.7 GB. S
 
 ## Why this is not on the production server, and how it would be served
 
-The live site runs on a small arm64 instance with about 412 MB of RAM. The LLM alone needs 2.3 GB of weights plus several GB of KV cache for our 10k-token prompt, and the diffusion step needs 4.7 GB of GPU memory. Neither fits, and on CPU only they would take minutes per answer.
+The live site runs on a small arm64 EC2 instance with only 412 MB of RAM. The LLM alone needs 2.3 GB of weights plus several GB of KV cache for our 10k-token prompt, and the diffusion step needs 4.7 GB of GPU memory. Neither fits, and on CPU only they would take minutes per answer.
 
 To serve them:
 - One GPU box (a single 24 GB card such as an L4 or A10G holds both). The LLM behind an OpenAI style server (vLLM or llama.cpp) so the chat route only swaps its base URL; prefix caching keeps follow-up questions on the same plot fast.
