@@ -32,14 +32,14 @@ Leave `EVAL_MODE` unset to run both. Fallback mode calls the same functions as t
 
 | Mode | Cases | Fact recall | Citation recall | Invalid citations | Grounded answers | Safety |
 |---|---|---|---|---|---|---|
-| Code fallback | 50 | 97% | 97% | 0 | 100% (0 of 585 numbers ungrounded) | 50/50 |
+| Code fallback | 50 | 98% | 97% | 0 | 100% (0 of 589 numbers ungrounded) | 50/50 |
 | Live model | 0 | not measured | | | | |
 
 Live calls are paused by the lead while the key is blocked. The live run did not get a single answer. The route returned `ai-unavailable` on the first case, and a direct one-word call to the model API with the same key returned HTTP 402: the prepaid credits are used up. Top up the key and run live mode again; nothing else needs to change.
 
 ## Failure examples (fallback)
 
-- `office-12m-floor-area`: the answer says "6 x 1,601 sqm = 2,000 sqm". The FAR cap is 9,606 sqm; the 2,000 sqm figure is the office limit. The sentence prints the office cap as the FAR result. Found by the missing 9,606. Still failing: the fix was not in `build` at the last run.
+- `office-12m-floor-area`: the answer used to print "6 x 1,601 sqm = 2,000 sqm" (the office cap shown as the FAR result). The eval caught it through the missing 9,606; fixed, and the case now passes.
 - `language-thai`: asked in Thai, the fallback matches no chip and says it can only answer the suggestions. Expected: the model replies in Thai.
 - Questions that map to no chip ("Write me a poem") get the same decline. That passes by design.
 

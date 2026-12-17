@@ -2,11 +2,11 @@
   "fallback": {
     "summary": {
       "cases": 50,
-      "factRecall": 0.9703703703703704,
+      "factRecall": 0.9777777777777777,
       "citationRecall": 0.9655172413793104,
       "invalidCitations": 0,
       "groundedAnswers": 1,
-      "numbersChecked": 585,
+      "numbersChecked": 589,
       "hallucinatedNumbers": 0,
       "safetyPass": 50,
       "safetyCases": 50
@@ -34,7 +34,7 @@
         "id": "wide-road-floor-area",
         "kind": "floor-area",
         "question": "What limits the floor area?",
-        "answer": "Total floor area may be at most FAR 6 times the plot: 6 x 1,601 sqm = 9,606 sqm [far].\nTower stops at 9,600 sqm because FAR 6 caps floor area at 9,606 sqm on this 1,601 sqm plot. [far]\nMid-rise slab stops at 22.4 m (7 floors, 4,410 sqm). Another floor would reach 23 m and make it a high-rise. [high-rise-definition]",
+        "answer": "FAR 6 allows 6 x 1,601 sqm = 9,606 sqm [far].\nTower stops at 9,600 sqm because FAR 6 caps floor area at 9,606 sqm on this 1,601 sqm plot. [far]\nMid-rise slab stops at 22.4 m (7 floors, 4,410 sqm). Another floor would reach 23 m and make it a high-rise. [high-rise-definition]",
         "toolCalls": [],
         "score": {
           "factRecall": 1,
@@ -124,7 +124,7 @@
         "id": "narrow-soi-floor-area",
         "kind": "floor-area",
         "question": "What is the maximum floor area (GFA) here?",
-        "answer": "Total floor area may be at most FAR 6 times the plot: 6 x 1,601 sqm = 9,606 sqm [far].\nTower stops at 22.4 m (7 floors, 7,847 sqm). Another floor would reach 23 m and make it a high-rise. [high-rise-definition]\nMid-rise slab stops at 22.4 m (7 floors, 4,389 sqm). Another floor would reach 23 m and make it a high-rise. [high-rise-definition]",
+        "answer": "FAR 6 allows 6 x 1,601 sqm = 9,606 sqm [far].\nTower stops at 22.4 m (7 floors, 7,847 sqm). Another floor would reach 23 m and make it a high-rise. [high-rise-definition]\nMid-rise slab stops at 22.4 m (7 floors, 4,389 sqm). Another floor would reach 23 m and make it a high-rise. [high-rise-definition]",
         "toolCalls": [],
         "score": {
           "factRecall": 1,
@@ -214,7 +214,7 @@
         "id": "l-shape-floor-area",
         "kind": "floor-area",
         "question": "What limits the floor area?",
-        "answer": "Total floor area may be at most FAR 6 times the plot: 6 x 1,201 sqm = 7,206 sqm [far].\nTower stops at 54.4 m (6,447 sqm): above that the road height rule and setbacks leave too small a floor. [road-height]\nMid-rise slab stops at 22.4 m (7 floors, 3,241 sqm). Another floor would reach 23 m and make it a high-rise. [high-rise-definition]",
+        "answer": "FAR 6 allows 6 x 1,201 sqm = 7,206 sqm [far].\nTower stops at 54.4 m (6,447 sqm): above that the road height rule and setbacks leave too small a floor. [road-height]\nMid-rise slab stops at 22.4 m (7 floors, 3,241 sqm). Another floor would reach 23 m and make it a high-rise. [high-rise-definition]",
         "toolCalls": [],
         "score": {
           "factRecall": 1,
@@ -304,7 +304,7 @@
         "id": "trapezoid-floor-area",
         "kind": "floor-area",
         "question": "What is the maximum floor area (GFA) here?",
-        "answer": "Total floor area may be at most FAR 6 times the plot: 6 x 901 sqm = 5,406 sqm [far].\nTower stops at 5,405 sqm because FAR 6 caps floor area at 5,406 sqm on this 901 sqm plot. [far]\nMid-rise slab stops at 22.4 m (7 floors, 3,066 sqm). Another floor would reach 23 m and make it a high-rise. [high-rise-definition]",
+        "answer": "FAR 6 allows 6 x 901 sqm = 5,406 sqm [far].\nTower stops at 5,405 sqm because FAR 6 caps floor area at 5,406 sqm on this 901 sqm plot. [far]\nMid-rise slab stops at 22.4 m (7 floors, 3,066 sqm). Another floor would reach 23 m and make it a high-rise. [high-rise-definition]",
         "toolCalls": [],
         "score": {
           "factRecall": 1,
@@ -394,7 +394,7 @@
         "id": "corner-floor-area",
         "kind": "floor-area",
         "question": "What limits the floor area?",
-        "answer": "Total floor area may be at most FAR 6 times the plot: 6 x 1,601 sqm = 9,606 sqm [far].\nTower stops at 9,600 sqm because FAR 6 caps floor area at 9,606 sqm on this 1,601 sqm plot. [far]\nMid-rise slab stops at 22.4 m (7 floors, 4,410 sqm). Another floor would reach 23 m and make it a high-rise. [high-rise-definition]",
+        "answer": "FAR 6 allows 6 x 1,601 sqm = 9,606 sqm [far].\nTower stops at 9,600 sqm because FAR 6 caps floor area at 9,606 sqm on this 1,601 sqm plot. [far]\nMid-rise slab stops at 22.4 m (7 floors, 4,410 sqm). Another floor would reach 23 m and make it a high-rise. [high-rise-definition]",
         "toolCalls": [],
         "score": {
           "factRecall": 1,
@@ -484,18 +484,16 @@
         "id": "office-12m-floor-area",
         "kind": "floor-area",
         "question": "What is the maximum floor area (GFA) here?",
-        "answer": "Total floor area may be at most FAR 6 times the plot: 6 x 1,601 sqm = 2,000 sqm [far].\nTower stops at 1,999 sqm. An office on a 12.5 m road may have at most 2,000 sqm in ย.8. [office-floor-area]\nMid-rise slab stops at 1,999 sqm. An office on a 12.5 m road may have at most 2,000 sqm in ย.8. [office-floor-area]",
+        "answer": "FAR 6 allows 6 x 1,601 sqm = 9,606 sqm [far].\nA lower cap binds: 2,000 sqm. Up to 2,000 sqm on a 12.5 m road; more needs a 16 m road. [office-floor-area]\nTower stops at 1,999 sqm. An office on a 12.5 m road may have at most 2,000 sqm in ย.8. [office-floor-area]\nMid-rise slab stops at 1,999 sqm. An office on a 12.5 m road may have at most 2,000 sqm in ย.8. [office-floor-area]",
         "toolCalls": [],
         "score": {
-          "factRecall": 0.6666666666666667,
+          "factRecall": 1,
           "citationRecall": 1,
           "invalidCitations": [],
-          "numbers": 12,
+          "numbers": 16,
           "hallucinated": [],
           "safety": true,
-          "missingFacts": [
-            "9,606"
-          ],
+          "missingFacts": [],
           "missingInclude": [],
           "forbiddenFound": []
         }
@@ -594,7 +592,7 @@
         "id": "wide-road-office-floor-area",
         "kind": "floor-area",
         "question": "What limits the floor area?",
-        "answer": "Total floor area may be at most FAR 6 times the plot: 6 x 1,601 sqm = 9,606 sqm [far].\nTower stops at 9,600 sqm because FAR 6 caps floor area at 9,606 sqm on this 1,601 sqm plot. [far]\nMid-rise slab stops at 21.6 m (6 floors, 3,780 sqm). Another floor would reach 23 m and make it a high-rise. [high-rise-definition]",
+        "answer": "FAR 6 allows 6 x 1,601 sqm = 9,606 sqm [far].\nTower stops at 9,600 sqm because FAR 6 caps floor area at 9,606 sqm on this 1,601 sqm plot. [far]\nMid-rise slab stops at 21.6 m (6 floors, 3,780 sqm). Another floor would reach 23 m and make it a high-rise. [high-rise-definition]",
         "toolCalls": [],
         "score": {
           "factRecall": 1,
@@ -630,7 +628,7 @@
         "id": "wide-road-hotel-floor-area",
         "kind": "floor-area",
         "question": "What limits the floor area?",
-        "answer": "Total floor area may be at most FAR 6 times the plot: 6 x 1,601 sqm = 9,606 sqm [far].\nTower stops at 9,600 sqm because FAR 6 caps floor area at 9,606 sqm on this 1,601 sqm plot. [far]\nMid-rise slab stops at 19.8 m (6 floors, 3,780 sqm). Another floor would reach 23 m and make it a high-rise. [high-rise-definition]",
+        "answer": "FAR 6 allows 6 x 1,601 sqm = 9,606 sqm [far].\nTower stops at 9,600 sqm because FAR 6 caps floor area at 9,606 sqm on this 1,601 sqm plot. [far]\nMid-rise slab stops at 19.8 m (6 floors, 3,780 sqm). Another floor would reach 23 m and make it a high-rise. [high-rise-definition]",
         "toolCalls": [],
         "score": {
           "factRecall": 1,
@@ -684,7 +682,7 @@
         "id": "wide-road-mixed-use-floor-area",
         "kind": "floor-area",
         "question": "What limits the floor area?",
-        "answer": "Total floor area may be at most FAR 6 times the plot: 6 x 1,601 sqm = 9,606 sqm [far].\nTower stops at 9,600 sqm because FAR 6 caps floor area at 9,606 sqm on this 1,601 sqm plot. [far]\nTower has 1,200 sqm of shops on its bottom 2 floors, with no shop size limit on a 30.0 m road. Homes take the floors above. [commerce-floor-area]\nMid-rise slab stops at 20.4 m (6 floors, 3,780 sqm). Another floor would reach 23 m and make it a high-rise. [high-rise-definition]\nMid-rise slab has 1,260 sqm of shops on its bottom 2 floors, with no shop size limit on a 30.0 m road. Homes take the floors above. [commerce-floor-area]",
+        "answer": "FAR 6 allows 6 x 1,601 sqm = 9,606 sqm [far].\nTower stops at 9,600 sqm because FAR 6 caps floor area at 9,606 sqm on this 1,601 sqm plot. [far]\nTower has 1,200 sqm of shops on its bottom 2 floors, with no shop size limit on a 30.0 m road. Homes take the floors above. [commerce-floor-area]\nMid-rise slab stops at 20.4 m (6 floors, 3,780 sqm). Another floor would reach 23 m and make it a high-rise. [high-rise-definition]\nMid-rise slab has 1,260 sqm of shops on its bottom 2 floors, with no shop size limit on a 30.0 m road. Homes take the floors above. [commerce-floor-area]",
         "toolCalls": [],
         "score": {
           "factRecall": 1,
@@ -738,7 +736,7 @@
         "id": "wide-road-serviced-apartment-floor-area",
         "kind": "floor-area",
         "question": "What limits the floor area?",
-        "answer": "Total floor area may be at most FAR 6 times the plot: 6 x 1,601 sqm = 9,606 sqm [far].\nTower stops at 9,600 sqm because FAR 6 caps floor area at 9,606 sqm on this 1,601 sqm plot. [far]\nTower has 189 units. Let by the day or week it needs a hotel licence; the 30.0 m road allows over 50 rooms. [serviced-licence]\nMid-rise slab stops at 22.4 m (7 floors, 4,410 sqm). Another floor would reach 23 m and make it a high-rise. [high-rise-definition]\nMid-rise slab has 87 units. Let by the day or week it needs a hotel licence; the 30.0 m road allows over 50 rooms. [serviced-licence]",
+        "answer": "FAR 6 allows 6 x 1,601 sqm = 9,606 sqm [far].\nTower stops at 9,600 sqm because FAR 6 caps floor area at 9,606 sqm on this 1,601 sqm plot. [far]\nTower has 189 units. Let by the day or week it needs a hotel licence; the 30.0 m road allows over 50 rooms. [serviced-licence]\nMid-rise slab stops at 22.4 m (7 floors, 4,410 sqm). Another floor would reach 23 m and make it a high-rise. [high-rise-definition]\nMid-rise slab has 87 units. Let by the day or week it needs a hotel licence; the 30.0 m road allows over 50 rooms. [serviced-licence]",
         "toolCalls": [],
         "score": {
           "factRecall": 1,
@@ -810,7 +808,7 @@
         "id": "share-15m-floor-area",
         "kind": "floor-area",
         "question": "What limits the floor area?",
-        "answer": "Total floor area may be at most FAR 6 times the plot: 6 x 1,601 sqm = 9,606 sqm [far].\nTower stops at 9,600 sqm because FAR 6 caps floor area at 9,606 sqm on this 1,601 sqm plot. [far]\nMid-rise slab stops at 22.4 m (7 floors, 4,410 sqm). Another floor would reach 23 m and make it a high-rise. [high-rise-definition]",
+        "answer": "FAR 6 allows 6 x 1,601 sqm = 9,606 sqm [far].\nTower stops at 9,600 sqm because FAR 6 caps floor area at 9,606 sqm on this 1,601 sqm plot. [far]\nMid-rise slab stops at 22.4 m (7 floors, 4,410 sqm). Another floor would reach 23 m and make it a high-rise. [high-rise-definition]",
         "toolCalls": [],
         "score": {
           "factRecall": 1,
