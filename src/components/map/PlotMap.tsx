@@ -421,6 +421,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
         ringFromDrawRef.current = newRing;
         const s = useStore.getState();
         s.setRing(newRing);
+        s.markNewPlot();
         const pick = prePickRoad(roadsNearEdges(map, newRing, demoRoadsRef.current));
         s.setRoads(pick ? [pick] : []);
         s.setMode("editing");

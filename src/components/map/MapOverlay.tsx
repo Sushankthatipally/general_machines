@@ -30,6 +30,7 @@ export function loadSample() {
   const s = useStore.getState();
   s.setRing(SAMPLE_PLOT);
   s.setRoads([SAMPLE_ROAD]);
+  s.markNewPlot();
   s.setMode("editing");
   s.requestCamera("reset");
   toast.success("Sample plot loaded", { description: "45 x 40 m on Nakhon Chai Si Road, zone ย.8." });

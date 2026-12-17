@@ -3,6 +3,7 @@
 import { create } from "zustand";
 import type { Assumptions, BuildingTypeId, DesignId, LngLat, PlotInput, RoadEdge, RuleId, WidthSource } from "./types";
 import { plotAt } from "./geometry/plotAt";
+import type { UseSuggestion } from "./suggest";
 import { nearestRoad } from "./roadsNearby";
 
 export interface MakePlotOptions {
@@ -109,6 +110,18 @@ interface State {
   setRoads: (roads: RoadEdgeDraft[]) => void;
   setRoadWidth: (edgeIndex: number, widthM: number | null) => void;
   setBuildingType: (t: BuildingTypeId) => void;
+  /** A type picked by the user (the dropdown, "Use this"): never overridden by the best-fit default. */
+  chooseBuildingType: (t: BuildingTypeId) => void;
+  /** True once the user (or a shared link) has set the type for this plot. */
+  typeChosenByUser: boolean;
+  /** A new plot is waiting for its best-fit type (applied once, when the type results are in). */
+  autoTypePending: boolean;
+  /** Called when a new plot appears (drawn, sample, made at a pin): the type may default to the best fit. */
+  markNewPlot: () => void;
+  settleAutoType: () => void;
+  /** Every type's result on this plot, best first (from suggestUses), shared by the picker and the advice. */
+  typeResults: UseSuggestion[] | null;
+  setTypeResults: (r: UseSuggestion[] | null) => void;
   toggleRule: (id: RuleId) => void;
   enableAllRules: () => void;
   setAssumption: <K extends keyof Assumptions>(key: K, value: Assumptions[K] | undefined) => void;
@@ -192,6 +205,13 @@ export const useStore = create<State>()((set, get) => ({
       roads: s.roads.map((r) => (r.edgeIndex === edgeIndex ? { ...r, widthM, widthSource: "manual" } : r)),
     })),
   setBuildingType: (buildingType) => set({ buildingType }),
+  chooseBuildingType: (buildingType) => set({ buildingType, typeChosenByUser: true, autoTypePending: false }),
+  typeChosenByUser: false,
+  autoTypePending: false,
+  markNewPlot: () => set({ typeChosenByUser: false, autoTypePending: true }),
+  settleAutoType: () => set({ autoTypePending: false }),
+  typeResults: null,
+  setTypeResults: (typeResults) => set({ typeResults }),
   toggleRule: (id) =>
     set((s) => ({
       disabledRules: s.disabledRules.includes(id) ? s.disabledRules.filter((r) => r !== id) : [...s.disabledRules, id],
@@ -230,6 +250,7 @@ export const useStore = create<State>()((set, get) => ({
     const ring = made.ring.map(([x, y]) => [round7(x), round7(y)] as LngLat);
     // An unnamed road still reads as a road ("Unnamed soi (6 m)"), not as "Edge 1".
     const roads = made.roads.map((r) => ({ ...r, roadName: r.roadName ?? `Unnamed soi (${r.widthM} m)` }));
+    if (!buildingType) get().markNewPlot();
     get().applyInputs({ ring, roads, ...(buildingType ? { buildingType } : {}) });
     set({ pin: null, selectedDesignId: null });
     return { ok: true, ...(road?.roadName ? { roadName: road.roadName } : {}), ...(road ? { roadWidthM: road.widthM } : {}) };
@@ -260,7 +281,12 @@ export const useStore = create<State>()((set, get) => ({
       } else if (partial.ring && partial.ring.length !== s.ring.length) {
         next.roads = s.roads.filter((r) => onRing(r.edgeIndex));
       }
-      if (partial.buildingType) next.buildingType = partial.buildingType;
+      if (partial.buildingType) {
+        // A link or a caller that names the type has chosen it; the best-fit default stays out of the way.
+        next.buildingType = partial.buildingType;
+        next.typeChosenByUser = true;
+        next.autoTypePending = false;
+      }
       if (partial.disabledRules) next.disabledRules = [...partial.disabledRules];
       if (partial.assumptions) next.assumptions = { ...s.assumptions, ...partial.assumptions };
       return next;

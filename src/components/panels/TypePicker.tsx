@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { BedDouble, Briefcase, Building2, Check, ChevronDown, KeyRound, Store, type LucideIcon } from "lucide-react";
+import { toast } from "sonner";
 import { useStore } from "@/lib/store";
 import { suggestUses, type UseSuggestion } from "@/lib/suggest";
 import type { BuildingTypeId } from "@/lib/types";
@@ -35,7 +36,7 @@ const SETTLE_MS = 400;
  * The engine's result for every type on this plot. Five engine runs, so it waits until the plot
  * has settled and never runs while a corner is dragged; switching type reuses it.
  */
-function useTypeResults(): Map<BuildingTypeId, UseSuggestion> | null {
+function useTypeResults(): UseSuggestion[] | null {
   const { input } = useFeasibility();
   const [settled, setSettled] = useState(input);
   useEffect(() => {
@@ -49,8 +50,7 @@ function useTypeResults(): Map<BuildingTypeId, UseSuggestion> | null {
   return useMemo(() => {
     if (!ring || !roads || !disabledRules || !assumptions) return null;
     try {
-      const list = suggestUses({ ring, roads, disabledRules, assumptions, buildingType: "condo" });
-      return new Map(list.map((s) => [s.buildingType, s]));
+      return suggestUses({ ring, roads, disabledRules, assumptions, buildingType: "condo" });
     } catch (err) {
       console.error("Type results failed", err);
       return null;
@@ -58,11 +58,69 @@ function useTypeResults(): Map<BuildingTypeId, UseSuggestion> | null {
   }, [ring, roads, disabledRules, assumptions]);
 }
 
+/** How close (share of floor area) the current type must be to the top one to stay the best fit. */
+const KEEP_CURRENT_WITHIN = 0.03;
+
+/** The best fit: the passing type with the most floor area, or the current type when it is within 3% of it. */
+export function bestFit(list: UseSuggestion[] | null, current: BuildingTypeId): UseSuggestion | null {
+  const passing = (list ?? []).filter((s) => s.passes);
+  if (passing.length === 0) return null;
+  const top = passing.reduce((a, b) => (b.floorAreaSqm > a.floorAreaSqm ? b : a));
+  const mine = passing.find((s) => s.buildingType === current);
+  return mine && mine.floorAreaSqm >= top.floorAreaSqm * (1 - KEEP_CURRENT_WITHIN) ? mine : top;
+}
+
+/**
+ * Runs once for the whole app (the picker is not always mounted on phones): shares every type's
+ * result through the store, and gives a new plot the best-fit type unless the user chose one.
+ */
+export function TypeAdvisor() {
+  const list = useTypeResults();
+  const setTypeResults = useStore((s) => s.setTypeResults);
+  useEffect(() => {
+    setTypeResults(list);
+    const s = useStore.getState();
+    if (!list || !s.autoTypePending) return;
+    s.settleAutoType();
+    if (s.typeChosenByUser) return;
+    const best = bestFit(list, s.buildingType);
+    if (!best || best.buildingType === s.buildingType) return;
+    s.setBuildingType(best.buildingType);
+    const label = OPTIONS.find((o) => o.id === best.buildingType)?.label ?? best.label;
+    toast.success(`Set to ${label}, the best fit for this plot.`, { description: "Change it any time." });
+  }, [list, setTypeResults]);
+  return null;
+}
+
 /** "16 floors, 212 units", "5 floors, 50 rooms" or "4 floors, 1,999 sqm". */
 function resultLine(s: UseSuggestion | undefined): string | null {
   if (!s || !s.floors) return null;
   const size = s.count && s.countLabel ? `${fmt(s.count)} ${s.countLabel}` : `${fmt(s.floorAreaSqm)} sqm`;
   return `${s.floors} floors, ${size}`;
+}
+
+/** "Best fit for this plot: Condo, 16 floors, 212 units", with "Use this" when it is not the current type. */
+function BestFitLine({ best, current, onUse }: { best: UseSuggestion; current: BuildingTypeId; onUse: () => void }) {
+  const label = OPTIONS.find((o) => o.id === best.buildingType)?.label ?? best.label;
+  const line = resultLine(best);
+  if (best.buildingType === current) {
+    return (
+      <p className="mt-2 flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
+        <Check size={13} aria-hidden="true" className="text-[color:var(--good)]" /> The best fit for this plot.
+      </p>
+    );
+  }
+  return (
+    <p className="mt-2 flex items-center gap-2 px-1 text-xs text-muted-foreground">
+      <span className="min-w-0 flex-1">
+        Best fit for this plot: <span className="font-medium text-foreground">{label}</span>
+        {line ? `, ${line}` : ""}
+      </span>
+      <button type="button" onClick={onUse} className="shrink-0 rounded-full bg-primary/10 px-2.5 py-1 font-medium text-primary transition-colors hover:bg-primary/15">
+        Use this
+      </button>
+    </p>
+  );
 }
 
 function reasonOf(s: UseSuggestion): string {
@@ -83,8 +141,10 @@ function IconTile({ icon: Icon, size = "md" }: { icon: LucideIcon; size?: "md" |
 /** Building type as a dropdown: each type shows what it would give on this plot. A bottom sheet on phones. */
 export function TypePicker() {
   const buildingType = useStore((s) => s.buildingType);
-  const setBuildingType = useStore((s) => s.setBuildingType);
-  const results = useTypeResults();
+  const setBuildingType = useStore((s) => s.chooseBuildingType);
+  const typeList = useStore((s) => s.typeResults);
+  const results = useMemo(() => (typeList ? new Map(typeList.map((x) => [x.buildingType, x])) : null), [typeList]);
+  const best = bestFit(typeList, buildingType);
   const mobile = useMedia(MOBILE_QUERY);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -198,6 +258,9 @@ export function TypePicker() {
               <span className={`flex items-center gap-1.5 text-sm ${selected ? "font-semibold" : "font-medium"}`}>
                 <span className="truncate">{o.label}</span>
                 {selected && <Check size={15} strokeWidth={2.4} aria-hidden="true" className="shrink-0 text-primary" />}
+                {best?.buildingType === o.id && (
+                  <span className="shrink-0 rounded-full bg-primary/12 px-1.5 py-px text-[10px] font-semibold text-primary">Best fit</span>
+                )}
               </span>
               <span lang="th" className="block truncate text-[11px] leading-4 text-muted-foreground">
                 {o.th}
@@ -242,6 +305,8 @@ export function TypePicker() {
           className={`mr-1 shrink-0 text-muted-foreground transition-transform duration-200 ${open ? "rotate-180" : ""}`}
         />
       </button>
+
+      {best && <BestFitLine best={best} current={buildingType} onUse={() => setBuildingType(best.buildingType)} />}
 
       {mobile ? (
         typeof document !== "undefined" &&
