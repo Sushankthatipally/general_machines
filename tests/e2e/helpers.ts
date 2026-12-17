@@ -19,7 +19,7 @@ export function watchErrors(page: Page): string[] {
   page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
   // Name the rate-limited files, so a dead page can be traced to the one that was refused.
   page.on("response", (r) => {
-    if (r.status() === 429) console.log(`429 from ${r.url()}`);
+    if (r.status() === 429 || r.status() >= 500) console.log(`${r.status()} from ${r.url()}`);
   });
   return errors;
 }
