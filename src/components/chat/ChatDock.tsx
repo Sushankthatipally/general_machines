@@ -2,6 +2,7 @@
 
 import { useChat } from "@ai-sdk/react";
 import { MessageCircle, SendHorizontal, X } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { fallbackAnswer, matchChip, suggestionChips, type ChipId } from "@/lib/chat/fallback";
 import { MAX_INPUT_CHARS } from "@/lib/chat/request";
@@ -10,13 +11,12 @@ import { changeToPartial, type InputChange } from "@/lib/chat/what-if";
 import { computeFeasibility } from "@/lib/engine";
 import { useStore } from "@/lib/store";
 import type { PlotInput } from "@/lib/types";
+import { EASE } from "../motion";
 import { useFeasibility } from "../use-feasibility";
 import { ChatText } from "./ChatText";
 
 const NOT_ADVICE = "Explains the rules this tool applies. Not legal advice or approval.";
 const NO_AI = "AI is unavailable right now. The suggestions still work, answered straight from the engine.";
-
-type ApplyInputs = (partial: Partial<PlotInput>) => void;
 
 let localId = 0;
 const nextId = () => `local-${++localId}`;
@@ -67,95 +67,114 @@ function Dock() {
     setText("");
   }
 
-  if (!open) {
-    return (
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="fixed right-4 bottom-4 z-30 flex items-center gap-2 rounded-full bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground shadow-lg transition-transform hover:scale-[1.03] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-      >
-        <MessageCircle className="size-4" aria-hidden />
-        Ask about this plot
-      </button>
-    );
-  }
-
+  // Reduced motion is handled app-wide by MotionConfig: movement is dropped, fades stay.
   return (
-    <section
-      aria-label="Chat about this plot"
-      className="fixed right-4 bottom-4 z-30 flex max-h-[min(640px,80vh)] w-[min(400px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border bg-card shadow-2xl"
-    >
-      <header className="flex items-center justify-between border-b px-4 py-2.5">
-        <p className="text-sm font-semibold">Ask about this plot</p>
-        <button
+    <AnimatePresence initial={false} mode="wait">
+      {!open ? (
+        <motion.button
+          key="launcher"
           type="button"
-          onClick={() => setOpen(false)}
-          aria-label="Close chat"
-          className="rounded-full p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+          onClick={() => setOpen(true)}
+          initial={{ opacity: 0, scale: 0.9 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0.9 }}
+          transition={{ duration: 0.15, ease: EASE }}
+          className="fixed right-4 bottom-4 z-30 flex items-center gap-2 rounded-full bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground shadow-lg hover:brightness-110 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
         >
-          <X className="size-4" aria-hidden />
-        </button>
-      </header>
-
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3 text-sm" aria-live="polite">
-        {!input && <p className="text-muted-foreground">Draw a plot first. Then ask why a limit applies, or what changes if the road were wider.</p>}
-        {input && messages.length === 0 && (
-          <p className="text-muted-foreground">Ask about the rules and numbers for this plot. Answers cite the rule they come from.</p>
-        )}
-        {messages.map((m) => (
-          <Message key={m.id} message={m} input={input} />
-        ))}
-        {busy && <p className="text-muted-foreground">Thinking...</p>}
-        {aiOff && <p className="rounded-xl bg-muted px-3 py-2 text-xs text-muted-foreground">{NO_AI}</p>}
-        <div ref={endRef} />
-      </div>
-
-      {input && (
-        <div className="flex flex-wrap gap-1.5 border-t px-4 pt-2.5">
-          {suggestionChips(input).map((c) => (
+          <MessageCircle className="size-4" aria-hidden />
+          Ask about this plot
+        </motion.button>
+      ) : (
+        <motion.section
+          key="panel"
+          aria-label="Chat about this plot"
+          initial={{ opacity: 0, y: 16, scale: 0.98 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: 12, scale: 0.98 }}
+          transition={{ duration: 0.2, ease: EASE }}
+          style={{ transformOrigin: "bottom right" }}
+          className="fixed right-4 bottom-4 z-30 flex max-h-[min(640px,80vh)] w-[min(400px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border bg-card shadow-2xl"
+        >
+          <header className="flex items-center justify-between border-b px-4 py-2.5">
+            <p className="text-sm font-semibold">Ask about this plot</p>
             <button
-              key={c.id}
               type="button"
-              disabled={busy}
-              onClick={() => ask(c.label, c.id)}
-              className="rounded-full border bg-background px-2.5 py-1 text-xs hover:bg-muted disabled:opacity-50"
+              onClick={() => setOpen(false)}
+              aria-label="Close chat"
+              className="rounded-full p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
             >
-              {c.label}
+              <X className="size-4" aria-hidden />
             </button>
-          ))}
-        </div>
-      )}
+          </header>
 
-      <form
-        className="flex items-center gap-2 px-4 py-2.5"
-        onSubmit={(e) => {
-          e.preventDefault();
-          ask(text);
-        }}
-      >
-        <label htmlFor="chat-q" className="sr-only">
-          Your question
-        </label>
-        <input
-          id="chat-q"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          maxLength={MAX_INPUT_CHARS}
-          disabled={!input}
-          placeholder={input ? "Why can't I build higher?" : "Draw a plot first"}
-          className="min-w-0 flex-1 rounded-full border bg-background px-3 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        />
-        <button
-          type="submit"
-          disabled={!input || busy || !text.trim()}
-          aria-label="Send"
-          className="rounded-full bg-primary p-2 text-primary-foreground disabled:opacity-40"
-        >
-          <SendHorizontal className="size-4" aria-hidden />
-        </button>
-      </form>
-      <p className="border-t bg-muted/60 px-4 py-1.5 text-[11px] text-muted-foreground">{NOT_ADVICE}</p>
-    </section>
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3 text-sm" aria-live="polite">
+            {!input && <p className="text-muted-foreground">Draw a plot first. Then ask why a limit applies, or what changes if the road were wider.</p>}
+            {input && messages.length === 0 && (
+              <p className="text-muted-foreground">Ask about the rules and numbers for this plot. Answers cite the rule they come from.</p>
+            )}
+            {messages.map((m) => (
+              <motion.div
+                key={m.id}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.18, ease: EASE }}
+              >
+                <Message message={m} input={input} />
+              </motion.div>
+            ))}
+            {busy && <p className="text-muted-foreground">Thinking...</p>}
+            {aiOff && <p className="rounded-xl bg-muted px-3 py-2 text-xs text-muted-foreground">{NO_AI}</p>}
+            <div ref={endRef} />
+          </div>
+
+          {input && (
+            <div className="flex flex-wrap gap-1.5 border-t px-4 pt-2.5">
+              {suggestionChips(input).map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => ask(c.label, c.id)}
+                  className="rounded-full border bg-background px-2.5 py-1 text-xs hover:bg-muted disabled:opacity-50"
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <form
+            className="flex items-center gap-2 px-4 py-2.5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              ask(text);
+            }}
+          >
+            <label htmlFor="chat-q" className="sr-only">
+              Your question
+            </label>
+            <input
+              id="chat-q"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              maxLength={MAX_INPUT_CHARS}
+              disabled={!input}
+              placeholder={input ? "Why can't I build higher?" : "Draw a plot first"}
+              className="min-w-0 flex-1 rounded-full border bg-background px-3 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+            <button
+              type="submit"
+              disabled={!input || busy || !text.trim()}
+              aria-label="Send"
+              className="rounded-full bg-primary p-2 text-primary-foreground disabled:opacity-40"
+            >
+              <SendHorizontal className="size-4" aria-hidden />
+            </button>
+          </form>
+          <p className="border-t bg-muted/60 px-4 py-1.5 text-[11px] text-muted-foreground">{NOT_ADVICE}</p>
+        </motion.section>
+      )}
+    </AnimatePresence>
   );
 }
 
@@ -205,7 +224,7 @@ function Message({ message, input }: { message: ChatMessage; input: PlotInput | 
 }
 
 function Apply({ change, reason, input }: { change: InputChange; reason?: string; input: PlotInput | null }) {
-  const applyInputs = useStore((s) => (s as unknown as { applyInputs?: ApplyInputs }).applyInputs);
+  const applyInputs = useStore((s) => s.applyInputs);
   const [done, setDone] = useState(false);
   const label = [
     change.roadWidthM !== undefined && `road ${change.roadWidthM} m`,
@@ -223,9 +242,9 @@ function Apply({ change, reason, input }: { change: InputChange; reason?: string
       </span>
       <button
         type="button"
-        disabled={done || !input || !applyInputs}
+        disabled={done || !input}
         onClick={() => {
-          if (!input || !applyInputs) return;
+          if (!input) return;
           applyInputs(changeToPartial(input, change));
           setDone(true);
         }}
