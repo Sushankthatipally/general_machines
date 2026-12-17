@@ -5,12 +5,13 @@
  */
 import { explainLimits, type Explanation } from "../explain";
 import { defaultAssumptions } from "../rules/evaluate";
+import { PERMITS_NOTE, permitsFor } from "../permits";
 import { RULES, Y8 } from "../rules/y8";
 import type { EngineResult, PlotInput, RuleId } from "../types";
 import { m, n0 } from "./format";
 import { whatIf, type InputChange } from "./what-if";
 
-export type ChipId = "why-height" | "floor-area" | "road-what-if" | "more-units";
+export type ChipId = "why-height" | "floor-area" | "road-what-if" | "more-units" | "permits";
 
 export interface Chip {
   id: ChipId;
@@ -43,12 +44,14 @@ export function suggestionChips(input: PlotInput | null): Chip[] {
     { id: "floor-area", label: "What limits the floor area?" },
     { id: "road-what-if", label: `What if the road were ${whatIfWidth(input)} m?` },
     { id: "more-units", label: "Which design gives more units?" },
+    { id: "permits", label: "What permits do I need?" },
   ];
 }
 
 /** Maps a typed question to the closest chip, for when the AI is unavailable. */
 export function matchChip(text: string): ChipId | null {
   const t = text.toLowerCase();
+  if (/permit|approv|licen[cs]e|\beia\b|register|registration|agenc/.test(t)) return "permits";
   if (/what if|wider|narrower|road (were|was|is) \d/.test(t)) return "road-what-if";
   if (/floor area|gfa|\bfar\b|floor space/.test(t)) return "floor-area";
   if (/units?\b|apartments?|which design|compare/.test(t)) return "more-units";
@@ -114,6 +117,23 @@ function moreUnits(input: PlotInput, r: Ok): Answer {
   return { text: lines.join("\n") };
 }
 
+function permits(input: PlotInput, r: Ok): Answer {
+  const steps = permitsFor(r, input);
+  const d = r.designs[0];
+  const needed = steps
+    .filter((s) => s.applies !== "no")
+    .map((s) => `${s.order}. ${s.title}${s.applies === "check" ? " (check)" : ""}, ${s.agency}: ${s.reason}`);
+  const skipped = steps.filter((s) => s.applies === "no").map((s) => s.title);
+  return {
+    text: [
+      d ? `Typical approvals for ${d.name}, in order:` : "Typical approvals, in order:",
+      ...needed,
+      ...(skipped.length ? [`Not needed: ${skipped.join(", ")}.`] : []),
+      PERMITS_NOTE,
+    ].join("\n"),
+  };
+}
+
 /** Reads a road width like "15 m" from a typed question. */
 function widthFrom(question: string | undefined): number | null {
   const x = question?.match(/(\d+(?:\.\d+)?)\s*(?:m\b|metre|meter)/i);
@@ -131,5 +151,7 @@ export function fallbackAnswer(id: ChipId, input: PlotInput, result: EngineResul
       return roadWhatIf(input, widthFrom(question) ?? whatIfWidth(input));
     case "more-units":
       return moreUnits(input, result);
+    case "permits":
+      return permits(input, result);
   }
 }
