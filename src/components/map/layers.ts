@@ -29,6 +29,7 @@ export const SRC = {
   rail: "gm-rail",
   stations: "gm-stations",
   stationRings: "gm-station-rings",
+  existing: "gm-existing",
 } as const;
 
 /** Esri World Imagery. Shown only in the satellite view, with Esri's attribution. */
@@ -49,6 +50,8 @@ export const LYR = {
   envelopeFull: "gm-envelope-full-3d",
   design: "gm-design-3d",
   satellite: "gm-satellite-raster",
+  existingGhost: "gm-existing-ghost",
+  existingOutline: "gm-existing-outline",
   rail: "gm-rail-line",
   railCasing: "gm-rail-casing",
   stations: "gm-stations-circle",
@@ -257,6 +260,27 @@ export function addAppLayers(map: MlMap) {
       "circle-stroke-color": ["coalesce", ["get", "colour"], ["get", "color"], "#7c5cff"],
       "circle-stroke-width": 3,
     },
+  });
+
+  // Existing buildings on the plot, drawn as ghosts when the user asks to see them.
+  add({
+    id: LYR.existingGhost,
+    type: "fill-extrusion",
+    source: SRC.existing,
+    layout: { visibility: "none" },
+    paint: {
+      "fill-extrusion-color": "#9aa0ad",
+      "fill-extrusion-height": ["coalesce", ["get", "height"], ["get", "render_height"], 6],
+      "fill-extrusion-base": 0,
+      "fill-extrusion-opacity": 0.28,
+    },
+  });
+  add({
+    id: LYR.existingOutline,
+    type: "line",
+    source: SRC.existing,
+    layout: { visibility: "none" },
+    paint: { "line-color": "#6b7080", "line-width": 1.5, "line-dasharray": [2, 1.5] },
   });
 
   add({

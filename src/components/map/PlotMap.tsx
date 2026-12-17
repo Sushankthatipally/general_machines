@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Map as MlMap, NavigationControl, setWorkerUrl, type MapLayerMouseEvent, type MapMouseEvent } from "maplibre-gl";
 import { TerraDraw, TerraDrawPolygonMode, TerraDrawSelectMode } from "terra-draw";
 import { TerraDrawMapLibreGLAdapter } from "terra-draw-maplibre-gl-adapter";
-import { booleanIntersects, circle as turfCircle, distance as turfDistance, polygon as turfPolygon } from "@turf/turf";
+import { bbox as turfBbox, booleanIntersects, circle as turfCircle, distance as turfDistance, polygon as turfPolygon } from "@turf/turf";
 import { useStore } from "@/lib/store";
 import type { LngLat } from "@/lib/types";
 import { useFeasibility } from "../use-feasibility";
@@ -14,6 +14,7 @@ import { useTheme } from "next-themes";
 import { toast } from "sonner";
 import { COLORS, ENVELOPE_OPACITY, LYR, SRC, STYLE_URLS, TRANSIT_LAYERS, addAppLayers, applySatellite, applyTheme, swapStyle, designFeatures, edgeFeatures, envelopeFeatures, plotFeature, setData } from "./layers";
 import { centroid, remapRoads } from "./geo";
+import { NO_ISSUES, checkSite } from "./siteChecks";
 import { createBuildingsLayer, shadingSun, type BuildingLook, type BuildingsLayer } from "./buildings3d";
 import { demoRoadLines, prePickRoad, roadsNearEdges, type RoadLine } from "./roads";
 
@@ -137,6 +138,8 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
   const demoBuildingsRef = useRef<GeoJSON.FeatureCollection | null>(null);
   const stationsRef = useRef<GeoJSON.FeatureCollection | null>(null);
   const buildingsLayerRef = useRef<BuildingsLayer | null>(null);
+  /** Bounding boxes of the demo buildings, for a cheap first test against the plot. */
+  const demoBoxesRef = useRef<[number, number, number, number][]>([]);
   const sunRef = useRef(shadingSun());
   const gestureCleanupRef = useRef<(() => void) | null>(null);
   const [ready, setReady] = useState(false);
@@ -396,6 +399,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       else ensurePlotInView(map);
       syncBasemapBuildings();
       demoBuildingsRef.current = buildings;
+      demoBoxesRef.current = (buildings?.features ?? []).map((f) => turfBbox(f) as [number, number, number, number]);
       demoRoadsRef.current = demoRoadLines(roadsFc);
       if (buildings) {
         setData(map, SRC.demoBuildings, buildings);
@@ -703,7 +707,8 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
     map.setPaintProperty(LYR.envelope, "fill-extrusion-opacity", hideEnvelope ? 0 : invalid ? base * 0.4 : base);
   }, [result, lastGood, fullRules, selectedDesign, ready]);
 
-  // Hide neighbour buildings that sit on the plot.
+  // Buildings on the plot: hidden (or drawn as ghosts), and the site checks (roads, water, buildings).
+  // Debounced so dragging a corner stays smooth.
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map) return;
@@ -712,6 +717,8 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
         map.setFilter(LYR.baseBuildings, ["!=", ["get", "hide_3d"], true]);
         if (demoBuildingsRef.current) setData(map, SRC.demoBuildings, demoBuildingsRef.current);
         buildingsLayerRef.current?.setHidden(new Set());
+        setData(map, SRC.existing, { type: "FeatureCollection", features: [] });
+        useStore.getState().setSite(NO_ISSUES);
         return;
       }
       const plot = turfPolygon([[...ring, ring[0]]]);
@@ -722,25 +729,42 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
         [Math.min(...xs) - 4, Math.min(...ys) - 4],
         [Math.max(...xs) + 4, Math.max(...ys) + 4],
       ];
-      const ids = new Set<string | number>();
-      for (const f of map.queryRenderedFeatures(box, { layers: [LYR.baseBuildings] })) {
-        if (f.id !== undefined && booleanIntersects(f.geometry as GeoJSON.Polygon, plot)) ids.add(f.id);
-      }
+      const baseOnPlot = map
+        .queryRenderedFeatures(box, { layers: [LYR.baseBuildings] })
+        .filter((f) => f.id !== undefined && booleanIntersects(f.geometry as GeoJSON.Polygon, plot));
+      const ids = new Set(baseOnPlot.map((f) => f.id as string | number));
       map.setFilter(LYR.baseBuildings, [
         "all",
         ["!=", ["get", "hide_3d"], true],
         ["!", ["in", ["id"], ["literal", [...ids]]]],
       ]);
       const demo = demoBuildingsRef.current;
+      const demoOnPlot: GeoJSON.Feature[] = [];
       if (demo) {
+        const lngs = ring.map((p) => p[0]);
+        const lats = ring.map((p) => p[1]);
+        const [w, so, e, n] = [Math.min(...lngs), Math.min(...lats), Math.max(...lngs), Math.max(...lats)];
         const onPlot = new Set<number>();
         demo.features.forEach((f, i) => {
-          if (booleanIntersects(f, plot)) onPlot.add(i);
+          const b = demoBoxesRef.current[i];
+          if (b && (b[2] < w || b[0] > e || b[3] < so || b[1] > n)) return;
+          if (booleanIntersects(f, plot)) {
+            onPlot.add(i);
+            demoOnPlot.push(f);
+          }
         });
         setData(map, SRC.demoBuildings, { type: "FeatureCollection", features: demo.features.filter((_, i) => !onPlot.has(i)) });
         buildingsLayerRef.current?.setHidden(onPlot);
       }
-    }, 120);
+      setData(map, SRC.existing, {
+        type: "FeatureCollection",
+        features: [
+          ...demoOnPlot,
+          ...baseOnPlot.map((f) => ({ type: "Feature" as const, geometry: f.geometry, properties: { ...f.properties } })),
+        ],
+      });
+      useStore.getState().setSite(checkSite({ map, ring, demoRoads: demoRoadsRef.current, demoOnPlot, baseOnPlot }));
+    }, 200);
     return () => clearTimeout(t);
   }, [ring, ready]);
 
@@ -753,6 +777,8 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
     map.setLayoutProperty(LYR.envelopeFull, "visibility", vis(layers.envelope));
     map.setLayoutProperty(LYR.demoBuildings, "visibility", vis(layers.neighbours));
     if (map.getLayer(LYR.buildings3d)) map.setLayoutProperty(LYR.buildings3d, "visibility", vis(layers.neighbours));
+    map.setLayoutProperty(LYR.existingGhost, "visibility", vis(layers.existing));
+    map.setLayoutProperty(LYR.existingOutline, "visibility", vis(layers.existing));
     map.fire("moveend");
   }, [layers, ready]);
 
