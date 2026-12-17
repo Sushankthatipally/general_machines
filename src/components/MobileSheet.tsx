@@ -55,6 +55,11 @@ export function MobileSheet() {
           setTab("answer");
           setSnap("full");
         }
+        // "Find open land" from the real-city view: the search lives in the plot tab.
+        if (s.findLandRequest && s.findLandRequest !== prev.findLandRequest) {
+          setTab("plot");
+          setSnap("full");
+        }
       }),
     [],
   );

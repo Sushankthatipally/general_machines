@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowDown, ArrowUp, Box, Focus, Globe, Loader2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Box, Focus, Globe, LandPlot, Loader2, Map as MapIcon, Sparkles, X } from "lucide-react";
 import { useFeasibility } from "../use-feasibility";
 import { roadEdgeOf } from "@/lib/ar/model";
 import { googleMapsKey } from "@/lib/earth/key";
@@ -14,6 +14,7 @@ import { makeFrame, type Frame } from "@/lib/geometry/frame";
 import { keyWorksOn } from "@/lib/street/pano";
 import type { BuildingTypeId, Design, Envelope, LngLat } from "@/lib/types";
 import { useStore } from "@/lib/store";
+import { loadSample } from "../map/MapOverlay";
 
 const btn =
   "inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-sm transition-colors hover:bg-muted focus-visible:outline-2 disabled:opacity-50";
@@ -21,6 +22,8 @@ const NUDGE_STEP_M = 0.5;
 /** The tiles stay centred where the view opened until the plot moves this far; small edits never reload them. */
 const REANCHOR_M = 300;
 const CORNER_HINT_KEY = "plotline.corner-hint-seen";
+/** Central Bangkok, used when the map has not reported its centre yet. */
+const FALLBACK_CENTER: LngLat = [100.5125, 13.7875];
 
 function readHintSeen(): boolean {
   try {
@@ -50,6 +53,8 @@ export function PhotorealView({ onClose }: PhotorealViewProps) {
   const ring = input?.ring ?? [];
   const roadEdges = useMemo(() => (input?.roads ?? []).map((r) => r.edgeIndex), [input]);
   const roadEdge = useMemo(() => (input ? roadEdgeOf(input.ring, input.roads) : undefined), [input]);
+  // With no plot the city opens where the map was looking; read once so the view does not drift.
+  const [center] = useState<LngLat>(() => useStore.getState().mapCenter ?? FALLBACK_CENTER);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -75,15 +80,11 @@ export function PhotorealView({ onClose }: PhotorealViewProps) {
           Google&apos;s 3D city only loads on the Plotline site, where its key is allowed. The map, the rules and the
           designs all work here.
         </Message>
-      ) : ring.length < 3 ? (
-        <Message title="Draw a plot first" onClose={onClose}>
-          Photoreal 3D shows your plot and design in Google&apos;s 3D city. Draw a plot or load the sample, then open it
-          again.
-        </Message>
       ) : (
         <EarthCanvas
           apiKey={apiKey}
-          ring={ring}
+          center={center}
+          ring={ring.length >= 3 ? ring : []}
           design={selectedDesign}
           buildingType={input?.buildingType ?? "condo"}
           roadEdge={roadEdge}
@@ -158,8 +159,38 @@ function stationPoints(fc: GeoJSON.FeatureCollection | null, frame: Frame): Stat
   return out;
 }
 
+/** Shown over the city while there is no plot: what to do next, without leaving the view a dead end. */
+function NoPlotCard({ onClose }: { onClose: () => void }) {
+  const findLand = () => {
+    onClose();
+    useStore.getState().requestFindLand();
+  };
+  const pill = "inline-flex h-9 items-center gap-1.5 rounded-full border bg-card px-3.5 text-sm transition-colors hover:bg-muted focus-visible:outline-2";
+  return (
+    <div className="pointer-events-none absolute inset-x-0 top-20 z-10 flex justify-center px-3">
+      <div className="pointer-events-auto glass w-full max-w-md rounded-3xl border p-4 shadow-lg">
+        <p className="text-sm font-medium">Draw or make a plot to see your building here.</p>
+        <p className="mt-0.5 text-xs text-muted-foreground">You are looking at the real city around the map&apos;s centre.</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button type="button" onClick={onClose} className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-3.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-2">
+            <MapIcon size={15} aria-hidden="true" /> Back to the map
+          </button>
+          <button type="button" onClick={loadSample} className={pill}>
+            <Sparkles size={15} aria-hidden="true" /> Try the sample plot
+          </button>
+          <button type="button" onClick={findLand} className={pill}>
+            <LandPlot size={15} aria-hidden="true" /> Find open land
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 interface CanvasProps {
   apiKey: string;
+  /** Where the tiles centre when there is no plot. */
+  center: LngLat;
   ring: LngLat[];
   design: Design | null;
   buildingType: BuildingTypeId;
@@ -169,7 +200,7 @@ interface CanvasProps {
   onClose: () => void;
 }
 
-function EarthCanvas({ apiKey, ring, design, buildingType, roadEdge, envelope, roadEdges, onClose }: CanvasProps) {
+function EarthCanvas({ apiKey, center, ring, design, buildingType, roadEdge, envelope, roadEdges, onClose }: CanvasProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<EarthScene | null>(null);
   const needleRef = useRef<SVGSVGElement>(null);
@@ -187,7 +218,8 @@ function EarthCanvas({ apiKey, ring, design, buildingType, roadEdge, envelope, r
 
   // The tiles are centred on the plot when the view opens. A corner drag shifts the plot centre a little and
   // the overlay follows it; only a move of a few hundred metres (a new plot) opens a new tiles session.
-  const origin = earthOrigin(ring);
+  const hasPlot = ring.length >= 3;
+  const origin = earthOrigin(hasPlot ? ring : [center]);
   const [anchor, setAnchor] = useState(origin);
   const drift = makeFrame([[anchor.lng, anchor.lat]]).toLocal([origin.lng, origin.lat]);
   if (Math.hypot(drift.x, drift.y) > REANCHOR_M) setAnchor(origin);
@@ -261,6 +293,11 @@ function EarthCanvas({ apiKey, ring, design, buildingType, roadEdge, envelope, r
     if (ready) sceneRef.current?.setNudge(nudge);
   }, [ready, nudge]);
 
+  // A plot that arrives while the view is open (the sample, the chat) gets framed, even after the user looked around.
+  useEffect(() => {
+    if (ready && hasPlot) sceneRef.current?.resetView();
+  }, [ready, hasPlot]);
+
   return (
     <div className="relative flex-1 overflow-hidden">
       <div ref={hostRef} className="absolute inset-0" />
@@ -270,6 +307,7 @@ function EarthCanvas({ apiKey, ring, design, buildingType, roadEdge, envelope, r
           <span className="inline-flex items-center gap-1.5 pr-1 pl-2.5 text-sm font-semibold">
             <Globe size={16} aria-hidden="true" /> <span className="max-sm:sr-only">Photoreal 3D</span>
           </span>
+          {hasPlot && (<>
           <button
             type="button"
             className={`${btn} ${showEnvelope ? "bg-primary text-primary-foreground hover:bg-primary/90" : ""}`}
@@ -304,6 +342,7 @@ function EarthCanvas({ apiKey, ring, design, buildingType, roadEdge, envelope, r
               <ArrowUp size={16} />
             </button>
           </span>
+          </>)}
           <button type="button" onClick={onClose} className={`${btn} bg-muted hover:bg-secondary`}>
             <X size={16} aria-hidden="true" /> <span className="max-sm:sr-only">Back to map</span>
             <kbd className="text-xs text-muted-foreground max-sm:hidden">Esc</kbd>
@@ -349,7 +388,9 @@ function EarthCanvas({ apiKey, ring, design, buildingType, roadEdge, envelope, r
         </div>
       )}
 
-      {!loading && !error && !hintSeen && (
+      {!hasPlot && !error && <NoPlotCard onClose={onClose} />}
+
+      {hasPlot && !loading && !error && !hintSeen && (
         <div className="pointer-events-none absolute inset-x-0 top-16 z-10 flex justify-center px-3">
           <span className="glass rounded-full border px-3 py-1.5 text-xs shadow">Drag the white dots to reshape the plot</span>
         </div>
