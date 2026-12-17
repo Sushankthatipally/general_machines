@@ -128,3 +128,24 @@ export function explanationText(e: Explanation, locale: Locale): string {
   }
   return e.text;
 }
+
+/**
+ * The reason only, for a card that already shows the number:
+ * "Tower stops at 9,600 sqm because FAR 6 caps..." becomes "FAR 6 caps...", and the same for the Thai sentence.
+ * `name` is the design's English name as the engine wrote it.
+ */
+export function reasonText(e: Explanation, name: string, locale: Locale): string {
+  const text = explanationText(e, locale);
+  if (locale === "th" && text !== e.text) {
+    const lead = designName(name, locale);
+    if (!text.startsWith(`${lead} `)) return text;
+    const m = text.slice(lead.length + 1).match(/^(?:มีพื้นที่(?:อาคารรวม)? [\d,.]+ ตร\.ม\.|สูง [\d,.]+ เมตร(?: \([^)]*\))?) (?:เพราะ )?(.+)$/);
+    return m ? m[1] : text;
+  }
+  const lead = `${name} stops at `;
+  if (!e.text.startsWith(lead)) return e.text;
+  let rest = e.text.slice(lead.length).replace(/^[\d,.]+ (sqm|m)( \([^)]*\))?/, "").trim();
+  if (rest.startsWith("because ")) rest = rest.slice("because ".length);
+  rest = rest.replace(/^[.:,;]\s*/, "");
+  return rest ? rest.charAt(0).toUpperCase() + rest.slice(1) : e.text;
+}
