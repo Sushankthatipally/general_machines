@@ -9,6 +9,7 @@ import {
   Copy,
   FileCheck2,
   Layers,
+  MapPin,
   MessageCircle,
   Route,
   SendHorizontal,
@@ -42,6 +43,7 @@ const CHIP_ICON: Record<ChipId, LucideIcon> = {
   "road-what-if": Route,
   "more-units": Building2,
   permits: FileCheck2,
+  "make-plot": MapPin,
 };
 
 let localId = 0;
