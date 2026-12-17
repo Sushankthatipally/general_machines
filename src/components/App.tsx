@@ -36,12 +36,15 @@ export function App() {
   const photoreal = useStore((s) => s.photoreal);
   const setPhotoreal = useStore((s) => s.setPhotoreal);
   const closePhotoreal = useCallback(() => setPhotoreal(false), [setPhotoreal]);
+  const { t } = useI18n();
 
   return (
     <ErrorBoundary>
       <FeasibilityProvider>
         <UrlState />
         <TypeAdvisor />
+        {/* The page's one heading for screen readers; the visible brand sits in the panel. */}
+        <h1 className="sr-only">Plotline: {t("ui.tagline")}</h1>
         <div className="flex min-h-full flex-col min-[1280px]:h-full min-[1280px]:flex-row">
           {!mobile && <InputsPanel />}
           <main
