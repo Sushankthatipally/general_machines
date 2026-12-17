@@ -24,6 +24,14 @@ export const MAX_FOV = 90;
 
 const RAD = Math.PI / 180;
 
+/** Hosts the browser key accepts (its referrer restriction). Google refuses every call from anywhere else. */
+export const KEY_HOSTS = ["plotline.sushank.dev", "localhost:3005"];
+
+/** Whether Street View can work on this host, so we never call Google where it would refuse. */
+export function keyWorksOn(host: string): boolean {
+  return KEY_HOSTS.includes(host);
+}
+
 export interface PanoLink {
   panoId: string;
   heading: number;
@@ -193,6 +201,15 @@ export function initialView(distanceM: number, heightM: number): { pitchDeg: num
   const fovDeg = Math.min(MAX_FOV, Math.max(MIN_FOV, span));
   const pitch = span <= MAX_FOV ? (top + bottom) / 2 : bottom + fovDeg / 2 - 6;
   return { pitchDeg: Math.min(60, Math.max(-30, pitch)), fovDeg };
+}
+
+/** Narrow screens get a wider vertical view, so at least this much shows side to side. */
+const MIN_OPENING_HFOV = 70;
+
+/** Widens a vertical field of view on a narrow (portrait) screen so the street around the design still shows. */
+export function fitAspect(fovDeg: number, aspect: number): number {
+  const needed = (2 * Math.atan(Math.tan((MIN_OPENING_HFOV * RAD) / 2) / Math.max(aspect, 0.1))) / RAD;
+  return Math.min(MAX_FOV, Math.max(fovDeg, needed));
 }
 
 /**

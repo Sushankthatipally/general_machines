@@ -127,3 +127,40 @@ describe("defaultAssumptions", () => {
     expect(a.landBasis).toBe("market");
   });
 });
+
+import { formatTHB, formatPerWah } from "@/lib/value/format";
+import { linesFromGeoJson, nearbyRoads } from "@/lib/value/nearby";
+
+describe("formatTHB", () => {
+  it("shortens millions and billions, keeps thousands in full", () => {
+    expect(formatTHB(412_500_000)).toBe("฿412.5M");
+    expect(formatTHB(400_000_000)).toBe("฿400M");
+    expect(formatTHB(1_240_000_000)).toBe("฿1.2B");
+    expect(formatTHB(260_000)).toBe("฿260,000");
+    expect(formatTHB(-12_500_000)).toBe("-฿12.5M");
+    expect(formatPerWah(260000)).toBe("฿260,000 / sq wah");
+  });
+});
+
+describe("nearbyRoads", () => {
+  const ring: [number, number][] = [
+    [100.5, 13.78],
+    [100.5004, 13.78],
+    [100.5004, 13.7804],
+    [100.5, 13.7804],
+  ];
+  const lines = linesFromGeoJson({
+    type: "FeatureCollection",
+    features: [
+      { type: "Feature", properties: { name: "ถนนสามเสน" }, geometry: { type: "LineString", coordinates: [[100.501, 13.77], [100.501, 13.79]] } },
+      { type: "Feature", properties: { name: "ถนนราชวิถี" }, geometry: { type: "LineString", coordinates: [[100.51, 13.77], [100.51, 13.79]] } },
+      { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [[100.5, 13.77], [100.5, 13.79]] } },
+    ],
+  });
+  it("lists named roads nearest first, one per name, skipping unnamed", () => {
+    const r = nearbyRoads(ring, lines);
+    expect(r.map((x) => x.name)).toEqual(["ถนนสามเสน", "ถนนราชวิถี"]);
+    expect(r[0].distanceM).toBeLessThan(r[1].distanceM);
+  });
+  it("returns nothing for no plot", () => expect(nearbyRoads([], lines)).toEqual([]));
+});
