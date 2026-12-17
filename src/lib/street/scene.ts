@@ -1,17 +1,16 @@
 /**
  * The Street View viewer: a panorama on the inside of a sphere around the camera, with the
  * design drawn into the same space. The camera only turns and zooms; it never moves.
- * Scene axes: east +X, up +Y, north -Z (as the AR model).
+ * Scene axes: east +X, up +Y, north -Z (as the shared building model).
  */
 import * as THREE from "three";
-import { buildArScene } from "../ar/model";
+import { buildDesignObject } from "../facade";
 import { makeFrame } from "../geometry/frame";
-import type { Design, LngLat } from "../types";
+import type { BuildingTypeId, Design, LngLat } from "../types";
 import { MAX_FOV, MIN_FOV, cameraYawRad, sphereYawRad } from "./pano";
 
 /** Design opacity: the photo cannot hide the parts behind real trees or poles, so let it show through a little. */
 const DESIGN_OPACITY = 0.85;
-const EDGE_COLOR = 0x23284d;
 const PLOT_COLOR = 0xffc83d;
 const SPHERE_RADIUS = 900;
 const KEY_STEP_DEG = 5;
@@ -28,37 +27,47 @@ const clampView = (v: View): View => ({
   fov: Math.min(MAX_FOV, Math.max(MIN_FOV, v.fov)),
 });
 
-/** The design as a translucent lit massing with crisp floor edges and the plot outlined on the ground. */
-export function buildStreetDesign(design: Design, ring: LngLat[]): THREE.Group {
-  const root = buildArScene(design, ring, { scale: 1 });
-  const edgeMat = new THREE.LineBasicMaterial({ color: EDGE_COLOR });
-  for (const child of [...root.children]) {
-    if (!(child instanceof THREE.Mesh)) continue;
-    const mat = (child.material as THREE.MeshStandardMaterial).clone();
-    if (child.name === "plot") {
-      mat.color.set(PLOT_COLOR);
+/**
+ * The design as the shared styled building, slightly see-through, with the plot outlined and
+ * lightly filled on the ground so its placement reads at a glance. Origin at the plot frame
+ * origin, x east, y up, z south.
+ */
+export function buildStreetDesign(
+  design: Design,
+  buildingType: BuildingTypeId,
+  ring: LngLat[],
+  roadEdge?: [LngLat, LngLat],
+): THREE.Group {
+  const root = new THREE.Group();
+  root.name = "street-design";
+  const building = buildDesignObject(design, buildingType, ring, { roadEdge });
+  building.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    for (const mat of [o.material].flat() as THREE.Material[]) {
       mat.transparent = true;
-      mat.opacity = 0.3;
-      mat.depthWrite = false;
-    } else {
-      mat.transparent = true;
-      mat.opacity = DESIGN_OPACITY;
-      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(child.geometry, 25), edgeMat);
-      edges.name = `${child.name}-edges`;
-      root.add(edges);
+      mat.opacity = Math.min(mat.opacity, DESIGN_OPACITY);
     }
-    child.material = mat;
-  }
-  // The plot boundary as a bright line just above the ground, so placement reads at a glance.
-  const frame = makeFrame(ring);
-  const pts = ring.map((p) => {
-    const { x, y } = frame.toLocal(p);
-    return new THREE.Vector3(x, 0.08, -y);
   });
-  if (pts.length) pts.push(pts[0].clone());
-  const outline = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: PLOT_COLOR }));
-  outline.name = "plot-outline";
-  root.add(outline);
+  root.add(building);
+
+  const frame = makeFrame(ring);
+  const local = ring.map((p) => frame.toLocal(p));
+  if (local.length >= 3) {
+    const fill = new THREE.ShapeGeometry(new THREE.Shape(local.map(({ x, y }) => new THREE.Vector2(x, y))));
+    fill.rotateX(-Math.PI / 2); // plan y (north) to -z
+    fill.translate(0, 0.03, 0);
+    const plot = new THREE.Mesh(
+      fill,
+      new THREE.MeshBasicMaterial({ color: PLOT_COLOR, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }),
+    );
+    plot.name = "plot";
+    root.add(plot);
+    const pts = local.map(({ x, y }) => new THREE.Vector3(x, 0.08, -y));
+    pts.push(pts[0].clone());
+    const outline = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: PLOT_COLOR }));
+    outline.name = "plot-outline";
+    root.add(outline);
+  }
   return root;
 }
 
@@ -67,6 +76,7 @@ function disposeTree(obj: THREE.Object3D) {
     const m = o as THREE.Mesh;
     m.geometry?.dispose();
     for (const mat of [m.material ?? []].flat()) (mat as THREE.Material).dispose();
+    if (o instanceof THREE.InstancedMesh) o.dispose();
   });
 }
 
@@ -76,6 +86,7 @@ export class StreetScene {
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(70, 1, 0.5, SPHERE_RADIUS * 2);
   private sphere: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>;
+  private depthOnly = new THREE.MeshBasicMaterial({ colorWrite: false });
   private texture: THREE.CanvasTexture | null = null;
   private design: THREE.Group | null = null;
   private view: View = { heading: 0, pitch: 0, fov: 70 };
@@ -90,6 +101,7 @@ export class StreetScene {
   constructor(private host: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.autoClear = false;
     this.canvas = this.renderer.domElement;
     this.canvas.style.display = "block";
     this.canvas.style.width = "100%";
@@ -193,7 +205,21 @@ export class StreetScene {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();
     }
+    // Photo first; then the design's depth alone, so only its nearest surfaces draw; then the design
+    // blended over the photo. Without the depth pass the far walls of a see-through building show.
+    this.renderer.clear();
+    const design = this.design?.visible ? this.design : null;
+    if (design) design.visible = false;
     this.renderer.render(this.scene, this.camera);
+    if (design) {
+      design.visible = true;
+      this.sphere.visible = false;
+      this.scene.overrideMaterial = this.depthOnly;
+      this.renderer.render(this.scene, this.camera);
+      this.scene.overrideMaterial = null;
+      this.renderer.render(this.scene, this.camera);
+      this.sphere.visible = true;
+    }
   }
 
   private resize() {
@@ -287,6 +313,7 @@ export class StreetScene {
     this.texture?.dispose();
     this.sphere.geometry.dispose();
     this.sphere.material.dispose();
+    this.depthOnly.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
     this.canvas.remove();
