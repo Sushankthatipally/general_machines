@@ -12,8 +12,8 @@ export const COLORS = {
   road: "#e08a1e",
   edge: "#3b3f52",
   invalid: "#d9342b",
-  mapped: "#cfc8bd",
-  estimated: "#e6e1d8",
+  mapped: "#a99f91",
+  estimated: "#d3ccc1",
   plot: "#2f45d8",
 } as const;
 
@@ -131,8 +131,6 @@ export function addAppLayers(map: MlMap) {
     if (!map.getSource(id)) map.addSource(id, { type: "geojson", data: EMPTY });
   }
 
-  // Flat basemap footprints stay as context; the extrusion layer carries the heights.
-  if (map.getLayer("building")) map.setPaintProperty("building", "fill-opacity", 0.35);
 
   add({
     id: LYR.baseBuildings,
@@ -156,11 +154,11 @@ export function addAppLayers(map: MlMap) {
     paint: {
       "fill-extrusion-color": [
         "case",
-        ["in", ["get", "height_source"], ["literal", ["osm-height", "height", "osm_height"]]],
+        ["in", ["get", "height_source"], ["literal", ["osm_height", "osm_levels"]]],
         COLORS.mapped,
         COLORS.estimated,
       ],
-      "fill-extrusion-height": ["coalesce", ["get", "height_m"], ["get", "height"], 6],
+      "fill-extrusion-height": ["coalesce", ["get", "height"], 6],
       "fill-extrusion-base": 0,
       "fill-extrusion-opacity": 0.92,
     },
@@ -178,6 +176,20 @@ export function addAppLayers(map: MlMap) {
     type: "fill",
     source: SRC.plot,
     paint: { "fill-color": COLORS.plot, "fill-opacity": 0.08 },
+  });
+
+  // The design goes first: the translucent envelope around it must not hide it from the depth test.
+  add({
+    id: LYR.design,
+    type: "fill-extrusion",
+    source: SRC.design,
+    paint: {
+      "fill-extrusion-color": ["case", ["==", ["get", "ref"], 1], COLORS.reference, COLORS.design],
+      "fill-extrusion-height": ["get", "top"],
+      "fill-extrusion-base": ["get", "base"],
+      "fill-extrusion-opacity": 0.95,
+      "fill-extrusion-vertical-gradient": true,
+    },
   });
 
   add({
@@ -201,19 +213,6 @@ export function addAppLayers(map: MlMap) {
       "fill-extrusion-height": ["get", "top"],
       "fill-extrusion-base": ["get", "base"],
       "fill-extrusion-opacity": 0.22,
-    },
-  });
-
-  add({
-    id: LYR.design,
-    type: "fill-extrusion",
-    source: SRC.design,
-    paint: {
-      "fill-extrusion-color": ["case", ["==", ["get", "ref"], 1], COLORS.reference, COLORS.design],
-      "fill-extrusion-height": ["get", "top"],
-      "fill-extrusion-base": ["get", "base"],
-      "fill-extrusion-opacity": 0.95,
-      "fill-extrusion-vertical-gradient": true,
     },
   });
 
@@ -254,4 +253,60 @@ export function addAppLayers(map: MlMap) {
 
 export function setData(map: MlMap, id: string, data: GeoJSON.FeatureCollection) {
   map.getSource<GeoJSONSource>(id)?.setData(data);
+}
+
+export const STYLE_URLS = {
+  light: "https://tiles.openfreemap.org/styles/positron",
+  dark: "https://tiles.openfreemap.org/styles/dark",
+} as const;
+
+export const THEME = {
+  light: { background: null, mapped: COLORS.mapped, estimated: COLORS.estimated, edge: COLORS.edge, label: "#8a4f06", halo: "#ffffff" },
+  dark: { background: "#141826", mapped: "#6e7389", estimated: "#3d4256", edge: "#c9cde0", label: "#f2b25c", halo: "#141826" },
+} as const;
+
+/** Colours that differ between the light and dark map. Safe to call after every style load. */
+export function applyTheme(map: MlMap, dark: boolean) {
+  const t = dark ? THEME.dark : THEME.light;
+  if (t.background && map.getLayer("background")) map.setPaintProperty("background", "background-color", t.background);
+  if (map.getLayer("building")) map.setPaintProperty("building", "fill-opacity", 0.35);
+  map.setPaintProperty(LYR.baseBuildings, "fill-extrusion-color", t.estimated);
+  map.setPaintProperty(LYR.demoBuildings, "fill-extrusion-color", [
+    "case",
+    ["in", ["get", "height_source"], ["literal", ["osm_height", "osm_levels"]]],
+    t.mapped,
+    t.estimated,
+  ]);
+  map.setPaintProperty(LYR.edges, "line-color", [
+    "case",
+    ["==", ["get", "bad"], 1],
+    COLORS.invalid,
+    ["==", ["get", "road"], 1],
+    COLORS.road,
+    t.edge,
+  ]);
+  map.setPaintProperty(LYR.edgeLabels, "text-color", t.label);
+  map.setPaintProperty(LYR.edgeLabels, "text-halo-color", t.halo);
+}
+
+/**
+ * Swaps the basemap style and carries the app's own sources and layers across. The caller
+ * stops the drawing tool first and restarts it in onDone, since its layers are not carried.
+ */
+export function swapStyle(map: MlMap, dark: boolean, onDone: () => void) {
+  map.once("style.load", onDone);
+  map.setStyle(dark ? STYLE_URLS.dark : STYLE_URLS.light, {
+    diff: false,
+    transformStyle: (prev, next) => {
+      if (!prev) return next;
+      const ours = prev.layers.filter((l) => l.id.startsWith("gm-"));
+      const below = ours.filter((l) => l.id !== LYR.edgeLabels && l.id !== "gm-vertex-selected");
+      const above = ours.filter((l) => !below.includes(l));
+      const firstSymbol = next.layers.findIndex((l) => l.type === "symbol");
+      const at = firstSymbol < 0 ? next.layers.length : firstSymbol;
+      const sources = { ...next.sources };
+      for (const [id, src] of Object.entries(prev.sources)) if (id.startsWith("gm-")) sources[id] = src;
+      return { ...next, sources, layers: [...next.layers.slice(0, at), ...below, ...next.layers.slice(at), ...above] };
+    },
+  });
 }

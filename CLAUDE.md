@@ -9,6 +9,7 @@ Job page: https://generalmachines.ai/careers/generalist-engineer/
 - All global rules in `~/.claude/CLAUDE.md` still apply: no deletes, no pushes, no deploys, no submits without an explicit yes in the current conversation.
 - Git: commit only when asked, on a feature branch (not `main`). Commit messages are minimal (a few words). No `Co-Authored-By` lines or other attribution in commits.
 - Browser: use Chrome via the chrome-devtools MCP, in the personal profile, unless Sushank says otherwise.
+- Fixed rule for every agent: this is a personal project. Never use, read, open, attach to, copy from or mention any of Sushank's employer or work projects, accounts, repos, files, folders, Docker containers/networks/images, cloud resources, Chrome profiles or tabs. Do not name them in code, docs, commits, messages or reports. Use only resources named for this project (plotline, general_machines) or ones Sushank points to in this session. If you come across something work-related, leave it alone and do not mention it.
 
 ## Skills to use
 
@@ -51,6 +52,10 @@ Job page: https://generalmachines.ai/careers/generalist-engineer/
 - GitHub: personal account `Sushankthatipally` (gh active account), repo `Sushankthatipally/general_machines` (public). Repo-local git identity uses the GitHub no-reply email. No pushes without a yes.
 - AWS: profile `pulse`. A `t4g.nano` in ap-southeast-7 (`gm-th-proxy`) gives a Thai IP over an SSH SOCKS tunnel on 127.0.0.1:1080 (key in `.secrets/`, gitignored). Sushank approved terminating the instance once the Thai-IP work is done.
 - AI: Gemini only, key in `.env.local` as `GEMINI_API_KEY` (gitignored) and in Vercel env. Never in the repo or in chat logs. Model id in an env var.
+- UI animation: use Motion (formerly Framer Motion, package `motion`, import from `motion/react`). Respect reduced motion.
+- Deploy: GitHub Actions builds an arm64 Docker image to GHCR and deploys through AWS SSM (GitHub OIDC role) to the existing EC2 `market-pulse` (ap-south-2), behind the shared Caddy plus an nginx rate limiter, at `plotline.sushank.dev` (DNS at name.com, set through Chrome). Pushing `build` to GitHub is approved for this pipeline.
+- Build features one by one: verify each (tests, browser, mobile width) and deploy it before moving on.
+- Product asks so far: 3D camera controls in the map viewport, an AR view of the design on phones, responsive mobile layout, installable web app (PWA), AI chat, office type, corner plots, competitor-informed features (docs/research/08-competitors.md).
 - When Sushank gives a new standing instruction, add it here.
 
 ## Style

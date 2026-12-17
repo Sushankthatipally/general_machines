@@ -29,8 +29,10 @@ interface State {
   selectedDesignId: DesignId | null;
   selectedVertex: number | null;
   layers: Layers;
+  /** The ย.8 zone outline, when the site data has it. */
+  zone: GeoJSON.FeatureCollection | null;
   /** Bumped to ask the map to move the camera. */
-  cameraRequest: { kind: "top" | "reset" | "fit"; at: number } | null;
+  cameraRequest: { kind: "top" | "reset"; at: number } | null;
 
   setRing: (ring: LngLat[]) => void;
   setMode: (mode: DrawMode) => void;
@@ -40,11 +42,13 @@ interface State {
   setRoadWidth: (edgeIndex: number, widthM: number | null) => void;
   setBuildingType: (t: BuildingTypeId) => void;
   toggleRule: (id: RuleId) => void;
+  enableAllRules: () => void;
   setAssumption: <K extends keyof Assumptions>(key: K, value: Assumptions[K] | undefined) => void;
   selectDesign: (id: DesignId | null) => void;
   selectVertex: (i: number | null) => void;
   setLayer: (key: keyof Layers, on: boolean) => void;
-  requestCamera: (kind: "top" | "reset" | "fit") => void;
+  requestCamera: (kind: "top" | "reset") => void;
+  setZone: (zone: GeoJSON.FeatureCollection | null) => void;
 }
 
 export const useStore = create<State>()((set) => ({
@@ -59,6 +63,7 @@ export const useStore = create<State>()((set) => ({
   selectedVertex: null,
   layers: { envelope: true, neighbours: true },
   cameraRequest: null,
+  zone: null,
 
   setRing: (ring) => set({ ring }),
   setMode: (mode) => set({ mode }),
@@ -80,11 +85,13 @@ export const useStore = create<State>()((set) => ({
     set((s) => ({
       disabledRules: s.disabledRules.includes(id) ? s.disabledRules.filter((r) => r !== id) : [...s.disabledRules, id],
     })),
+  enableAllRules: () => set({ disabledRules: [] }),
   setAssumption: (key, value) => set((s) => ({ assumptions: { ...s.assumptions, [key]: value } })),
   selectDesign: (selectedDesignId) => set({ selectedDesignId }),
   selectVertex: (selectedVertex) => set({ selectedVertex }),
   setLayer: (key, on) => set((s) => ({ layers: { ...s.layers, [key]: on } })),
   requestCamera: (kind) => set({ cameraRequest: { kind, at: Date.now() } }),
+  setZone: (zone) => set({ zone }),
 }));
 
 /** Road edges ready for the engine: only those with a usable width. */

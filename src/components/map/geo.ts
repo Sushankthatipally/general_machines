@@ -89,3 +89,24 @@ export function remapRoads(oldRing: LngLat[], newRing: LngLat[], roads: RoadEdge
   });
   return out;
 }
+
+export type ZoneStatus = "inside" | "partly" | "outside" | "unknown";
+
+function inZone(p: LngLat, fc: GeoJSON.FeatureCollection): boolean {
+  for (const f of fc.features) {
+    const g = f.geometry;
+    const polys = g.type === "Polygon" ? [g.coordinates] : g.type === "MultiPolygon" ? g.coordinates : [];
+    for (const poly of polys) {
+      const [outer, ...holes] = poly as LngLat[][];
+      if (pointInRing(p, outer) && !holes.some((h) => pointInRing(p, h))) return true;
+    }
+  }
+  return false;
+}
+
+/** Where the plot sits against the ย.8 outline: by its centre, and whether any corner is outside. */
+export function zoneStatus(ring: LngLat[], zone: GeoJSON.FeatureCollection | null): ZoneStatus {
+  if (!zone || ring.length < 3) return "unknown";
+  if (!inZone(centroid(ring), zone)) return "outside";
+  return ring.every((p) => inZone(p, zone)) ? "inside" : "partly";
+}

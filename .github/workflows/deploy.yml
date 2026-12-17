@@ -1,0 +1,114 @@
+name: deploy
+
+on:
+  push:
+    branches: [build]
+  workflow_dispatch:
+    inputs:
+      rollback_sha:
+        description: "Roll back: full commit SHA of an earlier deploy. Skips the build and redeploys that image."
+        required: false
+        default: ""
+
+concurrency:
+  group: plotline-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/sushankthatipally/plotline
+
+jobs:
+  ci:
+    if: ${{ !inputs.rollback_sha }}
+    uses: ./.github/workflows/ci.yml
+
+  image:
+    needs: ci
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/arm64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    needs: image
+    if: ${{ !cancelled() && (needs.image.result == 'success' || inputs.rollback_sha) }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SHA: ${{ inputs.rollback_sha || github.sha }}
+      INSTANCE_ID: ${{ secrets.EC2_INSTANCE_ID }}
+    steps:
+      - name: Check the commit SHA
+        run: |
+          if [[ ! "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Not a full commit SHA: $SHA"
+            exit 1
+          fi
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ap-south-2
+      - name: Deploy through SSM
+        run: |
+          base="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${SHA}/deploy"
+          jq -n --arg base "$base" --arg sha "$SHA" '{
+            executionTimeout: ["900"],
+            commands: [
+              "set -eu",
+              "dir=$(mktemp -d)",
+              ("for f in compose.yml nginx.conf remote-deploy.sh; do curl -fsSL \"" + $base + "/$f\" -o \"$dir/$f\"; done"),
+              "chown -R ec2-user \"$dir\"",
+              ("sudo -H -u ec2-user bash \"$dir/remote-deploy.sh\" " + $sha + " \"$dir\"")
+            ]
+          }' > params.json
+
+          id=$(aws ssm send-command \
+            --instance-ids "$INSTANCE_ID" \
+            --document-name AWS-RunShellScript \
+            --comment "plotline ${SHA:0:12}" \
+            --parameters file://params.json \
+            --query Command.CommandId --output text)
+          echo "SSM command $id"
+
+          status=Pending
+          for _ in $(seq 1 120); do
+            sleep 5
+            status=$(aws ssm get-command-invocation --command-id "$id" --instance-id "$INSTANCE_ID" \
+              --query Status --output text 2>/dev/null || echo Pending)
+            case "$status" in Pending|InProgress|Delayed) ;; *) break ;; esac
+          done
+
+          echo "--- output"
+          aws ssm get-command-invocation --command-id "$id" --instance-id "$INSTANCE_ID" \
+            --query StandardOutputContent --output text
+          echo "--- errors"
+          aws ssm get-command-invocation --command-id "$id" --instance-id "$INSTANCE_ID" \
+            --query StandardErrorContent --output text
+          echo "Status: $status"
+          [[ "$status" == "Success" ]]
