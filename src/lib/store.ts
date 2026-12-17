@@ -1,7 +1,7 @@
 "use client";
 
 import { create } from "zustand";
-import type { Assumptions, BuildingTypeId, DesignId, LngLat, RoadEdge, RuleId, WidthSource } from "./types";
+import type { Assumptions, BuildingTypeId, DesignId, LngLat, PlotInput, RoadEdge, RuleId, WidthSource } from "./types";
 
 /** A road edge as the user is editing it. Width stays empty until known or typed. */
 export interface RoadEdgeDraft {
@@ -49,6 +49,11 @@ interface State {
   setLayer: (key: keyof Layers, on: boolean) => void;
   requestCamera: (kind: "top" | "reset") => void;
   setZone: (zone: GeoJSON.FeatureCollection | null) => void;
+  /**
+   * Merges any engine inputs into the current ones; the results recompute as usual.
+   * Assumptions merge key by key. A new plot outline is opened for editing and framed by the camera.
+   */
+  applyInputs: (partial: Partial<PlotInput>) => void;
 }
 
 export const useStore = create<State>()((set) => ({
@@ -92,6 +97,28 @@ export const useStore = create<State>()((set) => ({
   setLayer: (key, on) => set((s) => ({ layers: { ...s.layers, [key]: on } })),
   requestCamera: (kind) => set({ cameraRequest: { kind, at: Date.now() } }),
   setZone: (zone) => set({ zone }),
+  applyInputs: (partial) =>
+    set((s) => {
+      const next: Partial<State> = {};
+      if (partial.ring) {
+        next.ring = partial.ring;
+        next.selectedVertex = null;
+        if (partial.ring.length >= 3) {
+          next.mode = "editing";
+          next.cameraRequest = { kind: "reset", at: Date.now() };
+        }
+      }
+      const ringLen = (next.ring ?? s.ring).length;
+      if (partial.roads) {
+        next.roads = partial.roads.map((r) => ({ ...r }));
+      } else if (partial.ring && partial.ring.length !== s.ring.length) {
+        next.roads = s.roads.filter((r) => r.edgeIndex < ringLen);
+      }
+      if (partial.buildingType) next.buildingType = partial.buildingType;
+      if (partial.disabledRules) next.disabledRules = [...partial.disabledRules];
+      if (partial.assumptions) next.assumptions = { ...s.assumptions, ...partial.assumptions };
+      return next;
+    }),
 }));
 
 /** Road edges ready for the engine: only those with a usable width. */
