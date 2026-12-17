@@ -1,49 +1,41 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Box, Focus, Globe, Loader2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Focus, Loader2, X } from "lucide-react";
 import { useFeasibility } from "../use-feasibility";
 import { googleMapsKey } from "@/lib/earth/key";
 import { earthOrigin } from "@/lib/earth/placement";
-import { contextLabels, tagLabels, type RoadLine, type StationPoint, type XY } from "@/lib/earth/labels";
-import type { Tint } from "@/lib/earth/overlay";
 import type { EarthScene } from "@/lib/earth/scene";
-import { makeFrame, type Frame } from "@/lib/geometry/frame";
 import type { Design, Envelope, LngLat } from "@/lib/types";
 
 const btn =
-  "inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-sm transition-colors hover:bg-muted focus-visible:outline-2 disabled:opacity-50";
+  "inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/10 focus-visible:outline-2 disabled:opacity-50";
 const NUDGE_STEP_M = 0.5;
 
-export interface PhotorealViewProps {
-  /** Back to the normal map: the close button and Escape call it. */
-  onClose: () => void;
-}
-
 /**
- * Photoreal 3D inside the map area: Google Photorealistic 3D Tiles around the plot, with our plot,
- * selected design, envelope and labels on top. Mount it inside the map's box (a positioned element);
- * it fills that box and covers the MapLibre map, since Google tiles may not share a view with a
- * non-Google map. Panels and other app chrome around it stay usable.
+ * Full-screen Photoreal 3D view: Google Photorealistic 3D Tiles around the plot, with our
+ * plot, selected design and (optionally) the legal envelope on top. It replaces the map
+ * while open, since Google tiles may not share a view with a non-Google map.
  */
-export function PhotorealView({ onClose }: PhotorealViewProps) {
+export function PhotorealView({ onClose }: { onClose: () => void }) {
   const apiKey = googleMapsKey();
   const { input, lastGood, selectedDesign } = useFeasibility();
   const ring = input?.ring ?? [];
   const roadEdges = useMemo(() => (input?.roads ?? []).map((r) => r.edgeIndex), [input]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement | null;
-      if (e.key !== "Escape" || t?.closest("input, textarea, select, [contenteditable='true']")) return;
-      onClose();
-    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
   return (
-    <section aria-label="Photoreal 3D" className="absolute inset-0 z-[5] flex flex-col overflow-hidden bg-[#c9d6e3] text-foreground">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Photoreal 3D"
+      className="fixed inset-0 z-50 flex flex-col bg-background text-foreground"
+    >
       {!apiKey ? (
         <Message title="Photoreal 3D needs a Google Maps key" onClose={onClose}>
           This view shows Google&apos;s photoreal 3D city around your plot. It turns on once the site has a Google Maps
@@ -64,7 +56,7 @@ export function PhotorealView({ onClose }: PhotorealViewProps) {
           onClose={onClose}
         />
       )}
-    </section>
+    </div>
   );
 }
 
@@ -86,49 +78,6 @@ function Message({ title, children, onClose }: { title: string; children: React.
   );
 }
 
-interface SiteData {
-  roads: GeoJSON.FeatureCollection | null;
-  stations: GeoJSON.FeatureCollection | null;
-}
-
-let siteData: Promise<SiteData> | null = null;
-
-/** The same road and station files the map loads; the browser cache serves the second fetch. */
-function loadSiteData(): Promise<SiteData> {
-  const get = (url: string) =>
-    fetch(url)
-      .then((r) => (r.ok ? (r.json() as Promise<GeoJSON.FeatureCollection>) : null))
-      .catch(() => null);
-  siteData ??= Promise.all([get("/data/roads.geojson"), get("/data/stations.geojson")]).then(([roads, stations]) => ({ roads, stations }));
-  return siteData;
-}
-
-function nameOf(p: GeoJSON.GeoJsonProperties): string {
-  const v = p?.name_en || p?.name || p?.name_th;
-  return typeof v === "string" ? v : "";
-}
-
-function roadLines(fc: GeoJSON.FeatureCollection | null, frame: Frame): RoadLine[] {
-  const out: RoadLine[] = [];
-  for (const f of fc?.features ?? []) {
-    const name = nameOf(f.properties);
-    const g = f.geometry;
-    const lines = g.type === "LineString" ? [g.coordinates] : g.type === "MultiLineString" ? g.coordinates : [];
-    for (const coords of lines) out.push({ name, points: coords.map((c) => frame.toLocal(c as LngLat)) });
-  }
-  return out;
-}
-
-function stationPoints(fc: GeoJSON.FeatureCollection | null, frame: Frame): StationPoint[] {
-  const out: StationPoint[] = [];
-  for (const f of fc?.features ?? []) {
-    if (f.geometry.type !== "Point") continue;
-    const colour = typeof f.properties?.colour === "string" ? f.properties.colour : "#7c5cff";
-    out.push({ name: nameOf(f.properties), colour, at: frame.toLocal(f.geometry.coordinates as LngLat) });
-  }
-  return out;
-}
-
 interface CanvasProps {
   apiKey: string;
   ring: LngLat[];
@@ -141,27 +90,16 @@ interface CanvasProps {
 function EarthCanvas({ apiKey, ring, design, envelope, roadEdges, onClose }: CanvasProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<EarthScene | null>(null);
-  const needleRef = useRef<SVGSVGElement>(null);
   const [ready, setReady] = useState(false);
   const [loading, setLoading] = useState(true);
   const [credits, setCredits] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [showEnvelope, setShowEnvelope] = useState(false);
-  const [tint, setTint] = useState<Tint>("cobalt");
   const [nudge, setNudge] = useState(0);
-  const [data, setData] = useState<SiteData | null>(null);
 
   // The tiles are centred on the plot, so a new plot centre needs a new scene.
   const origin = earthOrigin(ring);
   const originKey = `${origin.lng.toFixed(7)},${origin.lat.toFixed(7)}`;
-
-  useEffect(() => {
-    let live = true;
-    loadSiteData().then((d) => live && setData(d));
-    return () => {
-      live = false;
-    };
-  }, []);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -175,8 +113,6 @@ function EarthCanvas({ apiKey, ring, design, envelope, roadEdges, onClose }: Can
         onAttributions: setCredits,
         onError: setError,
         onLoading: setLoading,
-        // Turned straight on the DOM: a React render per camera frame would be wasted work.
-        onHeading: (deg) => needleRef.current?.style.setProperty("transform", `rotate(${-deg}deg)`),
       });
       sceneRef.current = scene;
       setReady(true);
@@ -193,21 +129,8 @@ function EarthCanvas({ apiKey, ring, design, envelope, roadEdges, onClose }: Can
 
   useEffect(() => {
     if (!ready) return;
-    sceneRef.current?.setOverlay({ ring, design, envelope: showEnvelope ? envelope : undefined, roadEdges, tint });
-  }, [ready, ring, design, envelope, showEnvelope, roadEdges, tint]);
-
-  // Roads and stations depend only on where the plot is; the tags follow the design.
-  const frame = useMemo(() => makeFrame(ring), [ring]);
-  const local: XY[] = useMemo(() => ring.map((p) => frame.toLocal(p)), [ring, frame]);
-  const around = useMemo(
-    () => (data ? contextLabels(roadLines(data.roads, frame), stationPoints(data.stations, frame)) : []),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [data, originKey],
-  );
-  useEffect(() => {
-    if (!ready) return;
-    sceneRef.current?.setLabels([...tagLabels(local, design, roadEdges[0]), ...around]);
-  }, [ready, local, design, roadEdges, around]);
+    sceneRef.current?.setOverlay({ ring, design, envelope: showEnvelope ? envelope : undefined, roadEdges });
+  }, [ready, ring, design, envelope, showEnvelope, roadEdges]);
 
   useEffect(() => {
     if (ready) sceneRef.current?.setNudge(nudge);
@@ -217,92 +140,56 @@ function EarthCanvas({ apiKey, ring, design, envelope, roadEdges, onClose }: Can
     <div className="relative flex-1 overflow-hidden">
       <div ref={hostRef} className="absolute inset-0" />
 
-      <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center px-3">
-        <div className="pointer-events-auto glass flex max-w-full flex-wrap items-center justify-center gap-1 rounded-[1.4rem] border p-1.5 shadow-lg shadow-black/5">
-          <span className="inline-flex items-center gap-1.5 pr-1 pl-2.5 text-sm font-semibold">
-            <Globe size={16} aria-hidden="true" /> <span className="max-sm:sr-only">Photoreal 3D</span>
-          </span>
+      <div className="pointer-events-none absolute inset-x-0 top-0 flex flex-wrap items-start justify-between gap-2 p-3">
+        <div className="pointer-events-auto glass flex flex-wrap items-center gap-1 rounded-[1.4rem] border p-1.5 shadow-lg shadow-black/5">
+          <span className="px-3 text-sm font-semibold">Photoreal 3D</span>
+          {design && <span className="px-2 text-sm text-muted-foreground">{design.name}</span>}
           <button
             type="button"
-            className={`${btn} ${showEnvelope ? "bg-primary text-primary-foreground hover:bg-primary/90" : ""}`}
+            className={btn}
             aria-pressed={showEnvelope}
             onClick={() => setShowEnvelope((v) => !v)}
             disabled={!envelope?.available}
           >
-            <Box size={16} aria-hidden="true" /> <span className="max-sm:sr-only">Show envelope</span>
+            {showEnvelope ? "Hide envelope" : "Show envelope"}
           </button>
-          <button
-            type="button"
-            className={btn}
-            onClick={() => setTint((t) => (t === "cobalt" ? "natural" : "cobalt"))}
-            aria-label={`Building colour: ${tint}. Switch to ${tint === "cobalt" ? "natural" : "cobalt"}`}
-            title="Cobalt matches the map; natural sits in with the photo city"
-          >
-            <span
-              aria-hidden="true"
-              className="size-3.5 rounded-full border border-black/15"
-              style={{ background: tint === "cobalt" ? "#2f45d8" : "#efe9de" }}
-            />
-            <span className="max-sm:sr-only">{tint === "cobalt" ? "Cobalt" : "Natural"}</span>
-          </button>
-          <span className="flex items-center" role="group" aria-label="Model height">
-            <button type="button" className={`${btn} px-2`} aria-label="Lower the model" onClick={() => setNudge((n) => n - NUDGE_STEP_M)}>
-              <ArrowDown size={16} />
+          <span className="flex items-center gap-0.5" role="group" aria-label="Model height">
+            <button type="button" className={btn} aria-label="Lower the model" onClick={() => setNudge((n) => n - NUDGE_STEP_M)}>
+              <ArrowDown className="size-4" />
             </button>
-            <span className="min-w-12 text-center text-xs tabular-nums text-muted-foreground" aria-live="polite">
-              {nudge === 0 ? "ground" : `${nudge > 0 ? "+" : ""}${nudge.toFixed(1)} m`}
+            <span className="min-w-14 text-center text-xs tabular-nums text-muted-foreground" aria-live="polite">
+              {nudge === 0 ? "on ground" : `${nudge > 0 ? "+" : ""}${nudge.toFixed(1)} m`}
             </span>
-            <button type="button" className={`${btn} px-2`} aria-label="Raise the model" onClick={() => setNudge((n) => n + NUDGE_STEP_M)}>
-              <ArrowUp size={16} />
+            <button type="button" className={btn} aria-label="Raise the model" onClick={() => setNudge((n) => n + NUDGE_STEP_M)}>
+              <ArrowUp className="size-4" />
             </button>
           </span>
-          <button type="button" onClick={onClose} className={`${btn} bg-muted hover:bg-secondary`}>
-            <X size={16} aria-hidden="true" /> <span className="max-sm:sr-only">Back to map</span>
-            <kbd className="text-xs text-muted-foreground max-sm:hidden">Esc</kbd>
+          <button type="button" className={btn} onClick={() => sceneRef.current?.resetView()}>
+            <Focus className="size-4" />
+            Reset view
           </button>
         </div>
-      </div>
-
-      <div
-        className="pointer-events-none absolute right-3 z-10 bottom-[calc(var(--map-bottom-inset,0px)+3.5rem)]"
-      >
-        <div className="pointer-events-auto glass flex items-center gap-1 rounded-full border p-1 shadow-sm">
-          <button
-            type="button"
-            onClick={() => sceneRef.current?.faceNorth()}
-            aria-label="Compass. Turn to face north"
-            title="Face north"
-            className="grid size-8 place-items-center rounded-full transition-colors hover:bg-muted"
-          >
-            <svg ref={needleRef} viewBox="0 0 24 24" className="size-5" aria-hidden="true">
-              <path d="M12 2.5 15.5 12h-7z" fill="#e5484d" />
-              <path d="M12 21.5 8.5 12h7z" className="fill-muted-foreground" />
-              <text x="12" y="9.4" textAnchor="middle" fontSize="5" fontWeight="700" fill="#fff">
-                N
-              </text>
-            </svg>
-          </button>
-          <button
-            type="button"
-            onClick={() => sceneRef.current?.resetView()}
-            className="inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-sm transition-colors hover:bg-muted"
-          >
-            <Focus size={16} aria-hidden="true" /> <span className="max-sm:sr-only">Reset view</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close Photoreal 3D"
+          className="pointer-events-auto glass inline-flex size-11 items-center justify-center rounded-full border shadow-lg shadow-black/5"
+        >
+          <X className="size-5" />
+        </button>
       </div>
 
       {loading && !error && (
-        <div className="pointer-events-none absolute left-1/2 top-20 z-10 -translate-x-1/2">
+        <div className="pointer-events-none absolute left-1/2 top-20 -translate-x-1/2">
           <span className="glass inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs shadow">
             <Loader2 className="size-3.5 animate-spin" />
-            Loading 3D city
+            Loading 3D tiles
           </span>
         </div>
       )}
 
       {error && (
-        <div className="absolute inset-0 z-20 flex items-center justify-center p-6">
+        <div className="absolute inset-0 flex items-center justify-center p-6">
           <div role="alert" className="max-w-md rounded-3xl border bg-card p-6 shadow-lg">
             <h2 className="text-lg font-semibold">Photoreal 3D could not load</h2>
             <p className="mt-2 text-sm text-muted-foreground">{error}</p>
@@ -317,14 +204,19 @@ function EarthCanvas({ apiKey, ring, design, envelope, roadEdges, onClose }: Can
         </div>
       )}
 
-      {/* Google's credit: the "Google Maps" mark plus the live data line, most frequent first. Always on screen. */}
-      <div className="pointer-events-none absolute inset-x-0 z-10 flex justify-start px-3 bottom-[calc(var(--map-bottom-inset,0px)+0.5rem)]">
-        <p className="pointer-events-auto max-w-full rounded-md bg-white/85 px-2 py-0.5 text-[10.5px] leading-snug text-black">
-          <span aria-label="Google Maps" className="mr-1.5 font-semibold">
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-start gap-1 p-3 text-[11px] leading-tight">
+        <p className="glass rounded-full border px-2.5 py-1 text-muted-foreground">
+          Drag to move. Right-drag or two fingers to turn. Scroll or pinch to zoom.
+        </p>
+        <p className="glass rounded-full border px-2.5 py-1 text-muted-foreground">
+          Plot, design and envelope drawn by Plotline. 3D city by Google.
+        </p>
+        {/* Google's credit: logo text plus the live, most-frequent-first data line. Always on screen. */}
+        <p className="pointer-events-auto rounded-md bg-white/85 px-2 py-1 text-black">
+          <span aria-label="Google Maps" className="mr-2 font-semibold">
             Google Maps
           </span>
           <span>{credits}</span>
-          <span className="text-black/60"> · Plot, design and labels by Plotline</span>
         </p>
       </div>
     </div>

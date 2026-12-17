@@ -9,22 +9,15 @@ import { makeFrame, type Frame } from "../geometry/frame";
 import type { Design, Envelope, LngLat, MultiPolygon } from "../types";
 import { toScene } from "./placement";
 
-/** Cobalt matches the main map's design colour; natural is a warm render white that sits in the photo city. */
-export type Tint = "cobalt" | "natural";
-
 export interface OverlayOptions {
   groundY: number;
   envelope?: Envelope;
-  tint?: Tint;
 }
 
-/** Floors alternate between two close shades so each storey reads, as on the main map. */
-const TINTS: Record<Tint, { floors: [number, number]; reference: number; edge: number; edgeOpacity: number }> = {
-  cobalt: { floors: [0x3a50e0, 0x2f45d8], reference: 0x7f8cf5, edge: 0xffffff, edgeOpacity: 0.4 },
-  natural: { floors: [0xf4f1ea, 0xe2ddd2], reference: 0xd8dcf2, edge: 0x2b2f3a, edgeOpacity: 0.6 },
-};
+const FLOOR_COLORS = [0xf4f1ea, 0xe2ddd2];
 /** Shop floors in a mixed-use podium, the same teal as the map. */
 const RETAIL_COLOR = 0x0e9f8a;
+const EDGE_COLOR = 0x2b2f3a;
 const PLOT_COLOR = 0xffc83d;
 const ENVELOPE_COLOR = 0x4f5bd5;
 const FENCE_M = 1.5;
@@ -100,7 +93,6 @@ function plotOutline(frame: Frame, ring: LngLat[], groundY: number): THREE.Group
   return group;
 }
 
-/** The legal envelope as a faint shell with its edges drawn, so the design inside stays visible. */
 function envelopeMesh(frame: Frame, env: Envelope, groundY: number): THREE.Mesh | null {
   const parts: THREE.BufferGeometry[] = [];
   const { slices } = env;
@@ -119,17 +111,10 @@ function envelopeMesh(frame: Frame, env: Envelope, groundY: number): THREE.Mesh 
   if (!merged) return null;
   const mesh = new THREE.Mesh(
     merged,
-    new THREE.MeshStandardMaterial({ color: ENVELOPE_COLOR, transparent: true, opacity: 0.12, depthWrite: false }),
+    new THREE.MeshStandardMaterial({ color: ENVELOPE_COLOR, transparent: true, opacity: 0.18, depthWrite: false }),
   );
   mesh.name = "envelope";
   mesh.renderOrder = 5;
-  const wire = new THREE.LineSegments(
-    new THREE.EdgesGeometry(merged, 20),
-    new THREE.LineBasicMaterial({ color: ENVELOPE_COLOR, transparent: true, opacity: 0.85 }),
-  );
-  wire.name = "envelope-wire";
-  wire.renderOrder = 6;
-  mesh.add(wire);
   return mesh;
 }
 
@@ -142,13 +127,10 @@ export function buildOverlay(ring: LngLat[], design: Design | null, opts: Overla
   root.add(plotOutline(frame, ring, opts.groundY));
 
   if (design) {
-    const tint = TINTS[opts.tint ?? "cobalt"];
-    const colors = design.isReference ? [tint.reference, tint.reference] : tint.floors;
-    const mats = colors.map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0 }));
+    const mats = FLOOR_COLORS.map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.8 }));
     // Made only when used, so disposeTree finds every material it has to free.
-    const retailMat = design.floors.some((f) => f.use === "retail") ? new THREE.MeshStandardMaterial({ color: RETAIL_COLOR, roughness: 0.75 }) : null;
-    // The edges of each floor slab are the floor lines.
-    const edgeMat = new THREE.LineBasicMaterial({ color: tint.edge, transparent: true, opacity: tint.edgeOpacity });
+    const retailMat = design.floors.some((f) => f.use === "retail") ? new THREE.MeshStandardMaterial({ color: RETAIL_COLOR, roughness: 0.8 }) : null;
+    const edgeMat = new THREE.LineBasicMaterial({ color: EDGE_COLOR, transparent: true, opacity: 0.6 });
     for (const f of design.floors) {
       const geo = prism(frame, f.polygons, opts.groundY + f.baseM, opts.groundY + f.topM);
       if (!geo) continue;

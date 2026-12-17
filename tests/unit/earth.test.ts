@@ -141,27 +141,6 @@ describe("photoreal overlay", () => {
     expect(box.max.x).toBeCloseTo(20, 1);
   });
 
-  it("draws the envelope as a see-through shell with a wireframe", () => {
-    const root = buildOverlay(PLOT, DESIGN, { groundY: 0, envelope: ENVELOPE });
-    const env = root.getObjectByName("envelope") as THREE.Mesh;
-    const mat = env.material as THREE.MeshStandardMaterial;
-    expect(mat.transparent).toBe(true);
-    expect(mat.opacity).toBeLessThan(0.2);
-    expect(root.getObjectByName("envelope-wire")).toBeDefined();
-  });
-
-  it("colours the floors cobalt like the main map, or natural, with teal shop floors either way", () => {
-    const mixed: Design = { ...DESIGN, floors: [{ ...floor(0), use: "retail" }, floor(1)] };
-    const colourOf = (root: THREE.Object3D, name: string) =>
-      ((root.getObjectByName(name) as THREE.Mesh).material as THREE.MeshStandardMaterial).color.getHex();
-    const cobalt = buildOverlay(PLOT, mixed, { groundY: 0, tint: "cobalt" });
-    expect(colourOf(cobalt, "floor-1")).toBe(0x2f45d8);
-    expect(colourOf(cobalt, "floor-0")).toBe(0x0e9f8a);
-    const natural = buildOverlay(PLOT, mixed, { groundY: 0, tint: "natural" });
-    expect(colourOf(natural, "floor-1")).not.toBe(0x2f45d8);
-    expect(colourOf(natural, "floor-0")).toBe(0x0e9f8a);
-  });
-
   it("draws the plot alone when there is no design", () => {
     const root = buildOverlay(PLOT, null, { groundY: 0 });
     expect(root.getObjectByName("plot-outline")).toBeDefined();
