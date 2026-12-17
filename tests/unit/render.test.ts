@@ -4,7 +4,7 @@ import { computeFeasibility } from "@/lib/engine";
 import { buildRenderPrompt, massingParts } from "@/lib/render/prompt";
 import { MAX_BODY_BYTES, MAX_IMAGE_BYTES, nearestAspectRatio, parseSnapshot, renderErrorCode } from "@/lib/render/request";
 import { encodeInput } from "@/lib/share";
-import type { Design } from "@/lib/types";
+import type { Design, PlotInput } from "@/lib/types";
 import { input, road, SQ40 } from "./helpers";
 
 // The route must never reach the network in tests: the image call is replaced here.
@@ -79,6 +79,44 @@ describe("render prompt", () => {
   it("uses no en or em dashes", () => {
     const text = buildRenderPrompt({ design: designs[0], input: plot, view: "street" });
     expect(text).not.toMatch(/[\u2013\u2014]/);
+  });
+});
+
+describe("render prompt by building type", () => {
+  const typed = (buildingType: PlotInput["buildingType"]) => {
+    const inp = { ...plot, buildingType };
+    const r = computeFeasibility(inp);
+    if (!r.ok) throw new Error("fixture plot should compute");
+    return { inp, design: r.designs[0] };
+  };
+
+  it("has a materials line for every building type", () => {
+    for (const t of ["condo", "office", "hotel", "mixed-use", "serviced-apartment"] as const) {
+      const { inp, design } = typed(t);
+      expect(buildRenderPrompt({ design, input: inp, view: "aerial" })).toMatch(/Make it real as a contemporary Bangkok /);
+    }
+  });
+
+  it("gives a hotel its room count and guest-room windows", () => {
+    const { inp, design } = typed("hotel");
+    expect(design.rooms).toBeGreaterThan(0);
+    const text = buildRenderPrompt({ design, input: inp, view: "aerial" });
+    expect(text).toContain(`about ${design.rooms!.toLocaleString("en-US")} guest rooms`);
+    expect(text).toMatch(/guest-room windows/);
+  });
+
+  it("names the teal retail floors of a mixed-use design as shop floors at the base", () => {
+    const { inp, design } = typed("mixed-use");
+    const shops = design.floors.filter((f) => f.use === "retail").length;
+    expect(shops).toBeGreaterThan(0);
+    const text = buildRenderPrompt({ design, input: inp, view: "aerial" });
+    expect(text).toMatch(/teal/);
+    expect(text).toContain(`The bottom ${shops} floor${shops === 1 ? " is a shop floor" : "s are shop floors"} at the base`);
+  });
+
+  it("does not mention teal or rooms for a condo", () => {
+    const text = buildRenderPrompt({ design: designs[0], input: plot, view: "aerial" });
+    expect(text).not.toMatch(/teal|guest rooms/);
   });
 });
 
