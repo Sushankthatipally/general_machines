@@ -1,7 +1,7 @@
 /**
  * The Photoreal 3D scene: Google Photorealistic 3D Tiles re-centred on the plot, with our
- * plot, design and envelope drawn on top. Browser only. Create it, feed it the overlay,
- * and call dispose() when the view closes.
+ * plot, design, envelope and labels drawn on top. Browser only. Create it, feed it the
+ * overlay and labels, and call dispose() when the view closes.
  */
 import * as THREE from "three";
 import { EnvironmentControls, TilesRenderer } from "3d-tiles-renderer/three";
@@ -14,7 +14,9 @@ import {
 } from "3d-tiles-renderer/plugins";
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import type { Design, Envelope, LngLat } from "../types";
-import { buildOverlay, disposeTree } from "./overlay";
+import { buildOverlay, disposeTree, type Tint } from "./overlay";
+import { LabelLayer } from "./label-layer";
+import { headingDeg, type SceneLabel } from "./labels";
 import { fitView, groundFromHits, toScene, type EarthOrigin } from "./placement";
 import { makeFrame } from "../geometry/frame";
 
@@ -37,6 +39,8 @@ export interface EarthSceneCallbacks {
   /** The root tileset failed: usually a bad key, a missing API or a blocked referrer. */
   onError: (message: string) => void;
   onLoading: (loading: boolean) => void;
+  /** Compass heading of the camera, degrees clockwise from north. Called when it changes by half a degree or more. */
+  onHeading?: (deg: number) => void;
 }
 
 export interface OverlayInput {
@@ -45,6 +49,7 @@ export interface OverlayInput {
   envelope?: Envelope;
   /** Ring edges on a road; the opening view faces the first one. */
   roadEdges?: number[];
+  tint?: Tint;
 }
 
 export class EarthScene {
@@ -54,6 +59,12 @@ export class EarthScene {
   private tiles: TilesRenderer;
   private controls: EnvironmentControls;
   private overlay: THREE.Group | null = null;
+  private labels: LabelLayer;
+  private heading = NaN;
+  private dir = new THREE.Vector3();
+  /** Canvas size in CSS pixels, kept from the last resize so the frame loop never reads layout. */
+  private viewW: number;
+  private viewH: number;
   private resize: ResizeObserver;
   private raycaster = new THREE.Raycaster();
   /** Ground under the plot in scene units, from the tiles; null until a ray hits. */
@@ -76,6 +87,8 @@ export class EarthScene {
   ) {
     const w = Math.max(container.clientWidth, 1);
     const h = Math.max(container.clientHeight, 1);
+    this.viewW = w;
+    this.viewH = h;
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
@@ -86,10 +99,11 @@ export class EarthScene {
 
     this.camera = new THREE.PerspectiveCamera(50, w / h, 1, 40000);
 
-    // Tiles are unlit textures; the lights only shade our own model.
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x6b7280, 1.4));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.8);
-    sun.position.set(60, 140, -90);
+    // Tiles are unlit photos; the lights only shade our own model. A cool sky and warm ground bounce
+    // plus a high sun from the south-east (+X west, +Z north) give lit and shaded walls like the photos.
+    this.scene.add(new THREE.HemisphereLight(0xf2f6ff, 0x8a8170, 1.9));
+    const sun = new THREE.DirectionalLight(0xfff1dc, 2.2);
+    sun.position.set(-70, 160, -90);
     this.scene.add(sun);
 
     const draco = new DRACOLoader().setDecoderPath(DRACO_DECODER);
@@ -117,6 +131,8 @@ export class EarthScene {
     this.controls.cameraRadius = 4;
     this.controls.addEventListener("start", this.onUserMove);
 
+    this.labels = new LabelLayer(container);
+
     this.resize = new ResizeObserver(this.onResize);
     this.resize.observe(container);
 
@@ -125,12 +141,12 @@ export class EarthScene {
   }
 
   /** Replaces our plot, design and envelope. */
-  setOverlay({ ring, design, envelope, roadEdges = [] }: OverlayInput): void {
+  setOverlay({ ring, design, envelope, roadEdges = [], tint }: OverlayInput): void {
     if (this.overlay) {
       this.scene.remove(this.overlay);
       disposeTree(this.overlay);
     }
-    this.overlay = buildOverlay(ring, design, { groundY: 0, envelope });
+    this.overlay = buildOverlay(ring, design, { groundY: 0, envelope, tint });
     this.topM = Math.max(design?.heightM ?? 0, 10);
     const metric = makeFrame(ring);
     this.footprint = ring.map((p) => {
@@ -163,6 +179,24 @@ export class EarthScene {
     this.controls.fallbackPlane.constant = -g;
   }
 
+  /** Replaces the road, station, design and plot labels. */
+  setLabels(labels: SceneLabel[]): void {
+    this.labels.set(labels);
+  }
+
+  /** Turns the camera about the point it looks at until north is up the screen, keeping tilt and distance. */
+  faceNorth(): void {
+    const fwd = this.camera.getWorldDirection(new THREE.Vector3());
+    const g = this.ground ?? 0;
+    // The pivot is where the view centre meets the ground, or the plot when the camera looks above the horizon.
+    const t = fwd.y < -1e-3 ? (g - this.camera.position.y) / fwd.y : NaN;
+    const pivot = Number.isFinite(t) && t > 0 ? this.camera.position.clone().addScaledVector(fwd, t) : new THREE.Vector3(0, g, 0);
+    const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(headingDeg(fwd.x, fwd.z)));
+    this.camera.position.sub(pivot).applyQuaternion(turn).add(pivot);
+    this.camera.quaternion.premultiply(turn);
+    this.camera.updateMatrixWorld();
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
@@ -176,6 +210,7 @@ export class EarthScene {
     // Disposes every tile and plugin, including the Draco loader.
     this.tiles.dispose();
     if (this.overlay) disposeTree(this.overlay);
+    this.labels.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
     this.renderer.domElement.remove();
@@ -220,6 +255,14 @@ export class EarthScene {
     this.camera.updateMatrixWorld();
     this.tiles.update();
     this.renderer.render(this.scene, this.camera);
+    const ground = this.ground === null ? null : this.ground + this.nudgeM;
+    this.labels.update(this.camera, ground, this.viewW, this.viewH);
+    const fwd = this.camera.getWorldDirection(this.dir);
+    const h = headingDeg(fwd.x, fwd.z);
+    if (!(Math.abs(((h - this.heading + 540) % 360) - 180) < 0.5)) {
+      this.heading = h;
+      this.cb.onHeading?.(h);
+    }
     // Credits change only as tiles come and go; reading them a few times a second is plenty.
     if (this.frame++ % 15 === 0) {
       const list = this.tiles.getAttributions([]) as { type: string; value: unknown }[];
@@ -237,6 +280,8 @@ export class EarthScene {
   private onResize = (): void => {
     const w = Math.max(this.container.clientWidth, 1);
     const h = Math.max(this.container.clientHeight, 1);
+    this.viewW = w;
+    this.viewH = h;
     this.renderer.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
