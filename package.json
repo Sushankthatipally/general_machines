@@ -13,6 +13,7 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "3d-tiles-renderer": "0.5.5",
     "@ai-sdk/google": "4.0.143",
     "@ai-sdk/react": "4.0.206",
     "@google/model-viewer": "4.4.0",
