@@ -24,7 +24,10 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { fallbackAnswer, matchChip, suggestionChips, type Chip, type ChipId, type Extras } from "@/lib/chat/fallback";
-import { landAnswer } from "@/lib/chat/land-request";
+import { gotoIntent } from "@/lib/chat/goto-request";
+import { landAnswer, landIntent } from "@/lib/chat/land-request";
+import { geocode, zoomFor } from "@/lib/geocode/client";
+import { useMapGoto } from "@/lib/geocode/state";
 import { plotAnswer } from "@/lib/chat/plot-request";
 import { MAX_INPUT_CHARS } from "@/lib/chat/request";
 import type { ChatMessage } from "@/lib/chat/tools";
@@ -39,6 +42,7 @@ import { useFeasibility } from "../use-feasibility";
 import { MOBILE_QUERY, useMedia } from "../use-media";
 import { AssistantAvatar } from "./Avatar";
 import { ChatText } from "./ChatText";
+import { GotoCard } from "./GotoCard";
 import { LandCard } from "./LandCard";
 import { PlotCard } from "./PlotCard";
 import { useExtras } from "./use-extras";
@@ -119,6 +123,13 @@ function Dock() {
     const q = question.trim();
     if (!q || busy) return;
     pinned.current = true;
+    // "Go to Siam Square" or coordinates: look the place up and fly there, no model needed.
+    const place = chip || landIntent(q) ? null : gotoIntent(q);
+    if (place) {
+      void goTo(q, place.query);
+      setText("");
+      return;
+    }
     // Plot and find-land chips are answered by code on purpose, so they work the same with or without the AI.
     const byCode = chip === "make-plot" || chip === "find-land";
     if (aiOff || byCode) {
@@ -129,6 +140,31 @@ function Dock() {
       void sendMessage({ text: q }, { body: { input, designId, hasPin, site: extras.site, value: extras.value } });
     }
     setText("");
+  }
+
+  async function goTo(question: string, query: string) {
+    const id = nextId();
+    const say = (parts: ChatMessage["parts"]) => setMessages((all) => all.map((m) => (m.id === id ? { ...m, parts } : m)));
+    setMessages((all) => [
+      ...all,
+      { id: nextId(), role: "user", parts: [{ type: "text", text: question }] },
+      { id, role: "assistant", parts: [{ type: "text", text: `Looking up ${query}...` }] },
+    ]);
+    try {
+      const body = await geocode(query);
+      const r = body.results[0];
+      if (!r) {
+        say([{ type: "text", text: body.error ?? `I could not find ${query}. Try a road, a station, a Google Maps link or coordinates like 13.78, 100.51.` }]);
+        return;
+      }
+      useMapGoto.getState().go({ lng: r.lng, lat: r.lat, zoom: zoomFor(r), label: r.name });
+      say([
+        { type: "text", text: `Going to ${r.name}.` },
+        { type: "data-goto", data: { name: r.name, label: r.label === "Coordinates" ? r.name : r.label, lng: r.lng, lat: r.lat } },
+      ]);
+    } catch {
+      say([{ type: "text", text: "Place search did not answer. Try again, or paste coordinates like 13.78, 100.51." }]);
+    }
   }
 
   // Dots sit where the answer will appear, so nothing jumps when the first words arrive.
@@ -392,6 +428,8 @@ function Message({ message, input, streaming }: { message: ChatMessage; input: P
               return <ChatText key={i} text={p.text} />;
             case "data-proposal":
               return <Apply key={i} change={p.data} input={input} />;
+            case "data-goto":
+              return <GotoCard key={i} place={p.data} />;
             case "data-land":
               return <LandCard key={i} query={p.data} />;
             case "tool-find_open_land":
