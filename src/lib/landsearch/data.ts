@@ -22,7 +22,13 @@ const parcelSchema = z.object({
     widthSource: z.enum(["osm-width", "osm-lanes", "road-class", "manual"]),
     highway: z.string().optional(),
   }),
-  station: z.object({ name: z.string(), network: z.string(), distanceM: z.number().nonnegative() }),
+  /** Nearest station on the same side of the river. walkMin is absent when it is over 2 km away. */
+  station: z.object({
+    name: z.string(),
+    network: z.string(),
+    distanceM: z.number().nonnegative(),
+    walkMin: z.number().positive().optional(),
+  }),
   /** What OSM maps there without ruling it out: "car park", "garden", "grass", "construction site"... */
   osm: z.array(z.string()).optional(),
 });
@@ -41,23 +47,4 @@ export type OpenLandData = Omit<z.infer<typeof dataSchema>, "results"> & { resul
 /** Checks the file's shape; throws on anything else. */
 export function parseOpenLand(json: unknown): OpenLandData {
   return dataSchema.parse(json) as OpenLandData;
-}
-
-export const OPEN_LAND_URL = "/data/open-land.json";
-
-let cached: Promise<OpenLandData> | null = null;
-
-/** Loads the baked file once per page. A failed load is not cached, so the next call tries again. */
-export function loadOpenLand(fetchFn: typeof fetch = fetch): Promise<OpenLandData> {
-  cached ??= fetchFn(OPEN_LAND_URL)
-    .then((r) => {
-      if (!r.ok) throw new Error(`Open land data did not load (${r.status}).`);
-      return r.json();
-    })
-    .then(parseOpenLand)
-    .catch((err) => {
-      cached = null;
-      throw err;
-    });
-  return cached;
 }

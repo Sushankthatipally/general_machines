@@ -6,21 +6,21 @@
  */
 import { create } from "zustand";
 import type { LngLat } from "../types";
-import type { OpenLandMatch } from "./search";
+import type { OpenLandHit } from "./search";
 
 interface LandSearchState {
-  matches: OpenLandMatch[];
+  hits: OpenLandHit[];
   /** The result to fly to and highlight; `at` changes on every Show so a second tap flies again. */
   focus: { id: string; ring: LngLat[]; at: number } | null;
-  setMatches: (matches: OpenLandMatch[]) => void;
-  show: (m: OpenLandMatch) => void;
+  setHits: (hits: OpenLandHit[]) => void;
+  show: (hit: OpenLandHit) => void;
   clear: () => void;
 }
 
 export const useLandSearch = create<LandSearchState>()((set) => ({
-  matches: [],
+  hits: [],
   focus: null,
-  setMatches: (matches) => set({ matches, focus: null }),
-  show: (m) => set({ focus: { id: m.parcel.id, ring: m.ring, at: Date.now() } }),
-  clear: () => set({ matches: [], focus: null }),
+  setHits: (hits) => set({ hits, focus: null }),
+  show: (hit) => set({ focus: { id: hit.id, ring: hit.ring, at: Date.now() } }),
+  clear: () => set({ hits: [], focus: null }),
 }));

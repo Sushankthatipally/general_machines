@@ -8,12 +8,13 @@
 
 - The chat or a search box turns the request into a size range (`parseLandQuery`): "100 sqm", "1,000 sqm", "1 rai", "1 ไร่", "400 sq wah", "1 rai 2 ngan", "between 1 and 2 rai". A plain size means about that size, 0.8 to 1.4 times it, so 1,000 sqm searches 800 to 1,400 sqm. "Exactly" keeps it within 5%. "At least" and "or more" leave the top open; "up to" and "under" leave the bottom open. 1 rai = 4 ngan = 400 sq wah = 1,600 sqm.
 - `searchOpenLand` ranks the baked spots. Whole spots in the range come first, closest to the asked size (in 10% steps), then on the wider road, then nearer to a point if one is given (the pin or the map centre). A spot bigger than the range is offered after those as a plot of the asked size carved out of it, on the same road front, and it says "in an open area of N sqm".
-- Each result shows the area, the road it fronts and its width (marked estimated when the width is a class default), the nearest rail station and its straight-line distance (not a walking route: in this area the river is between some spots and their nearest station), and any OSM tag that says what the land is used for (car park, garden, grass, construction site).
+- Each result shows the area, the road it fronts and its width (marked estimated when the width is a class default), the nearest rail station on the same side of the Chao Phraya with a rough walk time, and any OSM tag that says what the land is used for (car park, garden, grass, construction site). The walk time is the straight line times 1.3 at 80 m a minute, and is left out past 2 km (183 of 374 spots have one).
+- When nothing fits, the list offers up to three of the nearest sizes there are, and tapping one searches again.
 - "Show" flies the map to the spot and highlights it. "Use this plot" loads it like a drawn plot: the rectangle, with its front edge marked as the road edge at the road's width.
 
 ## How the spots were found
 
-Script: `scripts/data/open-land/build_open_land.py`, run once; output `public/data/open-land.json` (374 spots, 139 KB).
+Script: `scripts/data/open-land/build_open_land.py`, run once; output `public/data/open-land.json` (374 spots, 141 KB).
 
 1. Grid of 0.5 m cells over the demo box, in UTM zone 47N.
 2. Marked as taken:
@@ -28,7 +29,7 @@ Script: `scripts/data/open-land/build_open_land.py`, run once; output `public/da
 3. Along every segment of a public road (primary, secondary, tertiary, unclassified, residential, living street; not service roads or slip roads) of at least 6 m, on both sides, the script measures at each metre how far the free land runs back from a line 0.5 m past the road edge, up to 80 m.
 4. Each maximal rectangle under that depth profile is a candidate: front on the road, at least 5 m wide, 8 m deep and 80 sqm, depth at most 4 times the front. 4,496 candidates.
 5. Near duplicates are dropped, largest first: a candidate goes when half of it lies inside one already kept. 464 left.
-6. The biggest are kept per size band, and each spot gets the frontage road, the nearest station, and any OSM car park, garden, grass, meadow, construction or brownfield outline covering at least 30% of it.
+6. The biggest are kept per size band, and each spot gets the frontage road, the nearest station whose straight line to the spot does not cross the Chao Phraya, and any OSM car park, garden, grass, meadow, construction or brownfield outline covering at least 30% of it.
 
 Counts in the baked file:
 
@@ -49,7 +50,7 @@ Counts in the baked file:
 - Plots are rectangles fronting one road. Real land parcels have their own shapes and boundaries; we have no cadastral data (the Department of Lands map is not open data).
 - Access: the front is on the road centre line's corridor. A canal, wall or private strip between the road and the land would not show.
 - Road widths are mostly class defaults (318 of 374 spots), so the width rules on a used plot should be checked.
-- Station distances are straight lines.
+- Station walk times are a rule of thumb from the straight line, not a route. Khlongs and walls can make the real walk longer.
 - Only the demo box and only zone ย.8.
 - The land use outlines came from an Overpass mirror (overpass.kumi.systems) whose data was as of 2026-07-28, because the main instance returned errors; buildings and roads are from 2026-12-17.
 

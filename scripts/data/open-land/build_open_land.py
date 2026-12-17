@@ -62,6 +62,10 @@ MIN_SEGMENT = 6  # metres; shorter road pieces are skipped
 OVERLAP_DROP = 0.5  # drop a candidate when this share of it lies in a kept, larger one
 BANDS = [(80, 200, 160), (200, 500, 150), (500, 1000, 100), (1000, 2000, 100), (2000, 1e9, 100)]
 
+RIVER_NAME = "แม่น้ำเจ้าพระยา"
+WALK_DETOUR = 1.3  # street route over straight line, a common rule of thumb
+WALK_M_PER_MIN = 80
+WALK_MAX_M = 2000  # no walk time beyond this
 FRONTAGE_HIGHWAYS = {"primary", "secondary", "tertiary", "unclassified", "residential", "living_street"}
 WATERWAY_WIDTH = {"river": 40, "canal": 10, "stream": 4, "drain": 3, "ditch": 2}
 
@@ -321,6 +325,12 @@ def main():
         pp = f["properties"]
         x, y = to_utm(*f["geometry"]["coordinates"])
         stations.append((x, y, pp.get("name_en") or pp.get("name"), pp.get("network")))
+    # The Chao Phraya has few crossings here: a station on the other bank is not a walk.
+    river = unary_union([
+        utm(el_geometry(el)) for el in landuse["elements"]
+        if el["type"] == "way" and el.get("tags", {}).get("waterway") == "river"
+        and el.get("tags", {}).get("name") == RIVER_NAME
+    ])
     note_tree = STRtree([g for g, _ in notes]) if notes else None
 
     def ring_ll(poly):
@@ -330,8 +340,11 @@ def main():
     for poly, c in kept:
         p = c[-1]
         cx, cy = poly.centroid.x, poly.centroid.y
-        best = min(stations, key=lambda st: (st[0] - cx) ** 2 + (st[1] - cy) ** 2)
+        by_dist = sorted(stations, key=lambda st: (st[0] - cx) ** 2 + (st[1] - cy) ** 2)
+        same_bank = [st for st in by_dist[:20] if not LineString([(cx, cy), st[:2]]).intersects(river)]
+        best = same_bank[0] if same_bank else by_dist[0]
         dist = math.hypot(best[0] - cx, best[1] - cy)
+        walk = max(1, round(dist * WALK_DETOUR / WALK_M_PER_MIN)) if same_bank and dist <= WALK_MAX_M else None
         tags = set()
         if note_tree is not None:
             for i in note_tree.query(poly):
@@ -352,7 +365,8 @@ def main():
                 "widthSource": "osm-width" if ws == "osm_width" else "osm-lanes" if ws and ws.startswith("osm_lanes") else "road-class",
                 "highway": p.get("highway"),
             }.items() if v is not None},
-            "station": {"name": best[2], "network": best[3], "distanceM": round(dist / 10) * 10},
+            "station": {k: v for k, v in {"name": best[2], "network": best[3], "distanceM": round(dist / 10) * 10,
+                                          "walkMin": walk}.items() if v is not None},
             **({"osm": sorted(tags)} if tags else {}),
         })
 
