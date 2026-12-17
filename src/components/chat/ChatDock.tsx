@@ -13,6 +13,7 @@ import {
   Layers,
   MapPin,
   MessageCircle,
+  ScanSearch,
   Route,
   SendHorizontal,
   TriangleAlert,
@@ -23,6 +24,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { fallbackAnswer, matchChip, suggestionChips, type Chip, type ChipId, type Extras } from "@/lib/chat/fallback";
+import { landAnswer } from "@/lib/chat/land-request";
 import { plotAnswer } from "@/lib/chat/plot-request";
 import { MAX_INPUT_CHARS } from "@/lib/chat/request";
 import type { ChatMessage } from "@/lib/chat/tools";
@@ -37,6 +39,7 @@ import { useFeasibility } from "../use-feasibility";
 import { MOBILE_QUERY, useMedia } from "../use-media";
 import { AssistantAvatar } from "./Avatar";
 import { ChatText } from "./ChatText";
+import { LandCard } from "./LandCard";
 import { PlotCard } from "./PlotCard";
 import { useExtras } from "./use-extras";
 
@@ -51,6 +54,7 @@ const CHIP_ICON: Record<ChipId, LucideIcon> = {
   nearby: Footprints,
   value: Banknote,
   "make-plot": MapPin,
+  "find-land": ScanSearch,
 };
 
 let localId = 0;
@@ -74,11 +78,19 @@ function Dock() {
   const [aiOff, setAiOff] = useState(false);
   const mobile = useMedia(MOBILE_QUERY);
   const { input, selectedDesign, ring, result } = useFeasibility();
-  const extras = useExtras(input, ring, result?.ok ? result.metrics.plotAreaSqm : null);
+  const plotAreaSqm = result?.ok ? result.metrics.plotAreaSqm : null;
+  const extras = useExtras(input, ring, plotAreaSqm);
   const designId = selectedDesign?.id;
   const hasPin = useStore((s) => s.pin !== null);
   // What the last question was sent with, for the code answer if the AI fails.
-  const asked = useRef<{ input: PlotInput | null; chip?: ChipId; designId?: string; hasPin: boolean; extras: Extras } | null>(null);
+  const asked = useRef<{
+    input: PlotInput | null;
+    chip?: ChipId;
+    designId?: string;
+    hasPin: boolean;
+    extras: Extras;
+    plotAreaSqm: number | null;
+  } | null>(null);
   const { messages, setMessages, sendMessage, status } = useChat<ChatMessage>({
     // Any failure (no key, quota, rate limit, timeout, network) switches this session to code answers.
     onError: () => {
@@ -89,7 +101,7 @@ function Dock() {
         // A half-streamed AI answer is replaced by the full code answer.
         const kept = all.at(-1)?.role === "assistant" ? all.slice(0, -1) : all;
         const lastUser = [...kept].reverse().find((m) => m.role === "user");
-        return [...kept, localAnswer(lastUser ? textOf(lastUser) : "", a.input, { chip: a.chip, designId: a.designId, hasPin: a.hasPin, extras: a.extras })];
+        return [...kept, localAnswer(lastUser ? textOf(lastUser) : "", a.input, { chip: a.chip, designId: a.designId, hasPin: a.hasPin, extras: a.extras, plotAreaSqm: a.plotAreaSqm })];
       });
     },
   });
@@ -107,12 +119,13 @@ function Dock() {
     const q = question.trim();
     if (!q || busy) return;
     pinned.current = true;
-    // Plot chips are answered by code on purpose, so they work the same with or without the AI.
-    if (aiOff || chip === "make-plot") {
+    // Plot and find-land chips are answered by code on purpose, so they work the same with or without the AI.
+    const byCode = chip === "make-plot" || chip === "find-land";
+    if (aiOff || byCode) {
       const user: ChatMessage = { id: nextId(), role: "user", parts: [{ type: "text", text: q }] };
-      setMessages([...messages, user, localAnswer(q, input, { chip, designId, hasPin, extras, busy: aiOff && chip !== "make-plot" })]);
+      setMessages([...messages, user, localAnswer(q, input, { chip, designId, hasPin, extras, plotAreaSqm, busy: aiOff && !byCode })]);
     } else {
-      asked.current = { input, chip, designId, hasPin, extras };
+      asked.current = { input, chip, designId, hasPin, extras, plotAreaSqm };
       void sendMessage({ text: q }, { body: { input, designId, hasPin, site: extras.site, value: extras.value } });
     }
     setText("");
@@ -326,11 +339,15 @@ function Typing({ label = "Reading the rules for this plot..." }: { label?: stri
 function localAnswer(
   question: string,
   input: PlotInput | null,
-  o: { chip?: ChipId; designId?: string; hasPin: boolean; extras: Extras; busy?: boolean },
+  o: { chip?: ChipId; designId?: string; hasPin: boolean; extras: Extras; plotAreaSqm: number | null; busy?: boolean },
 ): ChatMessage {
   const id = o.chip ?? matchChip(question);
   const parts: ChatMessage["parts"] = o.busy === false ? [] : [{ type: "data-fallback", data: { reason: "busy" } }];
-  if (id === "make-plot") {
+  if (id === "find-land") {
+    const a = landAnswer(question, { hasPin: o.hasPin, plotAreaSqm: o.plotAreaSqm ?? undefined });
+    parts.push({ type: "text", text: a.text });
+    if (a.land) parts.push({ type: "data-land", data: a.land });
+  } else if (id === "make-plot") {
     const a = plotAnswer(question, o.hasPin);
     parts.push({ type: "text", text: a.text });
     if (a.plot) parts.push({ type: "data-plot", data: a.plot });
@@ -375,6 +392,11 @@ function Message({ message, input, streaming }: { message: ChatMessage; input: P
               return <ChatText key={i} text={p.text} />;
             case "data-proposal":
               return <Apply key={i} change={p.data} input={input} />;
+            case "data-land":
+              return <LandCard key={i} query={p.data} />;
+            case "tool-find_open_land":
+              if (p.state !== "output-available") return null;
+              return p.output.ok ? <LandCard key={i} query={p.output.query} /> : <ChatText key={i} text={p.output.message} />;
             case "data-plot":
               return <PlotCard key={i} proposal={p.data} />;
             case "tool-create_plot":

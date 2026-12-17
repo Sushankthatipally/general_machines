@@ -5,6 +5,7 @@
 import { tool, type InferUITools, type UIMessage } from "ai";
 import { z } from "zod";
 import type { PlotInput } from "../types";
+import { findLandSchema, toLandQuery, type LandQuery } from "./land-request";
 import { createPlotSchema, toPlotProposal, type PlotProposal } from "./plot-request";
 import { inputChangeSchema, whatIf, type InputChange } from "./what-if";
 
@@ -28,6 +29,12 @@ export function chatTools(input: PlotInput | null) {
         preview: input ? whatIf(input, change) : NO_PLOT,
       }),
     }),
+    find_open_land: tool({
+      description:
+        'Find real open land (empty or vacant plots in OpenStreetMap) of a size, near the pin, the middle of the map or the current plot. Use for "search", "find", "any open land" requests. Returns the query; the user sees the results on a card.',
+      inputSchema: findLandSchema,
+      execute: async (q) => toLandQuery(q),
+    }),
     create_plot: tool({
       description:
         'Propose a new rectangular plot at the user\'s pin or the middle of the map, facing the nearest road. Use for "make a 1 rai plot here" or "draw a 40 x 30 m plot". Give width and depth, or the area in sqm or rai. Does not draw anything: the user taps Make.',
@@ -44,6 +51,6 @@ export type ChatTools = InferUITools<ReturnType<typeof chatTools>>;
  */
 export type ChatMessage = UIMessage<
   never,
-  { proposal: InputChange; plot: PlotProposal; fallback: { reason: "busy" } },
+  { proposal: InputChange; plot: PlotProposal; land: LandQuery; fallback: { reason: "busy" } },
   ChatTools
 >;

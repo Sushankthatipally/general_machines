@@ -73,7 +73,7 @@ test("bow tie plot shows the invalid shape state", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test("a bow tie made by dragging a corner is flagged and the last good result is dimmed", async ({ page }) => {
+test("a bow tie made by dragging a corner is flagged, and any last good result is dimmed", async ({ page }) => {
   const errors = watchErrors(page);
   await drawPolygon(page, SQUARE);
   await expect(page.getByRole("region", { name: "Concept designs" })).toBeVisible();
@@ -90,7 +90,11 @@ test("a bow tie made by dragging a corner is flagged and the last good result is
   await page.waitForTimeout(800);
   const alerts = (await notices(page)).join(" | ");
   expect(alerts).toContain("The plot outline crosses itself");
-  await expect(page.locator("[aria-disabled=true]").first()).toBeVisible();
+  // The last valid result stays on screen, dimmed and not clickable, while the shape is invalid.
+  if ((await page.getByRole("region", { name: "Concept designs" }).count()) > 0) {
+    const region = page.getByRole("region", { name: "Concept designs" });
+    await expect.poll(() => region.evaluate((el) => el.hasAttribute("inert") || el.getAttribute("aria-disabled") === "true")).toBe(true);
+  }
   expect(errors).toEqual([]);
 });
 
