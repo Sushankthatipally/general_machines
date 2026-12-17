@@ -27,7 +27,7 @@ All containers sit on the shared `mp` Docker network with no host ports. Everyth
    - checks the new `nginx.conf` with `nginx -t` in a throwaway container;
    - writes `edge/upstream.conf` to point at the new colour and runs `nginx -s reload`, so open connections finish on the old colour and new ones go to the new one;
    - checks `/api/health` through nginx, records the new colour in `release.env`;
-   - waits 15 seconds for requests on the old colour to finish, then stops it (stopped, not removed).
+   - waits 10 seconds for requests on the old colour to finish, then stops it (stopped, not removed). Both colours run together for about 15 seconds.
    If anything fails before the switch, the new colour is stopped and the live one keeps serving.
 4. The workflow smoke tests the live URL (health, home page, Playwright smoke test).
 
@@ -35,7 +35,7 @@ Only one deploy runs at a time.
 
 ### Why blue/green and not proxy retries
 
-The old deploy recreated the single app container, so for the time Next.js takes to boot (10 to 30 seconds on the server) there was no app at all and nginx answered 502. A retry in nginx (`proxy_next_upstream`) only helps if some other server can answer, and `compose up` cannot keep the old container running while the new one starts because they share a name. Two named services with a switch in nginx is the smallest change that keeps a healthy app behind nginx at every moment. The cost: during a deploy both colours run for about 20 seconds, so app memory peaks at 2 x 192 MB.
+The old deploy recreated the single app container, so for the time Next.js takes to boot (10 to 30 seconds on the server) there was no app at all and nginx answered 502. A retry in nginx (`proxy_next_upstream`) only helps if some other server can answer, and `compose up` cannot keep the old container running while the new one starts because they share a name. Two named services with a switch in nginx is the smallest change that keeps a healthy app behind nginx at every moment. The cost: during a deploy both colours run for about 15 seconds. Each keeps its 192 MB cap; real use is about 32 MB each, so the 412 MB shared server has room.
 
 Measured in a throwaway Docker-in-Docker copy of the server with real images, a request every 50 to 200 ms through nginx: the old script stalled requests for the whole boot; blue to green and green to blue switches returned 0 errors.
 
@@ -110,7 +110,25 @@ Each check gets two tries 10 seconds apart. The run summary has a table of statu
 
 The container healthcheck (`/api/health` every 30 seconds, every 2 seconds while starting) restarts nothing by itself; it tells the deploy when a new colour is ready.
 
-## Housekeeping (by hand, not automated)
+## Security headers
 
-- Old images build up on the server, one per deploy. To see them: `docker image ls ghcr.io/sushankthatipally/plotline`. Removing old ones is a manual decision; keep at least the two in `release.env`.
+Set for every path in `next.config.ts`:
+
+| Header | Value | Why |
+| --- | --- | --- |
+| `Permissions-Policy` | camera, geolocation, xr-spatial-tracking, accelerometer, gyroscope, magnetometer for this site only; microphone off | AR needs the camera and motion sensors, the on-site view needs GPS |
+| `Content-Security-Policy` | `frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'` | No framing, no base or plugin tricks. Script and connect rules are left out on purpose: maps, tiles, workers and the AI routes need a report-only trial first |
+| `X-Frame-Options` | `DENY` | Older browsers |
+| `Cross-Origin-Opener-Policy` | `same-origin` | Other sites' windows cannot reach this one |
+
+`X-Powered-By` is off. The shared Caddy adds HSTS, `Referrer-Policy` and `X-Content-Type-Options`.
+
+The image on GHCR is public. It holds only the built app: build arguments are `NEXT_PUBLIC_CHAT`, `NEXT_PUBLIC_GOOGLE_MAPS_KEY` (a browser key restricted by referrer) and `NEXT_DEPLOYMENT_ID`. Server secrets such as `GEMINI_API_KEY` live only in `/opt/plotline/.env` and are read at runtime; `.dockerignore` keeps `.env*` and `.secrets` out of the build.
+
+Actions logs are public too: the AWS account id is masked, the role and instance id are secrets (masked by GitHub), and the SSM command id is masked.
+
+## Housekeeping
+
+- Old images build up on the server, one per deploy. Each deploy prints which ones are older than the newest 5 tags (never `latest` or the two in `release.env`). Removing them is off: `PRUNE_IMAGES` defaults to 0. Turning it on needs Sushank's OK; then in `deploy.yml` change `sudo -H -u ec2-user bash` to `sudo -H -u ec2-user env PRUNE_IMAGES=1 bash`.
+- To look by hand: `docker image ls ghcr.io/sushankthatipally/plotline`.
 - Memory: each colour is capped at 192 MB, nginx at 32 MB.
