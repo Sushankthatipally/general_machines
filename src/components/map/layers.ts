@@ -27,6 +27,12 @@ export const SRC = {
   envelopeFull: "gm-envelope-full",
   design: "gm-design",
   demoBuildings: "gm-demo-buildings",
+  /**
+   * Basemap buildings, one polygon each. The basemap tiles merge same-height buildings into one shape
+   * across a whole tile, so they are split here to leave out just the ones the demo data replaces or
+   * that stand on the plot.
+   */
+  baseBuildings: "gm-base-buildings-src",
   zone: "gm-zone",
   rail: "gm-rail",
   stations: "gm-stations",
@@ -200,10 +206,8 @@ export function addAppLayers(map: MlMap) {
   add({
     id: LYR.baseBuildings,
     type: "fill-extrusion",
-    source: "openmaptiles",
-    "source-layer": "building",
+    source: SRC.baseBuildings,
     minzoom: 13,
-    filter: ["!=", ["get", "hide_3d"], true],
     paint: {
       "fill-extrusion-color": COLORS.estimated,
       "fill-extrusion-height": heightExpr,
