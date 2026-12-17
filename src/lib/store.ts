@@ -31,6 +31,8 @@ interface State {
   layers: Layers;
   /** The ย.8 zone outline, when the site data has it. */
   zone: GeoJSON.FeatureCollection | null;
+  /** Whether the camera is tilted (3D) or looking straight down. Set by the map. */
+  is3D: boolean;
   /** Bumped to ask the map to move the camera. */
   cameraRequest: { kind: "top" | "reset"; at: number } | null;
 
@@ -49,6 +51,7 @@ interface State {
   setLayer: (key: keyof Layers, on: boolean) => void;
   requestCamera: (kind: "top" | "reset") => void;
   setZone: (zone: GeoJSON.FeatureCollection | null) => void;
+  setIs3D: (is3D: boolean) => void;
   /**
    * Merges any engine inputs into the current ones; the results recompute as usual.
    * Assumptions merge key by key. A new plot outline is opened for editing and framed by the camera.
@@ -69,6 +72,7 @@ export const useStore = create<State>()((set) => ({
   layers: { envelope: true, neighbours: true },
   cameraRequest: null,
   zone: null,
+  is3D: true,
 
   setRing: (ring) => set({ ring }),
   setMode: (mode) => set({ mode }),
@@ -97,6 +101,7 @@ export const useStore = create<State>()((set) => ({
   setLayer: (key, on) => set((s) => ({ layers: { ...s.layers, [key]: on } })),
   requestCamera: (kind) => set({ cameraRequest: { kind, at: Date.now() } }),
   setZone: (zone) => set({ zone }),
+  setIs3D: (is3D) => set({ is3D }),
   applyInputs: (partial) =>
     set((s) => {
       const next: Partial<State> = {};

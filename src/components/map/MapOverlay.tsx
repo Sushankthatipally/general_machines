@@ -5,7 +5,10 @@ import { useStore, type RoadEdgeDraft } from "@/lib/store";
 import type { LngLat } from "@/lib/types";
 import { COLORS } from "./layers";
 import type { HoverInfo } from "./PlotMap";
-import { Link2 } from "lucide-react";
+import { useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { Focus, Keyboard, Link2 } from "lucide-react";
+import { EASE, rise } from "../motion";
 import { CubeIcon, LayersIcon, PenIcon, SparkIcon, TopViewIcon, TrashIcon } from "../icons";
 
 /**
@@ -109,17 +112,88 @@ export function EditHint() {
   );
 }
 
+const CONTROL_HINTS: [string, string][] = [
+  ["Tilt and turn", "Right-drag, or Ctrl + drag"],
+  ["On a touch screen", "Two fingers: twist to turn, drag up or down to tilt"],
+  ["Keyboard (click the map first)", "Arrows pan, + and - zoom, Shift + arrows turn and tilt"],
+  ["Face north", "Click the compass"],
+];
+
 export function CameraControls() {
   const requestCamera = useStore((s) => s.requestCamera);
-  const item = "inline-flex h-9 items-center gap-2 rounded-full px-3 text-sm transition-colors hover:bg-muted";
+  const is3D = useStore((s) => s.is3D);
+  const [help, setHelp] = useState(false);
+  const seg = "relative inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-sm transition-colors";
   return (
-    <div className="pointer-events-auto glass flex items-center gap-1 rounded-full border p-1 shadow-sm">
-      <button type="button" className={item} onClick={() => requestCamera("top")}>
-        <TopViewIcon /> Top view
-      </button>
-      <button type="button" className={item} onClick={() => requestCamera("reset")}>
-        <CubeIcon /> Reset camera
-      </button>
+    <div className="pointer-events-auto relative flex flex-col items-end gap-2">
+      <AnimatePresence>
+        {help && (
+          <motion.div
+            {...rise}
+            role="dialog"
+            aria-label="Camera controls"
+            className="glass w-72 rounded-2xl border p-3 text-xs shadow-lg"
+          >
+            <ul className="space-y-1.5">
+              {CONTROL_HINTS.map(([k, v]) => (
+                <li key={k}>
+                  <p className="font-medium text-foreground">{k}</p>
+                  <p className="text-muted-foreground">{v}</p>
+                </li>
+              ))}
+            </ul>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <div className="glass flex items-center gap-1 rounded-full border p-1 shadow-sm">
+        <div role="radiogroup" aria-label="Camera view" className="flex rounded-full bg-muted p-0.5">
+          {(
+            [
+              ["3d", "3D", CubeIcon],
+              ["top", "Top", TopViewIcon],
+            ] as const
+          ).map(([k, label, Icon]) => {
+            const on = k === "3d" ? is3D : !is3D;
+            return (
+              <button
+                key={k}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                onClick={() => requestCamera(k === "3d" ? "reset" : "top")}
+                className={`${seg} ${on ? "text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+              >
+                {on && (
+                  <motion.span
+                    layoutId="camera-view"
+                    className="absolute inset-0 rounded-full bg-card shadow-sm"
+                    transition={{ duration: 0.22, ease: EASE }}
+                    aria-hidden="true"
+                  />
+                )}
+                <Icon className="relative" />
+                <span className="relative">{label}</span>
+              </button>
+            );
+          })}
+        </div>
+        <button
+          type="button"
+          onClick={() => requestCamera("reset")}
+          className="inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-sm transition-colors hover:bg-muted"
+        >
+          <Focus size={16} aria-hidden="true" /> Fit plot
+        </button>
+        <button
+          type="button"
+          onClick={() => setHelp(!help)}
+          aria-expanded={help}
+          aria-label="How to move the camera"
+          className="grid size-8 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        >
+          <Keyboard size={16} aria-hidden="true" />
+        </button>
+      </div>
     </div>
   );
 }

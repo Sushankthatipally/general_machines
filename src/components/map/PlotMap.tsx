@@ -2,7 +2,7 @@
 
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useRef, useState } from "react";
-import { Map as MlMap, setWorkerUrl, type MapLayerMouseEvent, type MapMouseEvent } from "maplibre-gl";
+import { Map as MlMap, NavigationControl, setWorkerUrl, type MapLayerMouseEvent, type MapMouseEvent } from "maplibre-gl";
 import { TerraDraw, TerraDrawPolygonMode, TerraDrawSelectMode } from "terra-draw";
 import { TerraDrawMapLibreGLAdapter } from "terra-draw-maplibre-gl-adapter";
 import { booleanIntersects, polygon as turfPolygon } from "@turf/turf";
@@ -128,6 +128,9 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       map.setLayoutProperty(LYR.baseBuildings, "visibility", on ? "visible" : "none");
     };
     map.on("moveend", syncBasemapBuildings);
+    // Zoom, tilt and a compass; clicking the compass turns the map back to north and flat.
+    map.addControl(new NavigationControl({ visualizePitch: true, showCompass: true, showZoom: true }), "top-right");
+    map.on("pitchend", () => useStore.getState().setIs3D(map.getPitch() > 5));
     // Some basemap styles reference sprite images they do not ship; stand in a blank one.
     map.setMissingStyleImageResolver((id) => {
       if (!map.hasImage(id)) map.addImage(id, { width: 1, height: 1, data: new Uint8Array(4) });
@@ -507,7 +510,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
         [Math.min(...lngs), Math.min(...lats)],
         [Math.max(...lngs), Math.max(...lats)],
       ],
-      { padding: pad, pitch, bearing, maxZoom: 18.6, duration: 800 },
+      { padding: pad, pitch, bearing, maxZoom: 18.6, duration: 900, essential: false },
     );
   }, [cameraRequest, ready]);
 
