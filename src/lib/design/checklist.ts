@@ -2,7 +2,7 @@
  * Pass/fail checklist for one design: one row per rule in the rule list, with the margin.
  */
 import { shapeArea, subtractShapes } from "../geometry/shape";
-import { isOn, openSpaceNeeds, widestRoadM, type Context } from "../rules/evaluate";
+import { cornerRelief, isOn, openSpaceNeeds, widestRoadM, type Context } from "../rules/evaluate";
 import { RULES, Y8, clearSpaceM, frontSetbackM, isLargeBuilding, officeCapSqm, sideSetbackM } from "../rules/y8";
 import type { Check, CheckStatus, RuleId } from "../types";
 import type { DesignInputs, LocalDesign } from "./generate";
@@ -107,6 +107,17 @@ export function checkDesign(ctx: Context, inp: DesignInputs, d: LocalDesign): De
             actual: envActual,
             limit: `${n0(sideSetbackM(d.heightM, ctx.assumptions.floorToFloorM))} m from side and rear boundaries`,
           },
+    "corner-plot": (() => {
+      if (!isOn(ctx, "corner-plot")) return { status: "ignored" as const, actual: "Ignored by you", limit: "Wider road's height plane within 60 m" };
+      const relief = cornerRelief(ctx);
+      return relief.applies
+        ? {
+            status: envStatus("corner-plot"),
+            actual: `Height follows the ${n1(ctx.frontages[relief.wide!].widthM)} m road`,
+            limit: "Within 60 m of the wider road",
+          }
+        : { status: "pass" as const, actual: "Not applicable", limit: relief.reason ?? "Two roads of different widths" };
+    })(),
     "clear-space": { status: envStatus("clear-space"), actual: envActual, limit: `${n0(clearSpaceM(d.heightM))} m all round` },
     "high-rise-definition": {
       status: "pass",

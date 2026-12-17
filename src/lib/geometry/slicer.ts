@@ -6,13 +6,15 @@
  * (for example every floor below where the road height rule starts to bite) cost one lookup.
  */
 import type { Frontage } from "./frontage";
-import { buildPlate, roadBand, subtractShapes, type EdgeBuffer, type PlotGeom, type Shape } from "./shape";
+import { buildPlate, roadBand, roadBandBeyond, subtractShapes, type EdgeBuffer, type PlotGeom, type Shape } from "./shape";
 
 export interface Depths {
   /** One depth per drawn edge, in metres (0 for none). Road edges are usually 0 here. */
   edges: number[];
   /** One depth per frontage, in metres from the road line into the plot. */
   frontages: number[];
+  /** Road bands that only count more than `beyondM` from another frontage's road line. */
+  partial?: { frontage: number; depth: number; beyond: number; beyondM: number }[];
 }
 
 export interface SliceOptions {
@@ -44,10 +46,14 @@ export function createSlicer(plot: PlotGeom, frontages: Frontage[], depthsAt: De
 
   return (h, opts = {}) => {
     const d = depthsAt(h, opts);
-    const k = `${key(d.edges)}|${key(d.frontages)}`;
+    const partial = d.partial ?? [];
+    const k = `${key(d.edges)}|${key(d.frontages)}|${partial.map((p) => `${p.frontage}:${key([p.depth])}:${p.beyond}:${p.beyondM}`).join(",")}`;
     let plate = plates.get(k);
     if (!plate) {
       const cut = frontages.flatMap((f, i) => roadBand(f, d.frontages[i] ?? 0, plot.extentM));
+      for (const p of partial) {
+        cut.push(...roadBandBeyond(frontages[p.frontage], p.depth, frontages[p.beyond], p.beyondM, plot.extentM));
+      }
       plate = subtractShapes(baseFor(d.edges), cut);
       plates.set(k, plate);
     }

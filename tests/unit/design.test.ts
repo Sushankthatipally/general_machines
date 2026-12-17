@@ -153,6 +153,11 @@ describe("designs", () => {
     const r = run(SQ40, [road(0, 30)]);
     for (const d of r.designs) {
       expect(d.checks.map((c) => c.ruleId).sort()).toEqual(r.ruleRecords.map((x) => x.id).sort());
+      for (const c of d.checks) {
+        expect(["pass", "fail", "ignored", "not-checked"]).toContain(c.status);
+        expect(c.actual.length).toBeGreaterThan(0);
+        expect(c.limit.length).toBeGreaterThan(0);
+      }
       const os = d.checks.filter((c) => ["osr", "open-space-land", "open-space-floor"].includes(c.ruleId));
       expect(os.some((c) => c.binding)).toBe(true);
     }

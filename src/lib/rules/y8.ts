@@ -51,6 +51,8 @@ export const Y8 = {
   /** Large building: 2,000 sqm or more in total or on one floor, or 15 m or taller with over 1,000 sqm. */
   largeBuilding: { areaSqm: 2_000, heightM: 15, tallAreaSqm: 1_000, sqmPerSpace: 120 },
   eia: { units: 80, floorAreaSqm: 4_000 },
+  /** Two roads of different widths: the wider road's height plane applies within 60 m of it. */
+  corner: { reachM: 60, maxWideFrontageM: 60, maxNarrowSideM: 60 },
 } as const;
 
 /** Front setback from the plot boundary for a road of right-of-way width w (MR55 clause 41). */
@@ -231,6 +233,19 @@ export const RULES: RuleRecord[] = [
     toggleable: true,
     appliesTo: ["condo", "office"],
     source: src(`${MR55}; ${BKK}`, "MR55 clause 44; Bangkok clause 49", MR55_URL),
+    confidence: "secondary",
+  },
+  {
+    id: "corner-plot",
+    nameEn: "Two roads: use the wider road",
+    nameTh: "อาคารริมถนนสาธารณะสองสายที่กว้างไม่เท่ากัน",
+    valueText: "Within 60 m of the wider road, height follows the wider road",
+    whatItDoes:
+      "On a plot facing two roads of different widths, the narrower road's height limit is replaced by the wider road's within 60 m of it. Needs the frontage on the wider road and the side along the narrower road to be 60 m or less. Both front setbacks still apply.",
+    kind: "envelope",
+    toggleable: true,
+    appliesTo: ["condo", "office"],
+    source: src(MR55, "clauses 45 and 46", MR55_URL),
     confidence: "secondary",
   },
   {

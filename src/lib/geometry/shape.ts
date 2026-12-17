@@ -132,6 +132,32 @@ export function roadBand(f: Frontage, depth: number, extentM: number): Shape {
   return [positive(toPath([at(-E, -E), at(E, -E), at(E, depth), at(-E, depth)]))];
 }
 
+/**
+ * A road band of `f` that only counts more than `beyondM` from the road line of `g`.
+ * Both are straight strips, so the band rectangle is clipped by one half-plane (exact, no Clipper call).
+ */
+export function roadBandBeyond(f: Frontage, depth: number, g: Frontage, beyondM: number, extentM: number): Shape {
+  if (depth <= 0) return [];
+  const { origin: o, dir: u, normal: n } = f;
+  const E = extentM;
+  const at = (s: number, t: number): Pt => ({ x: o.x + u.x * s + n.x * t, y: o.y + u.y * s + n.y * t });
+  const rect = [at(-E, -E), at(E, -E), at(E, depth), at(-E, depth)];
+  const side = (p: Pt) => (p.x - g.origin.x) * g.normal.x + (p.y - g.origin.y) * g.normal.y - beyondM;
+  const out: Pt[] = [];
+  for (let i = 0; i < rect.length; i++) {
+    const a = rect[i];
+    const b = rect[(i + 1) % rect.length];
+    const sa = side(a);
+    const sb = side(b);
+    if (sa >= 0) out.push(a);
+    if ((sa >= 0) !== (sb >= 0)) {
+      const t = sa / (sa - sb);
+      out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+    }
+  }
+  return out.length >= 3 ? [positive(toPath(out))] : [];
+}
+
 /** A rectangle centred on `c`, `len` long along unit `u`, `wid` wide across it. */
 export function rectShape(c: Pt, u: Pt, len: number, wid: number): Shape {
   const n = { x: -u.y, y: u.x };
