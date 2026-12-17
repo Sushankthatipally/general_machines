@@ -55,6 +55,16 @@ const MATERIALS: Record<PlotInput["buildingType"], string> = {
     "a contemporary Bangkok office building: a full-height glass curtain wall with slim mullions, " +
     "vertical aluminium sun fins, a double-height glazed lobby with a canopy at street level, " +
     "and car-park floors (if any) screened with metal fins",
+  hotel:
+    "a contemporary Bangkok hotel: a warm-toned facade with deep window reveals and vertical fins, " +
+    "regular guest-room windows with small Juliet balconies, a generous glazed lobby and porte-cochere at street level, " +
+    "a rooftop pool deck edge visible, and car-park floors (if any) screened with fins",
+  "mixed-use":
+    "a contemporary Bangkok mixed-use building: a glazed shopfront podium with signage-free canopies and an arcade at street level, " +
+    "and condominium floors above in white and warm grey concrete with a balcony on every floor and glass balustrades",
+  "serviced-apartment":
+    "a contemporary Bangkok serviced apartment building: light stone-coloured concrete, generous windows, " +
+    "a balcony on every floor with slim metal balustrades and planting, a small glazed lobby with a canopy at street level",
 };
 
 const CAMERA: Record<RenderView, string> = {
