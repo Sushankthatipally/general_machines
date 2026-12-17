@@ -15,6 +15,14 @@ export const SAMPLE_PLOT: LngLat[] = [
 ];
 const SAMPLE_ROAD: RoadEdgeDraft = { edgeIndex: 0, widthM: 16, widthSource: "road-class", roadName: "Thiam Ruam Mit Road" };
 
+export function loadSample() {
+  const s = useStore.getState();
+  s.setRing(SAMPLE_PLOT);
+  s.setRoads([SAMPLE_ROAD]);
+  s.setMode("editing");
+  s.requestCamera("reset");
+}
+
 const btn =
   "inline-flex h-9 items-center gap-2 rounded-full px-4 text-sm font-medium transition-colors focus-visible:outline-2 disabled:opacity-50";
 
@@ -23,19 +31,12 @@ export function DrawToolbar() {
   const hasPlot = useStore((s) => s.ring.length >= 3);
   const setMode = useStore((s) => s.setMode);
   const clearPlot = useStore((s) => s.clearPlot);
-  const loadSample = () => {
-    const s = useStore.getState();
-    s.setRing(SAMPLE_PLOT);
-    s.setRoads([SAMPLE_ROAD]);
-    s.setMode("editing");
-    s.requestCamera("reset");
-  };
 
   return (
-    <div className="pointer-events-auto glass flex items-center gap-1.5 rounded-full border p-1.5 shadow-lg shadow-black/5">
+    <div className="pointer-events-auto glass flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-[1.4rem] border p-1.5 shadow-lg shadow-black/5">
       {mode === "drawing" ? (
         <>
-          <p className="px-3 text-sm text-muted-foreground" role="status">
+          <p className="px-3 text-center text-sm text-muted-foreground" role="status">
             Click to add corners. Click the first corner or double-click to finish.
           </p>
           <button
@@ -82,7 +83,7 @@ export function EditHint() {
         ? "Drag a corner to reshape. Click a midpoint to add a corner. Click an edge to mark or unmark a road."
         : "Click the edge that faces the road.";
   return (
-    <p className="pointer-events-none glass rounded-full border px-3.5 py-1.5 text-xs text-muted-foreground shadow-sm" role="status">
+    <p className="pointer-events-none glass max-w-full rounded-2xl border px-3.5 py-1.5 text-center text-xs text-muted-foreground shadow-sm" role="status">
       {text}
     </p>
   );

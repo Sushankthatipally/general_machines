@@ -196,7 +196,10 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       demoBuildingsRef.current = buildings;
       demoRoadsRef.current = demoRoadLines(roadsFc);
       if (buildings) setData(map, SRC.demoBuildings, buildings);
-      if (zone) setData(map, SRC.zone, zone);
+      if (zone) {
+        setData(map, SRC.zone, zone);
+        useStore.getState().setZone(zone);
+      }
     });
 
     // Picking: a click near a corner selects it; a click on an edge toggles it as a road edge.

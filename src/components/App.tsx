@@ -21,14 +21,14 @@ export function App() {
     <FeasibilityProvider>
       <div className="flex min-h-full flex-col min-[1280px]:h-full min-[1280px]:flex-row">
         <InputsPanel />
-        <main className="relative h-[70vh] min-w-0 flex-1 overflow-hidden min-[1280px]:h-full">
+        <main className="relative order-first h-[70vh] min-h-[420px] min-w-0 shrink-0 overflow-hidden min-[1280px]:order-none min-[1280px]:h-full min-[1280px]:flex-1 min-[1280px]:shrink">
           <PlotMap onHover={onHover} />
           <BuildingTooltip hover={hover} />
           <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex flex-col items-center gap-2 px-3">
             <DrawToolbar />
             <EditHint />
           </div>
-          <div className="pointer-events-none absolute bottom-8 left-3 z-10">
+          <div className="pointer-events-none absolute bottom-8 left-3 z-10 hidden md:block">
             <Legend />
           </div>
           <div className="pointer-events-none absolute bottom-8 right-3 z-10">
