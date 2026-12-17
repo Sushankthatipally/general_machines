@@ -56,6 +56,7 @@ Job page: https://generalmachines.ai/careers/generalist-engineer/
 - Deploy: GitHub Actions builds an arm64 Docker image to GHCR and deploys through AWS SSM (GitHub OIDC role) to the existing EC2 `market-pulse` (ap-south-2), behind the shared Caddy plus an nginx rate limiter, at `plotline.sushank.dev` (DNS at name.com, set through Chrome). Pushing `build` to GitHub is approved for this pipeline.
 - Build features one by one: verify each (tests, browser, mobile width) and deploy it before moving on.
 - Product asks so far: 3D camera controls in the map viewport, an AR view of the design on phones, responsive mobile layout, installable web app (PWA), AI chat, office type, corner plots, competitor-informed features (docs/research/08-competitors.md).
+- CI/CD shape: one deploy job with named steps (checkout, Resolve target, setup buildx, Log in to GHCR, Build and push, AWS credentials, Deploy, Smoke test), actions pinned to commit SHAs, Docker Build summary and a deploy summary table in the run summary, GitHub environment `production` with the live URL.
 - When Sushank gives a new standing instruction, add it here.
 
 ## Style
