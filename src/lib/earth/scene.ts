@@ -15,7 +15,8 @@ import {
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import type { Design, Envelope, LngLat } from "../types";
 import { buildOverlay, disposeTree } from "./overlay";
-import { groundFromHits, type EarthOrigin } from "./placement";
+import { fitView, groundFromHits, toScene, type EarthOrigin } from "./placement";
+import { makeFrame } from "../geometry/frame";
 
 /** Google's hosted Draco decoder; the tiles' meshes are Draco compressed. */
 const DRACO_DECODER = "https://www.gstatic.com/draco/versioned/decoders/1.5.7/";
@@ -42,6 +43,8 @@ export interface OverlayInput {
   ring: LngLat[];
   design: Design | null;
   envelope?: Envelope;
+  /** Ring edges on a road; the opening view faces the first one. */
+  roadEdges?: number[];
 }
 
 export class EarthScene {
@@ -57,6 +60,9 @@ export class EarthScene {
   private ground: number | null = null;
   private nudgeM = 0;
   private topM = 30;
+  /** Plot corners in scene metres (x, z), and the outward direction of the road side. */
+  private footprint: THREE.Vector2[] = [];
+  private facing = new THREE.Vector2(-0.6, -0.8).normalize();
   private userMoved = false;
   private lastCredits = "";
   private frame = 0;
@@ -119,15 +125,22 @@ export class EarthScene {
   }
 
   /** Replaces our plot, design and envelope. */
-  setOverlay({ ring, design, envelope }: OverlayInput): void {
+  setOverlay({ ring, design, envelope, roadEdges = [] }: OverlayInput): void {
     if (this.overlay) {
       this.scene.remove(this.overlay);
       disposeTree(this.overlay);
     }
     this.overlay = buildOverlay(ring, design, { groundY: 0, envelope });
     this.topM = Math.max(design?.heightM ?? 0, 10);
+    const metric = makeFrame(ring);
+    this.footprint = ring.map((p) => {
+      const v = toScene(metric, p, 0);
+      return new THREE.Vector2(v.x, v.z);
+    });
+    this.facing = facingFor(this.footprint, roadEdges[0]) ?? this.facing;
     this.placeOverlay();
     this.scene.add(this.overlay);
+    if (!this.userMoved) this.resetView();
   }
 
   /** Moves our model up or down by a metre or so, if the found ground looks off. */
@@ -136,13 +149,16 @@ export class EarthScene {
     this.placeOverlay();
   }
 
-  /** Looks at the plot from the south-east, a little above the design's top. */
+  /**
+   * Frames the whole design and the plot with room to spare, looking about 35 degrees down from the
+   * road side (south-east when there is no road). The distance comes from the design's height and
+   * footprint and the screen's shape, so a tall tower is never cut off at the top.
+   */
   resetView(): void {
     const g = this.ground ?? 0;
-    const d = Math.max(140, this.topM * 3);
-    // Scene axes: +X west, +Z north. South-east is -X, -Z.
-    this.camera.position.set(-0.7 * d, g + 0.9 * d, -0.9 * d);
-    this.camera.lookAt(0, g + this.topM * 0.35, 0);
+    const { position, target } = fitView(this.footprint, this.topM, g, this.camera.fov, this.camera.aspect, this.facing);
+    this.camera.position.copy(position);
+    this.camera.lookAt(target);
     this.camera.updateMatrixWorld();
     this.controls.fallbackPlane.constant = -g;
   }
@@ -244,4 +260,14 @@ export class EarthScene {
       this.cb.onError("Google did not send the 3D tiles. The key may be wrong, the Map Tiles API off, or this site not allowed for the key.");
     }
   };
+}
+
+/** Outward direction (scene x, z) from the plot centre through the middle of a road edge. */
+function facingFor(pts: THREE.Vector2[], edge: number | undefined): THREE.Vector2 | null {
+  if (edge === undefined || pts.length < 3 || edge < 0 || edge >= pts.length) return null;
+  const c = pts.reduce((a, p) => a.add(p), new THREE.Vector2()).divideScalar(pts.length);
+  const a = pts[edge];
+  const b = pts[(edge + 1) % pts.length];
+  const out = new THREE.Vector2((a.x + b.x) / 2 - c.x, (a.y + b.y) / 2 - c.y);
+  return out.lengthSq() > 1e-6 ? out.normalize() : null;
 }

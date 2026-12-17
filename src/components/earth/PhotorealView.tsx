@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Focus, Loader2, X } from "lucide-react";
 import { useFeasibility } from "../use-feasibility";
 import { googleMapsKey } from "@/lib/earth/key";
@@ -21,6 +21,7 @@ export function PhotorealView({ onClose }: { onClose: () => void }) {
   const apiKey = googleMapsKey();
   const { input, lastGood, selectedDesign } = useFeasibility();
   const ring = input?.ring ?? [];
+  const roadEdges = useMemo(() => (input?.roads ?? []).map((r) => r.edgeIndex), [input]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -51,6 +52,7 @@ export function PhotorealView({ onClose }: { onClose: () => void }) {
           ring={ring}
           design={selectedDesign}
           envelope={selectedDesign && lastGood ? lastGood.envelopes[selectedDesign.regime] : undefined}
+          roadEdges={roadEdges}
           onClose={onClose}
         />
       )}
@@ -81,10 +83,11 @@ interface CanvasProps {
   ring: LngLat[];
   design: Design | null;
   envelope?: Envelope;
+  roadEdges: number[];
   onClose: () => void;
 }
 
-function EarthCanvas({ apiKey, ring, design, envelope, onClose }: CanvasProps) {
+function EarthCanvas({ apiKey, ring, design, envelope, roadEdges, onClose }: CanvasProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<EarthScene | null>(null);
   const [ready, setReady] = useState(false);
@@ -126,8 +129,8 @@ function EarthCanvas({ apiKey, ring, design, envelope, onClose }: CanvasProps) {
 
   useEffect(() => {
     if (!ready) return;
-    sceneRef.current?.setOverlay({ ring, design, envelope: showEnvelope ? envelope : undefined });
-  }, [ready, ring, design, envelope, showEnvelope]);
+    sceneRef.current?.setOverlay({ ring, design, envelope: showEnvelope ? envelope : undefined, roadEdges });
+  }, [ready, ring, design, envelope, showEnvelope, roadEdges]);
 
   useEffect(() => {
     if (ready) sceneRef.current?.setNudge(nudge);
