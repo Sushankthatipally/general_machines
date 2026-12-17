@@ -1,0 +1,66 @@
+name: monitor
+
+# Uptime check of the live site every 15 minutes. A failed run makes GitHub email the
+# repository owner. Needs no secrets and no third-party actions.
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: plotline-monitor
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  check:
+    name: Live site
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      SITE: https://plotline.sushank.dev
+      # 40 x 40 m on Ratchawithi Road, condo (the "1 rai on a wide road" preset).
+      SAMPLE: eyJ2IjoxLCJyIjpbMTAwLjUwNzY4MDQsMTMuNzc4ODUwMiwxMDAuNTA3MzQzNywxMy43NzkwMDAxLDEwMC41MDc0OTcsMTMuNzc5MzI5MywxMDAuNTA3ODMzNywxMy43NzkxNzk0XSwiZSI6W1swLDMwLCJyb2FkLWNsYXNzIiwiUmF0Y2hhd2l0aGkgUm9hZCJdXSwidCI6ImNvbmRvIn0
+    steps:
+      - name: Check pages, API and data
+        run: |
+          # name | path | text the body must contain
+          checks=(
+            "Health|/api/health|{\"ok\":true}"
+            "Home page|/|<title>Plotline"
+            "Report link|/report?p=$SAMPLE|Ratchawithi Road"
+            "Map data|/data/zone-y8.geojson|FeatureCollection"
+          )
+          failed=0
+          {
+            echo "## Plotline uptime"
+            echo
+            echo "| Check | Path | Status | Time | Result |"
+            echo "| --- | --- | --- | --- | --- |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          for entry in "${checks[@]}"; do
+            IFS='|' read -r name path expect <<< "$entry"
+            result=fail
+            # Two tries, so one dropped connection on the runner does not page anyone.
+            for attempt in 1 2; do
+              body="$RUNNER_TEMP/body"
+              meta=$(curl -s -o "$body" -w '%{http_code} %{time_total}' --max-time 20 "$SITE$path") || true
+              code=${meta%% *}
+              time=${meta#* }
+              if [[ "$code" == 200 ]] && grep -qF -- "$expect" "$body"; then
+                result=ok
+                break
+              fi
+              [[ "$attempt" == 1 ]] && sleep 10
+            done
+            [[ "$result" == ok ]] || failed=1
+            shown=$path
+            [[ ${#shown} -gt 40 ]] && shown="${shown:0:40}..."
+            echo "| $name | \`$shown\` | $code | ${time}s | $result |" >> "$GITHUB_STEP_SUMMARY"
+            echo "$name $path: $code in ${time}s, $result"
+          done
+          if [[ "$failed" == 1 ]]; then
+            echo "::error title=Plotline is down::One or more checks failed on $SITE"
+            exit 1
+          fi
