@@ -3,7 +3,7 @@
  * never from the client, so the render is asked to keep the massing the rules allow.
  */
 import type { Design, PlotInput } from "@/lib/types";
-import type { RenderView } from "./request";
+import type { RenderSource } from "./request";
 
 export interface MassingPart {
   floors: number;
@@ -68,12 +68,13 @@ const MATERIALS: Record<PlotInput["buildingType"], string> = {
 };
 
 /** What the floors hold, where the engine says so: hotel rooms, or shop floors at the base of a mixed-use design. */
-function occupancyText(design: Design): string {
+function occupancyText(design: Design, source: RenderSource): string {
   const shops = design.floors.filter((f) => f.use === "retail").length;
   if (shops > 0) {
-    const retail = design.retailSqm ? `, about ${n0(design.retailSqm)} sqm of shops in total` : "";
+    const notes = [source === "map" ? "teal in the snapshot" : "", design.retailSqm ? `about ${n0(design.retailSqm)} sqm of shops in total` : ""];
+    const note = notes.filter(Boolean).join(", ");
     return (
-      ` The bottom ${shops} floor${shops === 1 ? " is a shop floor" : "s are shop floors"} at the base (teal in the snapshot${retail}): ` +
+      ` The bottom ${shops} floor${shops === 1 ? " is a shop floor" : "s are shop floors"} at the base${note ? ` (${note})` : ""}: ` +
       "glazed shopfronts, an arcade and canopies at street level. The floors above are homes."
     );
   }
@@ -83,23 +84,83 @@ function occupancyText(design: Design): string {
   return "";
 }
 
-const CAMERA: Record<RenderView, string> = {
-  aerial:
-    "Keep the camera exactly as in the snapshot: same position, height, angle, lens and framing, " +
-    "as if this were a drone photo taken from that spot.",
-  street:
-    "Show it as an eye-level photo taken by a person standing on the far footpath of the main road, " +
-    "looking at the building's street front, with a natural 24 to 35 mm lens and vertical lines kept vertical. " +
-    "Use the snapshot only as the exact reference for the building's shape, position, floors and setbacks.",
-};
-
 export interface PromptFacts {
   design: Design;
   input: PlotInput;
-  view: RenderView;
+  source: RenderSource;
+  /** A second image marks the building area in white. */
+  hasMask?: boolean;
 }
 
-export function buildRenderPrompt({ design, input, view }: PromptFacts): string {
+const NO_TEXT =
+  "Do not include any text, letters, numbers, logos, signage lettering, watermarks, map labels, map controls, measurement lines or outlines.";
+const CONCEPT = "This is an AI concept render for an early feasibility study, not an exact design.";
+
+/** Floors, height and storey height in one line: the numbers the render must keep. */
+function sizeText(design: Design): string {
+  const floors = design.floors.length;
+  const storey = floors > 0 ? (design.heightM / floors).toFixed(1) : "3.0";
+  return `exactly ${floors} floors, about ${Math.round(design.heightM)} m tall, about ${storey} m floor to floor`;
+}
+
+function buildingText(design: Design, input: PlotInput, source: RenderSource): string {
+  return (
+    `${MATERIALS[input.buildingType].replace(/^a /, "a photorealistic ")}.${occupancyText(design, source)} ` +
+    `It has ${sizeText(design)}; its massing is ${massingText(design)}. ` +
+    `Show floor lines so the ${design.floors.length} floors can be counted. Roof: flat, with a low parapet and small plant enclosures.`
+  );
+}
+
+/** Street View: the real photo stays, only the drawn model becomes a real building. */
+function streetPrompt(f: PromptFacts): string {
+  const { design, input } = f;
+  return [
+    "Image 1 is a real Google Street View photo of a street in Bangkok, Thailand. A simple, slightly see-through massing model of a proposed building " +
+      "has been drawn into it, outlined in magenta, with its plot marked in yellow on the ground." +
+      (f.hasMask ? " Image 2 is a mask of the same size: white where the proposed building is, black everywhere else." : ""),
+    "",
+    `Replace the simple massing model inside the outlined area with ${buildingText(design, input, "street")}`,
+    "",
+    "Keep its outline, position, height, perspective and every step in its massing exactly as drawn. " +
+      "Do not add, remove, stretch or move any part of it, and do not add floors, roof towers or spires.",
+    "",
+    "Keep everything outside the outline unchanged: the real street, the neighbouring buildings, trees, power poles and cables, the sky, cars, motorbikes and people. " +
+      "Where real trees, poles or cables stand in front of the building, keep them in front of it. " +
+      "Remove the magenta outline and the yellow plot marking. Match the photo's light, shadows, colours, lens and grain, " +
+      "so the building looks as if it was photographed there on the same day.",
+    "",
+    NO_TEXT,
+    "",
+    CONCEPT,
+  ].join("\n");
+}
+
+/** Real city 3D: Google's photoreal city mesh, with our model on the plot. */
+function cityPrompt(f: PromptFacts): string {
+  const { design, input } = f;
+  return [
+    "This image is a view of Google's photorealistic 3D city model of Bangkok, Thailand. " +
+      "A plain, simple 3D model of a proposed building stands on a plot outlined in yellow near the middle of the view.",
+    "",
+    `Replace that simple model with ${buildingText(design, input, "city")} ${roadsText(input)}`,
+    "",
+    "Keep its footprint, position on the plot, height and every step in its massing exactly as in the image. " +
+      "Do not add, remove, stretch or move any part of it, and do not add floors, roof towers or spires.",
+    "",
+    "Keep everything else where it is: every real building, road, tree and the skyline stay at the same place, size and height. " +
+      "Only sharpen them into a crisp, realistic photo, fixing the melted look of the 3D mesh. Remove the yellow plot outline. " +
+      "Keep the camera exactly as in the image: same position, height, angle, lens and framing, as if this were a drone photo taken from that spot.",
+    "",
+    "Light: clear late-morning daylight, tropical sky with a few clouds, soft natural sun and true shadows. Style: professional architectural photography, natural colours, sharp detail.",
+    "",
+    NO_TEXT,
+    "",
+    CONCEPT,
+  ].join("\n");
+}
+
+/** Map 3D: a flat map with blocks, so the whole scene is made real. */
+function mapPrompt({ design, input }: PromptFacts): string {
   const floors = design.floors.length;
   const height = Math.round(design.heightM);
   const storey = floors > 0 ? (design.heightM / floors).toFixed(1) : "3.0";
@@ -117,18 +178,24 @@ export function buildRenderPrompt({ design, input, view }: PromptFacts): string 
       "Keep its footprint, outline, position on the plot, setbacks from the plot edges and the road, every step in the massing and the floor count exactly as in the snapshot. " +
       "Do not add, remove, stretch or move any part of it, and do not add floors, roof towers or spires.",
     "",
-    `Make it real as ${MATERIALS[input.buildingType]}.${occupancyText(design)} Show floor lines so the ${floors} floors can be counted. Roof: flat, with a low parapet and small plant enclosures.`,
+    `Make it real as ${MATERIALS[input.buildingType]}.${occupancyText(design, "map")} Show floor lines so the ${floors} floors can be counted. Roof: flat, with a low parapet and small plant enclosures.`,
     "",
     "Surroundings: replace the map with a real Bangkok streetscape. Asphalt roads with lane markings at the widths shown, raised footpaths with kerbs, street trees, " +
       "concrete power poles with overhead cables, parked cars and motorbikes, a few pedestrians at a distance. " +
       "Render each neighbouring block as a realistic existing Bangkok building (shophouses, low and mid-rise blocks) at the same place and height as in the snapshot.",
     "",
-    CAMERA[view],
+    "Keep the camera exactly as in the snapshot: same position, height, angle, lens and framing, as if this were a drone photo taken from that spot.",
     "",
     "Light: clear late-morning daylight, tropical sky with a few clouds, soft natural sun and true shadows. Style: professional architectural photography, natural colours, sharp detail.",
     "",
-    "Do not include any text, letters, numbers, logos, signage lettering, watermarks, map labels, map controls, measurement lines or outlines.",
+    NO_TEXT,
     "",
-    "This is an AI concept render for an early feasibility study, not an exact design.",
+    CONCEPT,
   ].join("\n");
+}
+
+export function buildRenderPrompt(facts: PromptFacts): string {
+  if (facts.source === "street") return streetPrompt(facts);
+  if (facts.source === "city") return cityPrompt(facts);
+  return mapPrompt(facts);
 }
