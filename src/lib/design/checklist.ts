@@ -3,7 +3,7 @@
  */
 import { shapeArea, subtractShapes } from "../geometry/shape";
 import { cornerRelief, isOn, openSpaceNeeds, widestRoadM, type Context } from "../rules/evaluate";
-import { RULES, Y8, clearSpaceM, frontSetbackM, isLargeBuilding, officeCapSqm, sideSetbackM } from "../rules/y8";
+import { RULES, USES, Y8, clearSpaceM, commerceCapSqm, frontSetbackM, isLargeBuilding, officeCapSqm, sideSetbackM } from "../rules/y8";
 import type { Check, CheckStatus, RuleId, UnitMixEntry } from "../types";
 import type { DesignInputs, LocalDesign } from "./generate";
 import { unitsFor } from "./units";
@@ -20,6 +20,8 @@ export interface DesignSummary {
   far: number;
   openSpaceSqm: number;
   units: number;
+  rooms?: number;
+  retailSqm?: number;
   parkingSpaces: number;
   sellableSqm: number;
   unitMix?: (UnitMixEntry & { count: number })[];
@@ -33,17 +35,23 @@ export function checkDesign(ctx: Context, inp: DesignInputs, d: LocalDesign): De
   const gfa = d.totalFloorAreaSqm;
   const open = plot - d.footprintSqm;
   const largest = Math.max(0, ...d.floors.map((f) => f.areaSqm));
-  const isOffice = ctx.buildingType === "office";
-  const needs = openSpaceNeeds(plot, gfa, largest, ctx.buildingType);
-  // Units and parking counts are residential logic; offices have neither here.
-  const u = unitsFor(gfa, ctx.assumptions.netToGross, ctx.assumptions.avgUnitSqm, ctx.unitMix);
-  const units = isOffice ? 0 : u.units;
-  const bigUnits = isOffice ? 0 : u.parkingUnits;
+  const type = ctx.buildingType;
+  const counts = USES[type].counts;
+  const needs = openSpaceNeeds(plot, gfa, largest, type);
+  const road = widestRoadM(ctx);
+  // Shops on the bottom floors of a mixed-use design; homes take the rest.
+  const retailSqm =
+    type === "mixed-use" ? d.floors.filter((f) => f.index < Y8.retailFloors).reduce((s, f) => s + f.areaSqm, 0) : 0;
+  const retailCap = commerceCapSqm(road);
+  // Units and rooms come from the floor area left for them; offices have neither.
+  const u = unitsFor(gfa - retailSqm, ctx.assumptions.netToGross, ctx.assumptions.avgUnitSqm, counts === "units" ? ctx.unitMix : undefined);
+  const units = counts === "units" ? u.units : 0;
+  const rooms = counts === "rooms" ? u.units : 0;
+  const bigUnits = counts === "units" ? u.parkingUnits : 0;
   const unitParking = bigUnits * Y8.parking.perUnit;
   const large = isLargeBuilding(gfa, largest, d.heightM);
-  const largeParking = !isOffice && large ? Math.ceil(gfa / Y8.largeBuilding.sqmPerSpace) : 0;
+  const largeParking = counts !== "none" && large ? Math.ceil(gfa / Y8.largeBuilding.sqmPerSpace) : 0;
   const parking = Math.max(unitParking, largeParking);
-  const road = widestRoadM(ctx);
   const officeCap = officeCapSqm(road);
   const highRise = d.heightM >= Y8.highRiseM;
   const veryLarge = gfa >= Y8.veryLargeSqm;
@@ -63,7 +71,36 @@ export function checkDesign(ctx: Context, inp: DesignInputs, d: LocalDesign): De
   const envActual = inside ? "Inside the envelope" : `${n1(outside)} sqm outside the envelope`;
 
   const rows: Record<string, Omit<Check, "ruleId" | "label">> = {
-    "land-use": { status: "pass", actual: "Condo", limit: "Allowed in ย.8" },
+    "land-use": { status: "pass", actual: USES[type].label, limit: "Allowed in ย.8" },
+    "hotel-rooms": (() => {
+      const cap = road >= Y8.hotel.roadM ? Infinity : Y8.hotel.maxRooms;
+      return {
+        status: rooms <= cap ? ("pass" as const) : ("fail" as const),
+        actual: `${n0(rooms)} rooms`,
+        limit: Number.isFinite(cap) ? `max ${cap} rooms on a ${n1(road)} m road` : `Over 50 rooms allowed on a ${n1(road)} m road`,
+        note: Number.isFinite(cap) ? "More needs a 16 m road or a station within 500 m; the station is not checked." : undefined,
+      };
+    })(),
+    "hotel-parking": { status: "not-checked", actual: "Not counted", limit: "Hotel parking rules", note: "Check hotel parking by hand." },
+    "hotel-eia":
+      rooms >= Y8.hotel.eiaRooms
+        ? { status: "not-checked", actual: `${n0(rooms)} rooms`, limit: "80 rooms", note: "Likely needed, check. The threshold is not confirmed." }
+        : { status: "pass", actual: `${n0(rooms)} rooms`, limit: "Under 80 rooms" },
+    "commerce-floor-area": {
+      status: retailSqm <= retailCap ? "pass" : "fail",
+      actual: `${n0(retailSqm)} sqm of shops`,
+      limit: Number.isFinite(retailCap) ? `max ${n0(retailCap)} sqm on a ${n1(road)} m road` : `No limit on a ${n1(road)} m road`,
+      note: "Capped by road width only. Within 500 m of a station allows more; not checked.",
+    },
+    "serviced-licence": {
+      status: "not-checked",
+      actual: `${n0(units)} units`,
+      limit: "Monthly letting, or a hotel licence",
+      note:
+        units > Y8.hotel.maxRooms && road < Y8.hotel.roadM
+          ? `With a hotel licence this would be over 50 rooms on a ${n1(road)} m road, which needs 16 m.`
+          : "Stays under a month need a hotel licence.",
+    },
     "office-floor-area": {
       status: gfa <= officeCap ? "pass" : "fail",
       actual: `${n0(gfa)} sqm`,
@@ -204,9 +241,11 @@ export function checkDesign(ctx: Context, inp: DesignInputs, d: LocalDesign): De
     far: plot ? gfa / plot : 0,
     openSpaceSqm: open,
     units,
+    ...(counts === "rooms" ? { rooms } : {}),
+    ...(type === "mixed-use" ? { retailSqm } : {}),
     parkingSpaces: parking,
     sellableSqm: u.sellableSqm,
-    ...(!isOffice && u.mix ? { unitMix: u.mix } : {}),
+    ...(counts === "units" && u.mix ? { unitMix: u.mix } : {}),
     checks,
     passes: !failReason,
     ...(failReason ? { failReason } : {}),

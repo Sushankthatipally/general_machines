@@ -61,6 +61,24 @@ describe("permitsFor", () => {
     expect(reason).toMatch(/4,410 sqm is 4,000 sqm or more/);
   });
 
+  it("hotel: EIA by rooms, a hotel licence, no condo sales steps", () => {
+    const s = steps(input(SQ40, [road(0, 16)], { buildingType: "hotel" }));
+    expect(byId(s, "eia")!.applies).toBe("yes");
+    expect(byId(s, "eia")!.reason).toBe("195 rooms is 80 or more.");
+    expect(byId(s, "hotel-licence")!.applies).toBe("yes");
+    for (const id of ["condo-registration", "sale-contract", "foreign-quota"]) expect(byId(s, id)).toBeUndefined();
+  });
+
+  it("mixed-use keeps the condo sales steps; a serviced apartment asks about the hotel licence instead", () => {
+    const mixed = steps(input(SQ40, [road(0, 30)], { buildingType: "mixed-use" }));
+    expect(byId(mixed, "condo-registration")).toBeDefined();
+    expect(byId(mixed, "eia")!.reason).toMatch(/units is 80 or more/);
+    const serviced = steps(input(SQ40, [road(0, 30)], { buildingType: "serviced-apartment" }));
+    expect(byId(serviced, "condo-registration")).toBeUndefined();
+    expect(byId(serviced, "hotel-licence")!.applies).toBe("check");
+    expect(byId(serviced, "eia")!.applies).toBe("yes");
+  });
+
   it("office drops the condo steps and only flags the EIA as a check", () => {
     const s = steps(input(SQ40, [road(0, 30)], { buildingType: "office" }));
     for (const id of ["condo-registration", "sale-contract", "foreign-quota"]) expect(byId(s, id)).toBeUndefined();

@@ -19,7 +19,7 @@ import {
   type Context,
   type LocalEnvelope,
 } from "./rules/evaluate";
-import { RULES } from "./rules/y8";
+import { RULES, USES } from "./rules/y8";
 import type { EngineResult, Envelope, MultiPolygon, PlotInput, Regime } from "./types";
 
 export function shapeToLngLat(frame: Frame, s: Shape): MultiPolygon {
@@ -67,7 +67,7 @@ export function computeFeasibility(input: PlotInput): EngineResult {
   };
   // Unit mix: the user's if usable, else one average size if that is all they set, else the default mix.
   let mixWarning: string | undefined;
-  if (input.buildingType === "condo") {
+  if (USES[input.buildingType].counts === "units") {
     if (input.unitMix) {
       ctx.unitMix = cleanMix(input.unitMix) ?? DEFAULT_UNIT_MIX;
       if (ctx.unitMix === DEFAULT_UNIT_MIX) mixWarning = "The unit mix has no usable entries, so the default mix is used.";

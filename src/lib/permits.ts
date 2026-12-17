@@ -76,7 +76,12 @@ export function permitsFor(result: EngineResult, input: PlotInput, designId?: De
   const height = d?.heightM ?? 0;
   const gfa = d?.totalFloorAreaSqm ?? 0;
   const units = d?.units ?? 0;
-  const condo = input.buildingType === "condo";
+  const type = input.buildingType;
+  // Homes sold as condominium units: a condo, or the homes above a mixed-use podium.
+  const condo = type === "condo" || type === "mixed-use";
+  const homes = condo || type === "serviced-apartment";
+  const hotel = type === "hotel";
+  const rooms = d?.rooms ?? 0;
   const highRise = height >= Y8.highRiseM;
   const veryLarge = gfa >= Y8.veryLargeSqm;
   const built = gfa > 0;
@@ -97,7 +102,7 @@ export function permitsFor(result: EngineResult, input: PlotInput, designId?: De
     note: "Ask CAAT for the height limit if the site is near Don Mueang or Suvarnabhumi.",
   });
 
-  if (condo) {
+  if (homes) {
     const byUnits = units >= Y8.eia.units;
     const byArea = gfa >= Y8.eia.floorAreaSqm;
     steps.push({
@@ -115,6 +120,23 @@ export function permitsFor(result: EngineResult, input: PlotInput, designId?: De
       links: [L.onep, L.onepStatus],
       confidence: "secondary",
       note: "The EIA must be approved before the building permit. A court has revoked a permit built on a flawed EIA.",
+    });
+  } else if (hotel) {
+    steps.push({
+      id: "eia",
+      title: "Environmental impact assessment (EIA)",
+      agency: "Office of Natural Resources and Environmental Policy and Planning (ONEP)",
+      agencyTh: "สำนักงานนโยบายและแผนทรัพยากรธรรมชาติและสิ่งแวดล้อม",
+      stage: "before-permit",
+      applies: rooms >= Y8.hotel.eiaRooms ? "yes" : "no",
+      reason:
+        rooms >= Y8.hotel.eiaRooms
+          ? `${n0(rooms)} rooms is ${Y8.hotel.eiaRooms} or more.`
+          : `${n0(rooms)} rooms is under ${Y8.hotel.eiaRooms}.`,
+      documents: rooms >= Y8.hotel.eiaRooms ? ["EIA report by a registered consultant"] : [],
+      links: [L.onep, L.onepStatus],
+      confidence: "unverified",
+      note: "The 80-room hotel threshold is commonly cited but not confirmed against the notice.",
     });
   } else {
     steps.push({
@@ -264,7 +286,7 @@ export function permitsFor(result: EngineResult, input: PlotInput, designId?: De
     confidence: "unverified",
   });
 
-  const inspect = highRise || veryLarge || (condo && gfa > 2000);
+  const inspect = highRise || veryLarge || (condo && gfa > 2000) || (hotel && rooms >= Y8.hotel.eiaRooms);
   steps.push({
     id: "inspections",
     title: "Building inspections: every year, full every 5 years",
@@ -278,13 +300,32 @@ export function permitsFor(result: EngineResult, input: PlotInput, designId?: De
         ? `${n0(gfa)} sqm is 10,000 sqm or more.`
         : condo && gfa > 2000
           ? `A condo of ${n0(gfa)} sqm is over 2,000 sqm.`
-          : "Not a high-rise, very large building or condo over 2,000 sqm.",
+          : hotel && rooms >= Y8.hotel.eiaRooms
+            ? `A hotel of ${n0(rooms)} rooms has 80 rooms or more.`
+            : "Not a high-rise, very large building, condo over 2,000 sqm or hotel of 80 rooms or more.",
     duration: inspect ? "Every year after occupancy; a full inspection every 5 years" : undefined,
     documents: inspect ? ["Inspection reports on key safety systems"] : [],
     links: [L.safety],
     confidence: "verified",
     note: inspect ? "Skipping it can bring a fine of up to THB 60,000." : undefined,
   });
+
+  if (hotel || type === "serviced-apartment") {
+    steps.push({
+      id: "hotel-licence",
+      title: "Hotel business licence",
+      agency: "Department of Provincial Administration (hotel registrar for Bangkok)",
+      agencyTh: "กรมการปกครอง",
+      stage: "completion",
+      applies: hotel ? "yes" : "check",
+      reason: hotel
+        ? "A hotel needs a licence under the Hotel Act before it takes guests."
+        : "Needed only if rooms are let by the day or week; monthly letting stays an apartment.",
+      documents: hotel ? ["Completion certificate (Aor.6)", "Building plans", "Fire safety documents"] : [],
+      links: [],
+      confidence: "unverified",
+    });
+  }
 
   if (condo) {
     steps.push({
