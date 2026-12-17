@@ -23,6 +23,15 @@ x-app: &app
     retries: 3
     start_period: 60s
     start_interval: 2s
+  # Vertex AI service account key (uid 1000, mode 400 on the server; the app runs as node, uid 1000).
+  # create_host_path: false makes compose fail if the key is missing instead of mounting an empty folder.
+  volumes:
+    - type: bind
+      source: ./secrets/vertex-sa.json
+      target: /run/secrets/vertex-sa.json
+      read_only: true
+      bind:
+        create_host_path: false
   logging: *logging
   networks: [mp]
 
