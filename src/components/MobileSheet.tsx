@@ -6,11 +6,12 @@ import { useFeasibility } from "./use-feasibility";
 import { useStore } from "@/lib/store";
 import { Brand, Disclaimer, PlotTab } from "./panels/InputsPanel";
 import { DesignsTab, RulesTab } from "./panels/ResultsPanel";
+import { PermitsList } from "./panels/Permits";
 import { fmt } from "./panels/ui";
 import { EASE } from "./motion";
 
 type Snap = "peek" | "half" | "full";
-type Tab = "plot" | "designs" | "rules";
+type Tab = "plot" | "designs" | "rules" | "permits";
 
 /** Height of the collapsed sheet. The map keeps its own controls above it. */
 export const SHEET_PEEK_PX = 132;
@@ -22,6 +23,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "plot", label: "Plot" },
   { id: "designs", label: "Designs" },
   { id: "rules", label: "Rules" },
+  { id: "permits", label: "Permits" },
 ];
 
 /** One-line summary shown in the collapsed sheet. */
@@ -77,7 +79,7 @@ export function MobileSheet() {
         >
           <span className="mx-auto block h-1.5 w-10 rounded-full bg-muted-foreground/30" />
         </button>
-        <div role="tablist" aria-label="Sections" className="grid w-full grid-cols-3 rounded-full bg-muted p-1">
+        <div role="tablist" aria-label="Sections" className="grid w-full grid-cols-4 rounded-full bg-muted p-1">
           {TABS.map((t) => {
             const on = tab === t.id;
             return (
@@ -120,6 +122,7 @@ export function MobileSheet() {
           )}
           {tab === "designs" && <DesignsTab />}
           {tab === "rules" && <RulesTab />}
+          {tab === "permits" && <PermitsList />}
         </div>
       </div>
     </motion.section>

@@ -51,11 +51,15 @@ export function decodeInput(code: string): PlotInput | null {
     if (!p.r.every((x) => typeof x === "number" && Number.isFinite(x))) return null;
     const ring: LngLat[] = [];
     for (let i = 0; i < p.r.length; i += 2) ring.push([p.r[i], p.r[i + 1]]);
+    if (!ring.every(([lng, lat]) => lng >= -180 && lng <= 180 && lat >= -90 && lat <= 90)) return null;
     if (!TYPES.includes(p.t)) return null;
     const roads: RoadEdge[] = [];
     for (const e of p.e ?? []) {
       const [edgeIndex, widthM, widthSource, roadName] = e;
       if (!Number.isInteger(edgeIndex) || typeof widthM !== "number" || !SOURCES.includes(widthSource as WidthSource)) return null;
+      // A crafted link can name an edge the plot does not have or a silly width: drop that road, keep the plot.
+      // Width 0 is kept: the UI uses it for a road edge still waiting for a width.
+      if (edgeIndex < 0 || edgeIndex >= ring.length || !(widthM >= 0 && widthM <= 200)) continue;
       roads.push({ edgeIndex, widthM, widthSource: widthSource as WidthSource, ...(typeof roadName === "string" ? { roadName } : {}) });
     }
     const disabledRules = Array.isArray(p.d) ? p.d.filter((x): x is string => typeof x === "string").slice(0, 50) : [];

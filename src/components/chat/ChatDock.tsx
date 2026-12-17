@@ -11,8 +11,10 @@ import { changeToPartial, type InputChange } from "@/lib/chat/what-if";
 import { computeFeasibility } from "@/lib/engine";
 import { useStore } from "@/lib/store";
 import type { PlotInput } from "@/lib/types";
+import { SHEET_PEEK_PX } from "../MobileSheet";
 import { EASE } from "../motion";
 import { useFeasibility } from "../use-feasibility";
+import { MOBILE_QUERY, useMedia } from "../use-media";
 import { ChatText } from "./ChatText";
 
 const NOT_ADVICE = "Explains the rules this tool applies. Not legal advice or approval.";
@@ -31,6 +33,7 @@ function Dock() {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [aiOff, setAiOff] = useState(false);
+  const mobile = useMedia(MOBILE_QUERY);
   const { input } = useFeasibility();
   // The plot as it was when the last question was sent, for the code answer if the AI fails.
   const askedWith = useRef<PlotInput | null>(null);
@@ -79,7 +82,10 @@ function Dock() {
           animate={{ opacity: 1, scale: 1 }}
           exit={{ opacity: 0, scale: 0.9 }}
           transition={{ duration: 0.15, ease: EASE }}
-          className="fixed right-4 bottom-4 z-30 flex items-center gap-2 rounded-full bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground shadow-lg hover:brightness-110 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          // Phones: on the left above the camera row (46 px tall, 12 px above the collapsed
+          // results sheet), since the map controls fill the right. Under the sheet when it opens.
+          style={mobile ? { bottom: SHEET_PEEK_PX + 12 + 46 + 8 } : undefined}
+          className={`fixed ${mobile ? "left-3 z-20" : "right-4 bottom-4 z-30"} flex items-center gap-2 rounded-full bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground shadow-lg hover:brightness-110 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none`}
         >
           <MessageCircle className="size-4" aria-hidden />
           Ask about this plot
@@ -93,7 +99,12 @@ function Dock() {
           exit={{ opacity: 0, y: 12, scale: 0.98 }}
           transition={{ duration: 0.2, ease: EASE }}
           style={{ transformOrigin: "bottom right" }}
-          className="fixed right-4 bottom-4 z-30 flex max-h-[min(640px,80vh)] w-[min(400px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border bg-card shadow-2xl"
+          // Phones: a full-height sheet over the map and the results sheet.
+          className={
+            mobile
+              ? "fixed inset-0 z-40 flex flex-col overflow-hidden bg-card pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
+              : "fixed right-4 bottom-4 z-30 flex max-h-[min(640px,80vh)] w-[min(400px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border bg-card shadow-2xl"
+          }
         >
           <header className="flex items-center justify-between border-b px-4 py-2.5">
             <p className="text-sm font-semibold">Ask about this plot</p>
@@ -160,7 +171,7 @@ function Dock() {
               maxLength={MAX_INPUT_CHARS}
               disabled={!input}
               placeholder={input ? "Why can't I build higher?" : "Draw a plot first"}
-              className="min-w-0 flex-1 rounded-full border bg-background px-3 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="min-w-0 flex-1 rounded-full border bg-background px-3 py-1.5 text-sm outline-none max-md:text-base focus-visible:ring-2 focus-visible:ring-ring"
             />
             <button
               type="submit"

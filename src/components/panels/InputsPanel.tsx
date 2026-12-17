@@ -56,6 +56,11 @@ function PlotSummary() {
           {z === "outside" ? "checked with ย.8 rules" : "zone ย.8 high-density residential"}
         </p>
       </div>
+      {result && !result.ok && (
+        <Notice tone="red" title={result.error.message}>
+          Move or redraw the corners to make a usable plot.
+        </Notice>
+      )}
       {z === "outside" && (
         <Notice tone="amber" title="This plot is outside the ย.8 zone we know">
           Results still use ย.8 rules. Check the plot&apos;s real zone before relying on them.

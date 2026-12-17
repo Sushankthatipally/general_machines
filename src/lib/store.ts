@@ -40,6 +40,10 @@ interface State {
   finishRequest: number;
   /** Whether the camera is tilted (3D) or looking straight down. Set by the map. */
   is3D: boolean;
+  /** Orbit mode: a one-finger or left drag turns and tilts the camera around the plot instead of panning. */
+  orbit: boolean;
+  /** Full-screen photoreal 3D view (Google 3D tiles) is open. */
+  photoreal: boolean;
   /** Bumped to ask the map to move the camera. */
   cameraRequest: { kind: "top" | "reset"; at: number } | null;
 
@@ -59,6 +63,8 @@ interface State {
   requestCamera: (kind: "top" | "reset") => void;
   setZone: (zone: GeoJSON.FeatureCollection | null) => void;
   setIs3D: (is3D: boolean) => void;
+  setOrbit: (orbit: boolean) => void;
+  setPhotoreal: (photoreal: boolean) => void;
   setMapView: (v: MapView) => void;
   requestFinish: () => void;
   /**
@@ -84,6 +90,8 @@ export const useStore = create<State>()((set) => ({
   cameraRequest: null,
   zone: null,
   is3D: true,
+  orbit: false,
+  photoreal: false,
 
   setRing: (ring) => set({ ring }),
   setMode: (mode) => set({ mode }),
@@ -113,6 +121,8 @@ export const useStore = create<State>()((set) => ({
   requestCamera: (kind) => set({ cameraRequest: { kind, at: Date.now() } }),
   setZone: (zone) => set({ zone }),
   setIs3D: (is3D) => set({ is3D }),
+  setOrbit: (orbit) => set({ orbit }),
+  setPhotoreal: (photoreal) => set({ photoreal }),
   setMapView: (mapView) => set({ mapView }),
   requestFinish: () => set((s) => ({ finishRequest: s.finishRequest + 1 })),
   applyInputs: (partial) =>
@@ -127,10 +137,12 @@ export const useStore = create<State>()((set) => ({
         }
       }
       const ringLen = (next.ring ?? s.ring).length;
+      const onRing = (i: number) => Number.isInteger(i) && i >= 0 && i < ringLen;
       if (partial.roads) {
-        next.roads = partial.roads.map((r) => ({ ...r }));
+        // Road edges must sit on the plot; anything else (a stale or crafted link) is dropped.
+        next.roads = partial.roads.filter((r) => onRing(r.edgeIndex)).map((r) => ({ ...r }));
       } else if (partial.ring && partial.ring.length !== s.ring.length) {
-        next.roads = s.roads.filter((r) => r.edgeIndex < ringLen);
+        next.roads = s.roads.filter((r) => onRing(r.edgeIndex));
       }
       if (partial.buildingType) next.buildingType = partial.buildingType;
       if (partial.disabledRules) next.disabledRules = [...partial.disabledRules];

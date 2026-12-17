@@ -8,7 +8,7 @@ import { COLORS } from "./layers";
 import type { HoverInfo } from "./PlotMap";
 import { useState, useSyncExternalStore } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, Focus, Keyboard, Layers as LayersLucide, Link2 } from "lucide-react";
+import { Check, Focus, Globe, Keyboard, Layers as LayersLucide, Link2, Orbit } from "lucide-react";
 import { EASE, rise } from "../motion";
 import { CubeIcon, LayersIcon, PenIcon, SparkIcon, TopViewIcon, TrashIcon } from "../icons";
 
@@ -123,15 +123,19 @@ export function EditHint() {
 }
 
 const CONTROL_HINTS: [string, string][] = [
-  ["Tilt and turn", "Right-drag, or Ctrl + drag"],
-  ["On a touch screen", "Two fingers: twist to turn, drag up or down to tilt"],
-  ["Keyboard (click the map first)", "Arrows pan, + and - zoom, Shift + arrows turn and tilt"],
-  ["Face north", "Click the compass"],
+  ["Orbit", "Turn Orbit on, then drag to circle and tilt around your plot. Scroll zooms toward it."],
+  ["Mouse", "Right-drag or Ctrl + drag to turn and tilt. Shift + scroll turns, Option/Alt + scroll tilts."],
+  ["Trackpad", "Pinch to zoom. In Safari, twist two fingers to turn."],
+  ["Touch screen", "Pinch to zoom, twist to turn, drag two fingers up or down to tilt."],
+  ["Keyboard (click the map first)", "Arrows pan, + and - zoom, Shift + arrows turn and tilt."],
+  ["Face north", "Click the compass."],
 ];
 
 export function CameraControls() {
   const requestCamera = useStore((s) => s.requestCamera);
   const is3D = useStore((s) => s.is3D);
+  const orbit = useStore((s) => s.orbit);
+  const setOrbit = useStore((s) => s.setOrbit);
   const [help, setHelp] = useState(false);
   const seg = "relative inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-sm transition-colors";
   return (
@@ -189,10 +193,22 @@ export function CameraControls() {
         </div>
         <button
           type="button"
+          onClick={() => setOrbit(!orbit)}
+          aria-pressed={orbit}
+          title="Drag to circle and tilt around your plot"
+          className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-sm transition-colors ${
+            orbit ? "bg-primary text-primary-foreground" : "hover:bg-muted"
+          }`}
+        >
+          <Orbit size={16} aria-hidden="true" /> <span className="max-sm:sr-only">Orbit</span>
+        </button>
+        <button
+          type="button"
           onClick={() => requestCamera("reset")}
+          aria-label="Fit plot"
           className="inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-sm transition-colors hover:bg-muted"
         >
-          <Focus size={16} aria-hidden="true" /> Fit plot
+          <Focus size={16} aria-hidden="true" /> <span className="max-sm:sr-only">Fit plot</span>
         </button>
         <button
           type="button"
@@ -269,9 +285,17 @@ export function Legend() {
   const layers = useStore((s) => s.layers);
   const setLayer = useStore((s) => s.setLayer);
   const disabled = useStore((s) => s.disabledRules.length > 0);
+  const setPhotoreal = useStore((s) => s.setPhotoreal);
   return (
     <div className="pointer-events-auto glass w-60 rounded-2xl border p-3 text-xs shadow-sm">
       <ViewSwitcher />
+      <button
+        type="button"
+        onClick={() => setPhotoreal(true)}
+        className="mb-3 -mt-1 inline-flex w-full items-center justify-center gap-1.5 rounded-full border bg-card px-3 py-1.5 text-xs font-medium transition-colors hover:bg-muted"
+      >
+        <Globe size={14} aria-hidden="true" /> Photoreal 3D
+      </button>
       <p className="mb-2 flex items-center gap-1.5 font-medium text-foreground">
         <LayersIcon /> On the map
       </p>
