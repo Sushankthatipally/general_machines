@@ -117,7 +117,27 @@ export function buildArScene(design: Design, plotRing: LngLat[], opts: ArSceneOp
   return root;
 }
 
+/**
+ * GLTFExporter reads its buffers with FileReader, which Node does not have.
+ * On the server, give it the smallest stand-in that covers the binary path.
+ */
+function ensureFileReader() {
+  if (typeof globalThis.FileReader !== "undefined") return;
+  class BlobReader {
+    result: ArrayBuffer | null = null;
+    onloadend: (() => void) | null = null;
+    readAsArrayBuffer(blob: Blob) {
+      void blob.arrayBuffer().then((buf) => {
+        this.result = buf;
+        this.onloadend?.();
+      });
+    }
+  }
+  (globalThis as unknown as { FileReader: unknown }).FileReader = BlobReader;
+}
+
 export async function exportGlb(root: THREE.Object3D): Promise<ArrayBuffer> {
+  ensureFileReader();
   const out = await new GLTFExporter().parseAsync(root, { binary: true });
   if (!(out instanceof ArrayBuffer)) throw new Error("GLB export did not return binary data");
   return out;
