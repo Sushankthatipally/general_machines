@@ -203,20 +203,25 @@ function AssumptionsBox() {
   );
 }
 
-export function InputsPanel() {
+export function Brand() {
   return (
-    <aside className="flex w-full shrink-0 flex-col gap-5 overflow-y-auto border-b bg-background/80 p-5 min-[1280px]:w-[340px] min-[1280px]:border-r min-[1280px]:border-b-0">
-      <header className="flex items-center gap-2.5">
-        <LogoMark />
-        <div>
-          <p className="font-heading text-lg leading-none font-extrabold tracking-tight">
-            Plotline<span className="text-primary">.</span>
-          </p>
-          <p className="mt-1 text-xs text-muted-foreground">What you can build on a Bangkok plot</p>
-        </div>
-        <ThemeToggle />
-      </header>
+    <header className="flex items-center gap-2.5">
+      <LogoMark />
+      <div>
+        <p className="font-heading text-lg leading-none font-extrabold tracking-tight">
+          Plotline<span className="text-primary">.</span>
+        </p>
+        <p className="mt-1 text-xs text-muted-foreground">What you can build on a Bangkok plot</p>
+      </div>
+      <ThemeToggle />
+    </header>
+  );
+}
 
+/** Plot, building type, roads, headline numbers and assumptions. Shared by the desktop panel and the mobile sheet. */
+export function PlotTab() {
+  return (
+    <>
       <section aria-labelledby="plot-h">
         <h2 id="plot-h" className="mb-2 text-sm font-semibold">
           Your plot
@@ -228,10 +233,24 @@ export function InputsPanel() {
       <RoadEdges />
       <Headline />
       <AssumptionsBox />
+    </>
+  );
+}
 
-      <p className="mt-auto text-[11px] leading-relaxed text-muted-foreground">
-        A first look, not legal advice. Rules come from the Bangkok City Plan 2556 and national building law, each with its source.
-      </p>
+export function Disclaimer() {
+  return (
+    <p className="mt-auto text-[11px] leading-relaxed text-muted-foreground">
+      A first look, not legal advice. Rules come from the Bangkok City Plan 2556 and national building law, each with its source.
+    </p>
+  );
+}
+
+export function InputsPanel() {
+  return (
+    <aside className="flex w-full shrink-0 flex-col gap-5 overflow-y-auto border-b bg-background/80 p-5 min-[1280px]:w-[340px] min-[1280px]:border-r min-[1280px]:border-b-0">
+      <Brand />
+      <PlotTab />
+      <Disclaimer />
     </aside>
   );
 }

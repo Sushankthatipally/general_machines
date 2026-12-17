@@ -8,7 +8,7 @@ import { COLORS } from "./layers";
 import type { HoverInfo } from "./PlotMap";
 import { useState, useSyncExternalStore } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Focus, Keyboard, Link2 } from "lucide-react";
+import { Check, Focus, Keyboard, Layers as LayersLucide, Link2 } from "lucide-react";
 import { EASE, rise } from "../motion";
 import { CubeIcon, LayersIcon, PenIcon, SparkIcon, TopViewIcon, TrashIcon } from "../icons";
 
@@ -56,8 +56,15 @@ export function DrawToolbar() {
       {mode === "drawing" ? (
         <>
           <p className="px-3 text-center text-sm text-muted-foreground" role="status">
-            Click to add corners. Click the first corner or double-click to finish.
+            Tap or click to add corners. Click the first corner, double-click, or press Done.
           </p>
+          <button
+            type="button"
+            className={`${btn} bg-primary text-primary-foreground hover:bg-primary/90`}
+            onClick={() => useStore.getState().requestFinish()}
+          >
+            <Check size={16} aria-hidden="true" /> Done
+          </button>
           <button
             type="button"
             className={`${btn} bg-muted hover:bg-secondary`}
@@ -80,13 +87,13 @@ export function DrawToolbar() {
             </button>
           )}
           {hasPlot && (
-            <button type="button" className={`${btn} hover:bg-muted`} onClick={copyLink}>
-              <Link2 size={16} aria-hidden="true" /> Copy link
+            <button type="button" className={`${btn} hover:bg-muted max-sm:px-3`} onClick={copyLink} aria-label="Copy link">
+              <Link2 size={16} aria-hidden="true" /> <span className="max-sm:sr-only">Copy link</span>
             </button>
           )}
           {hasPlot && (
-            <button type="button" className={`${btn} hover:bg-muted`} onClick={clearPlot}>
-              <TrashIcon /> Clear plot
+            <button type="button" className={`${btn} hover:bg-muted max-sm:px-3`} onClick={clearPlot} aria-label="Clear plot">
+              <TrashIcon /> <span className="max-sm:sr-only">Clear plot</span>
             </button>
           )}
         </>
@@ -106,9 +113,11 @@ export function EditHint() {
       : hasRoad
         ? "Drag a corner to reshape. Click a midpoint to add a corner. Click an edge to mark or unmark a road."
         : "Click the edge that faces the road.";
+  const short = selectedVertex !== null ? "Drag the corner to move it." : hasRoad ? "Drag corners. Tap an edge to mark a road." : "Tap the edge that faces the road.";
   return (
     <p className="pointer-events-none glass max-w-full rounded-2xl border px-3.5 py-1.5 text-center text-xs text-muted-foreground shadow-sm" role="status">
-      {text}
+      <span className="max-sm:hidden">{text}</span>
+      <span className="sm:hidden">{short}</span>
     </p>
   );
 }
@@ -298,6 +307,31 @@ export function Legend() {
         <Toggle label="Show neighbours" on={layers.neighbours} onChange={(v) => setLayer("neighbours", v)} />
         <Toggle label="Show transit" on={layers.transit} onChange={(v) => setLayer("transit", v)} />
       </div>
+    </div>
+  );
+}
+
+/** On phones the legend lives behind a button so it does not cover the map. */
+export function LayersButton() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="pointer-events-auto relative">
+      <AnimatePresence>
+        {open && (
+          <motion.div {...rise} className="absolute bottom-full left-0 mb-2">
+            <Legend />
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        aria-label="Map layers and view"
+        className="glass grid size-10 place-items-center rounded-full border shadow-sm"
+      >
+        <LayersLucide size={18} aria-hidden="true" />
+      </button>
     </div>
   );
 }

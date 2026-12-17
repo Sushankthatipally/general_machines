@@ -143,6 +143,15 @@
 .maplibregl-ctrl-group button + button {
   border-top: 1px solid var(--border);
 }
+/* Phones: the bottom sheet covers the lower part of the map, so lift the map's own controls above it. */
+main[data-mobile] .maplibregl-ctrl-bottom-right,
+main[data-mobile] .maplibregl-ctrl-bottom-left {
+  bottom: calc(var(--map-bottom-inset) + 60px);
+}
+main[data-mobile] .maplibregl-ctrl-top-right {
+  top: auto;
+  bottom: calc(var(--map-bottom-inset) + 104px);
+}
 .dark .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
   filter: invert(1) brightness(1.4);
 }
