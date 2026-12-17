@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useState } from "react";
 import { FeasibilityProvider } from "./use-feasibility";
 import { UrlState } from "./UrlState";
+import { SearchBox } from "./search/SearchBox";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { useStore } from "@/lib/store";
 import { ChatDock } from "./chat/ChatDock";
@@ -55,15 +56,32 @@ export function App() {
             {!photoreal && (
               <>
                 <BuildingTooltip hover={hover} />
-                <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex flex-col items-center gap-2 px-3">
-                  <DrawToolbar />
-                  <EditHint />
-                </div>
+                {mobile ? (
+                  <div className="pointer-events-none absolute inset-x-0 top-3 z-20 flex flex-col items-center gap-2 px-3">
+                    {/* Above the toolbar, so its result list opens over it. */}
+                    <div className="pointer-events-auto relative z-10 w-full">
+                      <SearchBox className="w-full" />
+                    </div>
+                    <DrawToolbar />
+                    <EditHint />
+                  </div>
+                ) : (
+                  // Search at the top left; the draw toolbar centres in the room to its right, clear of the zoom buttons.
+                  <div className="pointer-events-none absolute inset-x-0 top-3 z-20 flex items-start gap-3 pr-14 pl-3">
+                    <div className="pointer-events-auto relative z-10 shrink-0">
+                      <SearchBox className="w-64" />
+                    </div>
+                    <div className="flex min-w-0 flex-1 flex-col items-center gap-2">
+                      <DrawToolbar />
+                      <EditHint />
+                    </div>
+                  </div>
+                )}
               </>
             )}
             {/* On phones the bottom corners hold the chat button and zoom, so the pin button sits top right, under the toolbar. */}
             {mobile && !photoreal && (
-              <div className="pointer-events-none absolute top-[70px] right-3 z-10">
+              <div className="pointer-events-none absolute top-[124px] right-3 z-10">
                 <PinButton />
               </div>
             )}

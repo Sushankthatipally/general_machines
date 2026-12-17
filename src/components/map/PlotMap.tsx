@@ -21,6 +21,7 @@ import { setRoadLineSource } from "@/lib/roadsNearby";
 import { roadEdgeOf } from "@/lib/ar/model";
 import { useLandSearch } from "@/lib/landsearch/state";
 import { openLandGeoJSON } from "@/lib/landsearch/search";
+import { useMapGoto } from "@/lib/geocode/state";
 
 // The bundler breaks MapLibre's own worker lookup, so point it at the worker file directly.
 setWorkerUrl(new URL("../../../node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url).href);
@@ -735,6 +736,22 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
     };
     draw(useLandSearch.getState());
     return useLandSearch.subscribe(draw);
+  }, [ready]);
+
+  // Place search and the chat ask the map to fly somewhere: go there and drop a pin. A target set before
+  // the map was ready (a quick search on load) is taken as soon as it is.
+  const lastGotoRef = useRef(0);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !styleOkRef.current || !map) return;
+    const fly = (target: ReturnType<typeof useMapGoto.getState>["target"]) => {
+      if (!target || target.at === lastGotoRef.current) return;
+      lastGotoRef.current = target.at;
+      map.flyTo({ center: [target.lng, target.lat], zoom: target.zoom ?? 17, essential: true });
+      useStore.getState().setPin([target.lng, target.lat]);
+    };
+    fly(useMapGoto.getState().target);
+    return useMapGoto.subscribe((st) => fly(st.target));
   }, [ready]);
 
   // Nearby places, when the Nearby tab shows them on the map.
