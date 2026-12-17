@@ -35,7 +35,6 @@ test("sample plot: the answer, two designs with Fits or Fails, checks, floor tab
   const buttons = page.getByRole("region", { name: "Concept designs" }).locator("section[aria-label=Designs] button[aria-pressed]");
   for (let i = 0; i < (await buttons.count()); i++) {
     await buttons.nth(i).click();
-    const shownArea = await answerArea(page);
     const panel = await openTab(page, /^Checks/);
     const toggle = panel.getByRole("button", { name: /Floor areas/ });
     if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
@@ -44,7 +43,8 @@ test("sample plot: the answer, two designs with Fits or Fails, checks, floor tab
     const sum = rowsText.reduce((s, t) => s + Number(t.replace(/,/g, "")), 0);
     const total = Number((await settled(table.locator("tfoot td:last-child"))).replace(/,/g, ""));
     expect(total).toBe(sum);
-    expect(Math.abs(total - shownArea)).toBeLessThanOrEqual(1);
+    // The answer card rolls its digits, so read it until it agrees rather than once.
+    await expect.poll(async () => Math.abs(total - (await answerArea(page))), { timeout: 10_000 }).toBeLessThanOrEqual(1);
     const far = Number((await table.innerText()).match(/is FAR ([\d.]+)/)![1]);
     expect(Math.abs(far - total / area)).toBeLessThan(0.02);
     await expect(table.getByText(/The engine reported/)).toHaveCount(0);
