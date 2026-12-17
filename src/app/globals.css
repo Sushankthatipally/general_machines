@@ -57,9 +57,14 @@
   --overdue: oklch(0.6 0.21 25);
   --good: oklch(0.62 0.15 155);
   --radius: 0.8rem;
+  /* Map building colours for the legend; keep in step with THEME in components/map/layers.ts. */
+  --bld-mapped: #a99f91;
+  --bld-estimated: #d3ccc1;
 }
 
 .dark {
+  --bld-mapped: #6e7389;
+  --bld-estimated: #3d4256;
   --background: oklch(0.16 0.012 270);
   --foreground: oklch(0.96 0.004 95);
   --card: oklch(0.2 0.014 270);
@@ -115,6 +120,31 @@
 
 .maplibregl-ctrl-attrib {
   font-size: 10px;
+}
+
+/* Zoom, tilt and compass buttons, styled like the other map controls. */
+.maplibregl-ctrl-top-right {
+  top: 0.75rem;
+  right: 0.75rem;
+}
+.maplibregl-ctrl-top-right .maplibregl-ctrl-group {
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: color-mix(in oklch, var(--card) 86%, transparent);
+  backdrop-filter: blur(18px);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
+}
+.maplibregl-ctrl-group button {
+  width: 36px;
+  height: 36px;
+}
+.maplibregl-ctrl-group button + button {
+  border-top: 1px solid var(--border);
+}
+.dark .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+  filter: invert(1) brightness(1.4);
 }
 
 @media (prefers-reduced-motion: reduce) {

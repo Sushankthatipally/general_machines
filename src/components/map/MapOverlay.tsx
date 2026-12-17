@@ -1,11 +1,15 @@
 "use client";
 
 import { toast } from "sonner";
-import { useStore, type RoadEdgeDraft } from "@/lib/store";
-import type { LngLat } from "@/lib/types";
+import { useStore, type MapView, type RoadEdgeDraft } from "@/lib/store";
 import { useTheme } from "next-themes";
-import { COLORS, THEME } from "./layers";
+import type { LngLat } from "@/lib/types";
+import { COLORS } from "./layers";
 import type { HoverInfo } from "./PlotMap";
+import { useState, useSyncExternalStore } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { Focus, Keyboard, Link2 } from "lucide-react";
+import { EASE, rise } from "../motion";
 import { CubeIcon, LayersIcon, PenIcon, SparkIcon, TopViewIcon, TrashIcon } from "../icons";
 
 /**
@@ -27,6 +31,15 @@ export function loadSample() {
   s.setMode("editing");
   s.requestCamera("reset");
   toast.success("Sample plot loaded", { description: "45 x 40 m on Nakhon Chai Si Road, zone ย.8." });
+}
+
+async function copyLink() {
+  try {
+    await navigator.clipboard.writeText(window.location.href);
+    toast.success("Link copied", { description: "It opens this plot, road and design." });
+  } catch {
+    toast.error("Could not copy the link", { description: "Copy it from the address bar instead." });
+  }
 }
 
 const btn =
@@ -67,6 +80,11 @@ export function DrawToolbar() {
             </button>
           )}
           {hasPlot && (
+            <button type="button" className={`${btn} hover:bg-muted`} onClick={copyLink}>
+              <Link2 size={16} aria-hidden="true" /> Copy link
+            </button>
+          )}
+          {hasPlot && (
             <button type="button" className={`${btn} hover:bg-muted`} onClick={clearPlot}>
               <TrashIcon /> Clear plot
             </button>
@@ -95,17 +113,88 @@ export function EditHint() {
   );
 }
 
+const CONTROL_HINTS: [string, string][] = [
+  ["Tilt and turn", "Right-drag, or Ctrl + drag"],
+  ["On a touch screen", "Two fingers: twist to turn, drag up or down to tilt"],
+  ["Keyboard (click the map first)", "Arrows pan, + and - zoom, Shift + arrows turn and tilt"],
+  ["Face north", "Click the compass"],
+];
+
 export function CameraControls() {
   const requestCamera = useStore((s) => s.requestCamera);
-  const item = "inline-flex h-9 items-center gap-2 rounded-full px-3 text-sm transition-colors hover:bg-muted";
+  const is3D = useStore((s) => s.is3D);
+  const [help, setHelp] = useState(false);
+  const seg = "relative inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-sm transition-colors";
   return (
-    <div className="pointer-events-auto glass flex items-center gap-1 rounded-full border p-1 shadow-sm">
-      <button type="button" className={item} onClick={() => requestCamera("top")}>
-        <TopViewIcon /> Top view
-      </button>
-      <button type="button" className={item} onClick={() => requestCamera("reset")}>
-        <CubeIcon /> Reset camera
-      </button>
+    <div className="pointer-events-auto relative flex flex-col items-end gap-2">
+      <AnimatePresence>
+        {help && (
+          <motion.div
+            {...rise}
+            role="dialog"
+            aria-label="Camera controls"
+            className="glass w-72 rounded-2xl border p-3 text-xs shadow-lg"
+          >
+            <ul className="space-y-1.5">
+              {CONTROL_HINTS.map(([k, v]) => (
+                <li key={k}>
+                  <p className="font-medium text-foreground">{k}</p>
+                  <p className="text-muted-foreground">{v}</p>
+                </li>
+              ))}
+            </ul>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <div className="glass flex items-center gap-1 rounded-full border p-1 shadow-sm">
+        <div role="radiogroup" aria-label="Camera view" className="flex rounded-full bg-muted p-0.5">
+          {(
+            [
+              ["3d", "3D", CubeIcon],
+              ["top", "Top", TopViewIcon],
+            ] as const
+          ).map(([k, label, Icon]) => {
+            const on = k === "3d" ? is3D : !is3D;
+            return (
+              <button
+                key={k}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                onClick={() => requestCamera(k === "3d" ? "reset" : "top")}
+                className={`${seg} ${on ? "text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+              >
+                {on && (
+                  <motion.span
+                    layoutId="camera-view"
+                    className="absolute inset-0 rounded-full bg-card shadow-sm"
+                    transition={{ duration: 0.22, ease: EASE }}
+                    aria-hidden="true"
+                  />
+                )}
+                <Icon className="relative" />
+                <span className="relative">{label}</span>
+              </button>
+            );
+          })}
+        </div>
+        <button
+          type="button"
+          onClick={() => requestCamera("reset")}
+          className="inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-sm transition-colors hover:bg-muted"
+        >
+          <Focus size={16} aria-hidden="true" /> Fit plot
+        </button>
+        <button
+          type="button"
+          onClick={() => setHelp(!help)}
+          aria-expanded={help}
+          aria-label="How to move the camera"
+          className="grid size-8 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        >
+          <Keyboard size={16} aria-hidden="true" />
+        </button>
+      </div>
     </div>
   );
 }
@@ -120,14 +209,60 @@ function Swatch({ color, opacity = 1, line = false }: { color: string; opacity?:
   );
 }
 
+const VIEWS: { id: MapView; label: string }[] = [
+  { id: "map", label: "Map" },
+  { id: "dark", label: "Dark" },
+  { id: "satellite", label: "Satellite" },
+];
+
+function ViewSwitcher() {
+  const mapView = useStore((s) => s.mapView);
+  const setMapView = useStore((s) => s.setMapView);
+  const { resolvedTheme } = useTheme();
+  // The theme is only known in the browser, so the server renders no selection and the client fills it in.
+  const mounted = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  );
+  // "auto" shows as whichever of Map or Dark the theme picked.
+  const current = !mounted ? null : mapView === "auto" ? (resolvedTheme === "dark" ? "dark" : "map") : mapView;
+  return (
+    <div role="radiogroup" aria-label="Map view" className="mb-3 grid grid-cols-3 rounded-full bg-muted p-0.5">
+      {VIEWS.map((v) => {
+        const on = current === v.id;
+        return (
+          <button
+            key={v.id}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            onClick={() => setMapView(v.id)}
+            className={`relative rounded-full px-2 py-1 text-xs transition-colors ${on ? "font-medium text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+          >
+            {on && (
+              <motion.span
+                layoutId="map-view"
+                aria-hidden="true"
+                className="absolute inset-0 rounded-full bg-card shadow-sm"
+                transition={{ duration: 0.22, ease: EASE }}
+              />
+            )}
+            <span className="relative">{v.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export function Legend() {
   const layers = useStore((s) => s.layers);
   const setLayer = useStore((s) => s.setLayer);
   const disabled = useStore((s) => s.disabledRules.length > 0);
-  const { resolvedTheme } = useTheme();
-  const t = resolvedTheme === "dark" ? THEME.dark : THEME.light;
   return (
-    <div className="pointer-events-auto glass w-56 rounded-2xl border p-3 text-xs shadow-sm">
+    <div className="pointer-events-auto glass w-60 rounded-2xl border p-3 text-xs shadow-sm">
+      <ViewSwitcher />
       <p className="mb-2 flex items-center gap-1.5 font-medium text-foreground">
         <LayersIcon /> On the map
       </p>
@@ -147,15 +282,21 @@ export function Legend() {
           <Swatch color={COLORS.road} line /> Road edge
         </li>
         <li className="flex items-center gap-2">
-          <Swatch color={t.mapped} /> Building, mapped height
+          <Swatch color="var(--bld-mapped)" /> Building, mapped height
         </li>
         <li className="flex items-center gap-2">
-          <Swatch color={t.estimated} /> Building, estimated height
+          <Swatch color="var(--bld-estimated)" /> Building, estimated height
         </li>
+        {layers.transit && (
+          <li className="flex items-center gap-2">
+            <Swatch color="#7c5cff" line /> Rail line, 500 m from a station
+          </li>
+        )}
       </ul>
       <div className="mt-3 space-y-1.5 border-t pt-2.5">
         <Toggle label="Show envelope" on={layers.envelope} onChange={(v) => setLayer("envelope", v)} />
         <Toggle label="Show neighbours" on={layers.neighbours} onChange={(v) => setLayer("neighbours", v)} />
+        <Toggle label="Show transit" on={layers.transit} onChange={(v) => setLayer("transit", v)} />
       </div>
     </div>
   );
@@ -187,8 +328,8 @@ export function BuildingTooltip({ hover }: { hover: HoverInfo | null }) {
       style={{ left: hover.x + 14, top: hover.y + 14 }}
       role="tooltip"
     >
-      <p className="font-heading text-sm font-bold">{hover.heightM ? `${Math.round(hover.heightM)} m tall` : "Height unknown"}</p>
-      <p className="text-muted-foreground">{hover.source}</p>
+      <p className="font-heading text-sm font-bold">{hover.title}</p>
+      <p className="text-muted-foreground">{hover.detail}</p>
     </div>
   );
 }

@@ -11,6 +11,7 @@ import { Checklist } from "./Checklist";
 import { FloorTable } from "./FloorTable";
 import { RulesList } from "./RulesList";
 import { Notice, fmt } from "./ui";
+import { ArButton } from "../ar/ArButton";
 import { AnimatedValue, EASE, rise } from "../motion";
 
 function EmptyState() {
@@ -201,7 +202,8 @@ function StateNotices({ shown }: { shown: OkResult | null }) {
 
 export function ResultsPanel() {
   const { result, lastGood, selectedDesign } = useFeasibility();
-  const hasPlot = useStore((s) => s.ring.length >= 3);
+  const ring = useStore((s) => s.ring);
+  const hasPlot = ring.length >= 3;
   const selectDesign = useStore((s) => s.selectDesign);
   const shown = result?.ok ? result : lastGood;
   const invalid = !!result && !result.ok;
@@ -223,14 +225,19 @@ export function ResultsPanel() {
                     Concept designs
                   </h2>
                   <div className="space-y-2">
-                    {[...shown.designs, shown.reference].map((d) => (
-                      <DesignCard
-                        key={d.id}
-                        design={d}
-                        selected={(selectedDesign?.id ?? shown.designs[0]?.id) === d.id}
-                        onSelect={() => selectDesign(d.id)}
-                      />
-                    ))}
+                    {[...shown.designs, shown.reference].map((d) => {
+                      const isSelected = (selectedDesign?.id ?? shown.designs[0]?.id) === d.id;
+                      return (
+                        <div key={d.id} className="space-y-2">
+                          <DesignCard design={d} selected={isSelected} onSelect={() => selectDesign(d.id)} />
+                          {isSelected && (
+                            <div className="flex justify-end">
+                              <ArButton design={d} plotRing={ring} envelope={shown.envelopes[d.regime]} />
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 </section>
                 <AnimatePresence mode="wait" initial={false}>

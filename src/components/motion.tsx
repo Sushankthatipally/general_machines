@@ -1,14 +1,15 @@
 "use client";
 
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 
 /** Quick, small easing shared by every panel animation. */
 export const EASE = [0.22, 1, 0.36, 1] as const;
 
-/** A number that slides in gently when its value changes. Plain text when motion is reduced. */
+/**
+ * A number that slides in gently when its value changes. The markup is the same on server and client;
+ * MotionConfig reducedMotion="user" (in Providers) turns the slide off for people who ask for less motion.
+ */
 export function AnimatedValue({ value, className }: { value: string; className?: string }) {
-  const reduce = useReducedMotion();
-  if (reduce) return <span className={className}>{value}</span>;
   return (
     <span className={`relative inline-block ${className ?? ""}`}>
       <AnimatePresence mode="popLayout" initial={false}>
