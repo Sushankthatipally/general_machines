@@ -4,6 +4,7 @@ import {
   convertToModelMessages,
   createUIMessageStreamResponse,
   isStepCount,
+  smoothStream,
   streamText,
   toUIMessageStream,
   validateUIMessages,
@@ -73,7 +74,7 @@ export async function POST(req: Request) {
   // The server reruns the engine itself, so the model only ever sees engine output.
   let context: ReturnType<typeof buildContext>;
   try {
-    context = buildContext(input, computeFeasibility(input));
+    context = buildContext(input, computeFeasibility(input), parsed.data.designId);
   } catch {
     return fail(422, "engine-failed");
   }
@@ -89,6 +90,11 @@ export async function POST(req: Request) {
     reasoning: REASONING,
     timeout: { totalMs: 25_000 },
     abortSignal: req.signal,
+    // The default handler prints the whole error, request body included. The stream's own
+    // onError below logs a one-line summary instead.
+    onError: () => {},
+    // Word by word, segmented so Thai replies stream cleanly too.
+    experimental_transform: smoothStream({ delayInMs: 12, chunking: new Intl.Segmenter(undefined, { granularity: "word" }) }),
     // Token counts only, never content, so a cut-off answer can be traced.
     onEnd: ({ finishReason, totalUsage: u }) => {
       if (finishReason === "stop" || finishReason === "tool-calls") return;

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { buildContext } from "@/lib/chat/context";
 import { citedRuleIds, fallbackAnswer, matchChip, suggestionChips } from "@/lib/chat/fallback";
 import { createRateLimiter } from "@/lib/chat/rate-limit";
-import { DEFAULT_MODEL, MAX_OUTPUT_TOKENS, REASONING, abortAsError, streamErrorCode } from "@/lib/chat/request";
+import { DEFAULT_MODEL, MAX_OUTPUT_TOKENS, REASONING, abortAsError, chatRequestSchema, streamErrorCode } from "@/lib/chat/request";
 import { changeToPartial, whatIf } from "@/lib/chat/what-if";
 import { computeFeasibility } from "@/lib/engine";
 import { systemPrompt } from "@/lib/chat/prompt";
@@ -181,6 +181,22 @@ describe("context for the model", () => {
     expect(c.permits.steps).toEqual(
       permitsFor(r, wide).map((s) => ({ title: s.title, applies: s.applies, reason: s.reason, agency: s.agency })),
     );
+  });
+
+  it("uses the design the user has selected for permits", () => {
+    const r = run(wide);
+    const other = r.designs[1];
+    const c = buildContext(wide, r, other.id);
+    if (!("permits" in c) || !c.permits) throw new Error("no permits in context");
+    expect(c.selectedDesign).toBe(other.name);
+    expect(c.permits.design).toBe(other.name);
+    expect(c.permits.steps.map((s) => s.reason)).toEqual(permitsFor(r, wide, other.id).map((s) => s.reason));
+    expect(fallbackAnswer("permits", wide, r, undefined, other.id).text).toContain(other.name);
+  });
+
+  it("accepts the selected design id in a chat request", () => {
+    const body = { messages: [{ id: "u", role: "user", parts: [{ type: "text", text: "hi" }] }], input: wide, designId: "slab" };
+    expect(chatRequestSchema.parse(body).designId).toBe("slab");
   });
 
   it("tells the model to answer permit questions from the list and include the note", () => {

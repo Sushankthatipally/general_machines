@@ -33,7 +33,7 @@ function design(d: Design) {
   };
 }
 
-export function buildContext(input: PlotInput, result: EngineResult) {
+export function buildContext(input: PlotInput, result: EngineResult, designId?: string) {
   const plot = {
     roads: input.roads.map((r) => ({ edgeIndex: r.edgeIndex, widthM: r.widthM, ...(r.roadName ? { name: r.roadName } : {}) })),
     buildingType: input.buildingType,
@@ -43,8 +43,11 @@ export function buildContext(input: PlotInput, result: EngineResult) {
   if (!result.ok) return { plot, error: result.error.message };
 
   const here = new Map(result.rules.map((r) => [r.ruleId, r]));
+  const selected = result.designs.find((d) => d.id === designId) ?? result.designs[0];
   return {
     plot: { areaSqm: result.metrics.plotAreaSqm, ...plot },
+    /** The design on the user's screen. Answer about this one unless asked about another. */
+    selectedDesign: selected?.name ?? null,
     metrics: result.metrics,
     warnings: result.warnings,
     envelopes: Object.values(result.envelopes).map((e) => ({
@@ -76,11 +79,11 @@ export function buildContext(input: PlotInput, result: EngineResult) {
     })),
     designs: result.designs.map(design),
     envelopeReference: { ...design(result.reference), note: "Fills the whole legal envelope. For comparison only, not a design." },
-    /** Typical approvals for the first design, from the permits list. */
+    /** Typical approvals for the selected design, from the permits list. */
     permits: {
-      design: result.designs[0]?.name ?? null,
+      design: selected?.name ?? null,
       note: PERMITS_NOTE,
-      steps: permitsFor(result, input).map((s) => ({ title: s.title, applies: s.applies, reason: s.reason, agency: s.agency })),
+      steps: permitsFor(result, input, selected?.id).map((s) => ({ title: s.title, applies: s.applies, reason: s.reason, agency: s.agency })),
     },
   };
 }
