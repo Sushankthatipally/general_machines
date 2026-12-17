@@ -13,16 +13,19 @@ import { useFeasibility } from "../use-feasibility";
 import { RoadEdges } from "./RoadEdges";
 import { TypePicker } from "./TypePicker";
 import { AreaUnitSwitch, LanguageSwitch } from "@/lib/i18n/LanguageSwitch";
-import { Notice, fmt } from "./ui";
+import { useI18n } from "@/lib/i18n/useI18n";
+import type { MessageKey } from "@/lib/i18n";
+import { Notice } from "./ui";
 import { AnimatedValue } from "../motion";
 
 function ThemeToggle() {
   const { resolvedTheme, setTheme } = useTheme();
+  const { t } = useI18n();
   return (
     <button
       type="button"
       onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
-      aria-label="Switch between light and dark"
+      aria-label={t("ui.themeToggle")}
       className="ml-auto grid size-9 place-items-center rounded-full border bg-card text-muted-foreground transition-colors hover:text-foreground"
     >
       <Sun size={16} className="hidden dark:block" aria-hidden="true" />
@@ -54,9 +57,13 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
 function PlotArea({ area }: { area: number }) {
   const liveArea = useStore((s) => (s.draggingCorner && s.ring.length >= 3 ? ringAreaSqm(s.ring) : null));
   const a = liveArea ?? area;
+  const { locale, unit, sqm, raiNganWah } = useI18n();
+  // The chosen unit leads; the other one follows in brackets.
+  const [main, other] =
+    unit === "thai" ? [raiNganWah(a), sqm(a)] : [sqm(a), locale === "th" ? raiNganWah(a) : `${(a / 1600).toFixed(2)} rai`];
   return (
     <p className="font-heading text-lg font-bold tabular-nums">
-      <AnimatedValue value={fmt(a)} /> sqm <span className="font-sans text-sm font-normal text-muted-foreground">({(a / 1600).toFixed(2)} rai)</span>
+      <AnimatedValue value={main} /> <span className="font-sans text-sm font-normal text-muted-foreground">({other})</span>
     </p>
   );
 }
@@ -69,20 +76,21 @@ function PlotSummary() {
   const setMode = useStore((s) => s.setMode);
   const mapCenter = useStore((s) => s.mapCenter);
   const { ring, result } = useFeasibility();
+  const { t } = useI18n();
   if (ring.length < 3) {
     return (
       <div className="space-y-3">
-        <p className="text-sm text-muted-foreground">Draw your plot on the map, try a sample plot, or find open land of the size you want.</p>
+        <p className="text-sm text-muted-foreground">{t("inputs.empty")}</p>
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
             onClick={() => setMode("drawing")}
             className="inline-flex h-9 items-center gap-2 rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
           >
-            <PenIcon /> Draw your plot
+            <PenIcon /> {t("ui.drawYourPlot")}
           </button>
           <button type="button" onClick={loadSample} className="inline-flex h-9 items-center gap-2 rounded-full border px-4 text-sm transition-colors hover:bg-muted">
-            <SparkIcon /> Try a sample plot
+            <SparkIcon /> {t("inputs.trySample")}
           </button>
         </div>
         <FindLand near={mapCenter ?? undefined} />
@@ -97,13 +105,15 @@ function PlotSummary() {
       <div>
         <PlotArea area={area} />
         <p className="text-xs text-muted-foreground">
-          {ring.length} corners, {z === "outside" ? "outside the ย.8 zone we know; checked with ย.8 rules" : "zone ย.8, high-density residential"}
-          {z === "partly" ? ", partly outside its outline" : ""}
+          {t("inputs.corners", { count: ring.length })}
+          {", "}
+          {t(z === "outside" ? "inputs.zoneOut" : "inputs.zoneIn")}
+          {z === "partly" ? t("inputs.zonePartly") : ""}
         </p>
       </div>
       {result && !result.ok && (
         <Notice tone="red" title={result.error.message}>
-          Move or redraw the corners to make a usable plot.
+          {t("inputs.fixCorners")}
         </Notice>
       )}
       <RoadEdges />
@@ -111,14 +121,14 @@ function PlotSummary() {
         <label className="flex cursor-pointer items-center gap-2 rounded-xl bg-muted/60 px-2.5 py-1.5 text-xs text-muted-foreground">
           <Building size={14} aria-hidden="true" className="shrink-0" />
           <span className="min-w-0 flex-1">
-            {n} existing {n === 1 ? "building" : "buildings"} on the plot, assumed cleared
+            {t("ui.existingBuildings", { count: n })}
           </span>
-          <span className="shrink-0 text-foreground">Show</span>
+          <span className="shrink-0 text-foreground">{t("common.show")}</span>
           <input
             type="checkbox"
             checked={showExisting}
             onChange={(e) => setLayer("existing", e.target.checked)}
-            aria-label="Show existing buildings as outlines"
+            aria-label={t("inputs.showExisting")}
             className="size-4 shrink-0 accent-[color:var(--primary)]"
           />
         </label>
@@ -128,16 +138,17 @@ function PlotSummary() {
   );
 }
 
-const ASSUMPTIONS: { key: keyof Assumptions; label: string; unit: string; def: number; step: number; min: number; max: number; scale?: number }[] = [
-  { key: "avgUnitSqm", label: "Average unit size", unit: "sqm", def: 35, step: 1, min: 20, max: 300 },
-  { key: "netToGross", label: "Sellable share of floor area", unit: "%", def: 0.75, step: 1, min: 40, max: 95, scale: 100 },
-  { key: "floorToFloorM", label: "Floor to floor height", unit: "m", def: 3.2, step: 0.1, min: 2.6, max: 6 },
+const ASSUMPTIONS: { key: keyof Assumptions; label: MessageKey; unit: string; unitTh: string; def: number; step: number; min: number; max: number; scale?: number }[] = [
+  { key: "avgUnitSqm", label: "inputs.avgUnit", unit: "sqm", unitTh: "ตร.ม.", def: 35, step: 1, min: 20, max: 300 },
+  { key: "netToGross", label: "inputs.netToGross", unit: "%", unitTh: "%", def: 0.75, step: 1, min: 40, max: 95, scale: 100 },
+  { key: "floorToFloorM", label: "inputs.floorToFloor", unit: "m", unitTh: "ม.", def: 3.2, step: 0.1, min: 2.6, max: 6 },
 ];
 
 function AssumptionsBox() {
   const [open, setOpen] = useState(false);
   const assumptions = useStore((s) => s.assumptions);
   const setAssumption = useStore((s) => s.setAssumption);
+  const { t, locale } = useI18n();
   return (
     <section aria-labelledby="step-3-h">
       <button
@@ -150,14 +161,14 @@ function AssumptionsBox() {
           3
         </span>
         <span id="step-3-h" className="flex-1">
-          Assumptions
+          {t("ui.assumptions")}
         </span>
-        <span className="text-xs font-normal text-muted-foreground">Unit size, floor height</span>
+        <span className="text-xs font-normal text-muted-foreground">{t("ui.assumptionsLead")}</span>
         <ChevronIcon className={`text-muted-foreground transition-transform ${open ? "rotate-90" : ""}`} />
       </button>
       {open && (
         <div className="mt-3 space-y-3 rounded-2xl border bg-card p-3">
-          <p className="text-xs text-muted-foreground">Used for unit count, parking and the environmental review flag.</p>
+          <p className="text-xs text-muted-foreground">{t("inputs.assumeLead")}</p>
           {ASSUMPTIONS.map((a) => {
             const scale = a.scale ?? 1;
             const v = assumptions[a.key];
@@ -165,7 +176,7 @@ function AssumptionsBox() {
             return (
               <div key={a.key} className="flex items-center justify-between gap-3">
                 <label htmlFor={id} className="text-sm">
-                  {a.label}
+                  {t(a.label)}
                 </label>
                 <div className="flex items-center gap-1.5">
                   <input
@@ -183,7 +194,7 @@ function AssumptionsBox() {
                     }}
                     className="h-8 w-20 rounded-lg border bg-background px-2 text-right tabular-nums"
                   />
-                  <span className="w-7 text-xs text-muted-foreground">{a.unit}</span>
+                  <span className="w-9 text-xs text-muted-foreground">{locale === "th" ? a.unitTh : a.unit}</span>
                 </div>
               </div>
             );
@@ -195,6 +206,7 @@ function AssumptionsBox() {
 }
 
 export function Brand() {
+  const { t } = useI18n();
   return (
     <header className="space-y-3">
       <div className="flex items-center gap-2.5">
@@ -203,7 +215,7 @@ export function Brand() {
           <p className="font-heading text-lg leading-none font-extrabold tracking-tight">
             Plotline<span className="text-primary">.</span>
           </p>
-          <p className="mt-1 text-xs text-muted-foreground">What you can build on a Bangkok plot</p>
+          <p className="mt-1 text-xs text-muted-foreground">{t("ui.tagline")}</p>
         </div>
         <ThemeToggle />
       </div>
@@ -218,12 +230,13 @@ export function Brand() {
 
 /** The inputs, as three steps: plot (with its road), building type, assumptions. Shared by the desktop panel and the mobile sheet. */
 export function PlotTab() {
+  const { t } = useI18n();
   return (
     <>
-      <Step n={1} title="Your plot">
+      <Step n={1} title={t("ui.yourPlot")}>
         <PlotSummary />
       </Step>
-      <Step n={2} title="Building type">
+      <Step n={2} title={t("ui.buildingType")}>
         <TypePicker />
       </Step>
       <AssumptionsBox />
@@ -232,11 +245,8 @@ export function PlotTab() {
 }
 
 export function Disclaimer() {
-  return (
-    <p className="mt-auto text-[11px] leading-relaxed text-muted-foreground">
-      A first look, not legal advice. Rules come from the Bangkok City Plan 2556 and national building law, each with its source.
-    </p>
-  );
+  const { t } = useI18n();
+  return <p className="mt-auto text-[11px] leading-relaxed text-muted-foreground">{t("ui.disclaimer")}</p>;
 }
 
 export function InputsPanel() {

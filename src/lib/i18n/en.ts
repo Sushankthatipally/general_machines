@@ -376,6 +376,53 @@ export const en = {
   "sheet.lower": "Lower the results",
   "sheet.sections": "Sections",
   "sheet.peekLine": "{floors} floors, {height} tall. Swipe up for details.",
+
+  // Inputs panel
+  "inputs.empty": "Draw your plot on the map, try a sample plot, or find open land of the size you want.",
+  "inputs.trySample": "Try a sample plot",
+  "inputs.corners": "{count} corners",
+  "inputs.zoneIn": "zone ย.8, high-density residential",
+  "inputs.zoneOut": "outside the ย.8 zone we know; checked with ย.8 rules",
+  "inputs.zonePartly": ", partly outside its outline",
+  "inputs.fixCorners": "Move or redraw the corners to make a usable plot.",
+  "inputs.showExisting": "Show existing buildings as outlines",
+  "inputs.assumeLead": "Used for unit count, parking and the environmental review flag.",
+  "inputs.avgUnit": "Average unit size",
+  "inputs.netToGross": "Sellable share of floor area",
+  "inputs.floorToFloor": "Floor to floor height",
+
+  // Building type picker
+  "picker.setTo": "Set to {type}, the best fit for this plot.",
+  "picker.changeAny": "Change it any time.",
+  "picker.bestFitFor": "Best fit for this plot:",
+  "picker.useThis": "Use this",
+  "picker.blocked": "Blocked",
+  "picker.trigger": "Building type: {type}. {line}",
+
+  // Road edges
+  "road.src.osm-width": "From OpenStreetMap width, plus footpaths",
+  "road.src.osm-lanes": "Estimated from lane count",
+  "road.src.road-class": "Estimated from road type",
+  "road.src.manual": "Entered by you",
+  "road.unnamed": "Unnamed road",
+  "road.widthNeeded": ", width needed",
+  "road.wide": ", {width} wide",
+  "road.done": "Done",
+  "road.widthLabel": "Road width, right-of-way including footpaths",
+  "road.widthPlaceholder": "Width",
+  "road.widthUnit": "m right-of-way, incl. footpaths",
+  "road.noMapped": "No mapped road nearby. Enter the width to apply the road rules.",
+  "road.frontage": ". Frontage {length}.",
+  "road.notRoad": "Not a road edge",
+  "road.pickEdge": "Click the plot edge that faces the road.",
+  "road.list": "Road frontage",
+  // Find land
+  "find.sizeLabel": "Land size to look for",
+  "find.placeholder": "e.g. 1,000 sqm, 1 rai, 400 sq wah",
+  "find.go": "Find",
+  "find.close": "Close the land search",
+  "find.tryLike": "Try a size like 1,000 sqm, 1 rai or 400 sq wah.",
+  "find.open": "Find open land",
 } as const satisfies Record<string, string | { one: string; other: string }>;
 
 export type MessageKey = keyof typeof en;

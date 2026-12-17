@@ -9,7 +9,7 @@ import { useStore } from "@/lib/store";
 import type { LngLat } from "@/lib/types";
 import { OpenLandResults } from "../landsearch/OpenLandResults";
 import { EASE } from "../motion";
-import { fmt } from "./ui";
+import { useI18n } from "@/lib/i18n/useI18n";
 
 /** A request made this recently still opens the search when the panel mounts late (the phone sheet's plot tab). */
 const REQUEST_FRESH_MS = 2000;
@@ -31,6 +31,7 @@ function FindLandPanel({ initial, initialText, near, onClose }: { initial: LandQ
   const [text, setText] = useState(initialText);
   const [query, setQuery] = useState<LandQuery | null>(initial);
   const [tried, setTried] = useState(false);
+  const { t } = useI18n();
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     setTried(true);
@@ -50,29 +51,29 @@ function FindLandPanel({ initial, initialText, near, onClose }: { initial: LandQ
     >
       <form onSubmit={submit} className="flex items-center gap-2">
         <label htmlFor={inputId} className="sr-only">
-          Land size to look for
+          {t("find.sizeLabel")}
         </label>
         <input
           id={inputId}
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder="e.g. 1,000 sqm, 1 rai, 400 sq wah"
+          placeholder={t("find.placeholder")}
           autoFocus
           className="h-9 min-w-0 flex-1 rounded-xl border bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-primary"
         />
         <button type="submit" className="h-9 shrink-0 rounded-full bg-primary px-3.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90">
-          Find
+          {t("find.go")}
         </button>
         <button
           type="button"
           onClick={close}
-          aria-label="Close the land search"
+          aria-label={t("find.close")}
           className="grid size-9 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
         >
           <X size={16} aria-hidden="true" />
         </button>
       </form>
-      {tried && !query && <p className="text-xs text-[color:var(--soon)]">Try a size like 1,000 sqm, 1 rai or 400 sq wah.</p>}
+      {tried && !query && <p className="text-xs text-[color:var(--soon)]">{t("find.tryLike")}</p>}
       {query && <OpenLandResults query={{ ...query, ...(near ? { near } : {}) }} />}
     </motion.div>
   );
@@ -93,6 +94,7 @@ export function FindLand({ plotAreaSqm, near }: { plotAreaSqm?: number; near?: L
     [],
   );
   const around = plotAreaSqm ? aroundArea(plotAreaSqm) : null;
+  const { t, sqm } = useI18n();
   return (
     <div>
       {!open && (
@@ -105,7 +107,7 @@ export function FindLand({ plotAreaSqm, near }: { plotAreaSqm?: number; near?: L
               : "inline-flex h-9 items-center gap-2 rounded-full border px-4 text-sm transition-colors hover:bg-muted"
           }
         >
-          <LandPlot size={around ? 13 : 15} aria-hidden="true" /> {around ? "Find other open land" : "Find open land"}
+          <LandPlot size={around ? 13 : 15} aria-hidden="true" /> {t(around ? "ui.findOpenLand" : "find.open")}
         </button>
       )}
       <AnimatePresence initial={false}>
@@ -113,7 +115,7 @@ export function FindLand({ plotAreaSqm, near }: { plotAreaSqm?: number; near?: L
           <FindLandPanel
             key="panel"
             initial={around}
-            initialText={plotAreaSqm ? `${fmt(plotAreaSqm)} sqm` : ""}
+            initialText={plotAreaSqm ? sqm(plotAreaSqm) : ""}
             near={near}
             onClose={() => setOpen(false)}
           />

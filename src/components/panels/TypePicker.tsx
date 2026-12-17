@@ -12,6 +12,8 @@ import { useFeasibility } from "../use-feasibility";
 import { MOBILE_QUERY, useMedia } from "../use-media";
 import { EASE } from "../motion";
 import { StatusPill, fmt } from "./ui";
+import { useI18n, type I18n } from "@/lib/i18n/useI18n";
+import { getLocale, translate, type Locale } from "@/lib/i18n";
 
 interface TypeOption {
   id: BuildingTypeId;
@@ -117,38 +119,48 @@ export function TypeAdvisor() {
     const best = bestFit(list, s.buildingType);
     if (!best || best.buildingType === s.buildingType) return;
     s.setBuildingType(best.buildingType);
-    const label = OPTIONS.find((o) => o.id === best.buildingType)?.label ?? best.label;
-    toast.success(`Set to ${label}, the best fit for this plot.`, { description: "Change it any time." });
+    const locale = getLocale();
+    const opt = OPTIONS.find((o) => o.id === best.buildingType);
+    const label = (opt && nameOf(opt, locale)) ?? best.label;
+    toast.success(translate(locale, "picker.setTo", { type: label }), { description: translate(locale, "picker.changeAny") });
   }, [list, setTypeResults]);
   return null;
 }
 
+/** The type's name in the language: Thai leads in Thai mode. */
+const nameOf = (o: TypeOption, locale: Locale) => (locale === "th" ? o.th : o.label);
+/** The other language's name, shown small under it. */
+const otherName = (o: TypeOption, locale: Locale) => (locale === "th" ? o.label : o.th);
+
 /** "16 floors, 212 units", "5 floors, 50 rooms" or "4 floors, 1,999 sqm". */
-function resultLine(s: UseSuggestion | undefined): string | null {
+function resultLine(s: UseSuggestion | undefined, i: I18n): string | null {
   if (!s || !s.floors) return null;
-  const size = s.count && s.countLabel ? `${fmt(s.count)} ${s.countLabel}` : `${fmt(s.floorAreaSqm)} sqm`;
-  return `${s.floors} floors, ${size}`;
+  const size =
+    s.count && s.countLabel ? i.t(s.countLabel === "rooms" ? "design.rooms" : "design.units", { count: fmt(s.count) }) : i.sqm(s.floorAreaSqm);
+  return i.locale === "th" ? `${s.floors} ชั้น ${size}` : `${s.floors} floors, ${size}`;
 }
 
 /** "Best fit for this plot: Condo, 16 floors, 212 units", with "Use this" when it is not the current type. */
 function BestFitLine({ best, current, onUse }: { best: UseSuggestion; current: BuildingTypeId; onUse: () => void }) {
-  const label = OPTIONS.find((o) => o.id === best.buildingType)?.label ?? best.label;
-  const line = resultLine(best);
+  const i = useI18n();
+  const opt = OPTIONS.find((o) => o.id === best.buildingType);
+  const label = (opt && nameOf(opt, i.locale)) ?? best.label;
+  const line = resultLine(best, i);
   if (best.buildingType === current) {
     return (
       <p className="mt-2 flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
-        <Check size={13} aria-hidden="true" className="text-[color:var(--good)]" /> The best fit for this plot.
+        <Check size={13} aria-hidden="true" className="text-[color:var(--good)]" /> {i.t("ui.bestFitNote")}
       </p>
     );
   }
   return (
     <p className="mt-2 flex items-center gap-2 px-1 text-xs text-muted-foreground">
       <span className="min-w-0 flex-1">
-        Best fit for this plot: <span className="font-medium text-foreground">{label}</span>
+        {i.t("picker.bestFitFor")} <span className="font-medium text-foreground">{label}</span>
         {line ? `, ${line}` : ""}
       </span>
       <button type="button" onClick={onUse} className="shrink-0 rounded-full bg-primary/10 px-2.5 py-1 font-medium text-primary transition-colors hover:bg-primary/15">
-        Use this
+        {i.t("picker.useThis")}
       </button>
     </p>
   );
@@ -185,9 +197,11 @@ export function TypePicker() {
   const baseId = useId();
   const listId = `${baseId}-list`;
   const optionId = (i: number) => `${baseId}-opt-${i}`;
+  const i18n = useI18n();
+  const { t, locale } = i18n;
 
   const current = OPTIONS.find((o) => o.id === buildingType) ?? OPTIONS[0];
-  const currentLine = resultLine(results?.get(current.id)) ?? current.th;
+  const currentLine = resultLine(results?.get(current.id), i18n) ?? otherName(current, locale);
 
   const openMenu = () => {
     setActive(Math.max(0, OPTIONS.findIndex((o) => o.id === buildingType)));
@@ -252,7 +266,7 @@ export function TypePicker() {
       const key = now - typed.current.at < 600 ? typed.current.key + e.key.toLowerCase() : e.key.toLowerCase();
       typed.current = { key, at: now };
       const order = [...OPTIONS.keys()].map((k) => (active + (key.length > 1 ? 0 : 1) + k) % OPTIONS.length);
-      const hit = order.find((i) => OPTIONS[i].label.toLowerCase().startsWith(key));
+      const hit = order.find((i) => nameOf(OPTIONS[i], locale).toLowerCase().startsWith(key));
       if (hit !== undefined) go(hit);
     }
   };
@@ -263,7 +277,7 @@ export function TypePicker() {
       id={listId}
       role="listbox"
       tabIndex={-1}
-      aria-label="Building type"
+      aria-label={t("ui.buildingType")}
       aria-activedescendant={optionId(active)}
       onKeyDown={onListKey}
       className="space-y-0.5 outline-none"
@@ -271,7 +285,7 @@ export function TypePicker() {
       {OPTIONS.map((o, i) => {
         const s = results?.get(o.id);
         const selected = o.id === buildingType;
-        const line = resultLine(s);
+        const line = resultLine(s, i18n);
         return (
           <li
             key={o.id}
@@ -287,21 +301,21 @@ export function TypePicker() {
             <IconTile icon={o.icon} size={mobile ? "lg" : "md"} />
             <span className="min-w-0 flex-1">
               <span className={`flex items-center gap-1.5 text-sm ${selected ? "font-semibold" : "font-medium"}`}>
-                <span className="truncate">{o.label}</span>
+                <span className="truncate">{nameOf(o, locale)}</span>
                 {selected && <Check size={15} strokeWidth={2.4} aria-hidden="true" className="shrink-0 text-primary" />}
                 {best?.buildingType === o.id && (
-                  <span className="shrink-0 rounded-full bg-primary/12 px-1.5 py-px text-[10px] font-semibold text-primary">Best fit</span>
+                  <span className="shrink-0 rounded-full bg-primary/12 px-1.5 py-px text-[10px] font-semibold text-primary">{t("ui.bestFit")}</span>
                 )}
               </span>
-              <span lang="th" className="block truncate text-[11px] leading-4 text-muted-foreground">
-                {o.th}
+              <span lang={locale === "th" ? "en" : "th"} className="block truncate text-[11px] leading-4 text-muted-foreground">
+                {otherName(o, locale)}
               </span>
               {line && <span className="block text-xs text-muted-foreground tabular-nums">{line}</span>}
               {s && !s.passes && <span className="mt-0.5 block text-xs leading-snug text-muted-foreground">{reasonOf(s)}</span>}
             </span>
             {s && (
               <span className="shrink-0 self-center">
-                <StatusPill status={s.passes ? "pass" : "fail"} label={s.passes ? "Fits" : "Blocked"} />
+                <StatusPill status={s.passes ? "pass" : "fail"} label={t(s.passes ? "ui.fits" : "picker.blocked")} />
               </span>
             )}
           </li>
@@ -318,7 +332,7 @@ export function TypePicker() {
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
-        aria-label={`Building type: ${current.label}. ${currentLine}`}
+        aria-label={t("picker.trigger", { type: nameOf(current, locale), line: currentLine })}
         onClick={() => (open ? close() : openMenu())}
         onKeyDown={onTriggerKey}
         className={`flex w-full items-center gap-3 rounded-2xl border bg-card p-2.5 text-left transition-colors hover:border-primary/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
@@ -327,7 +341,7 @@ export function TypePicker() {
       >
         <IconTile icon={current.icon} />
         <span className="min-w-0 flex-1">
-          <span className="block text-sm font-medium">{current.label}</span>
+          <span className="block text-sm font-medium">{nameOf(current, locale)}</span>
           <span className="block truncate text-xs text-muted-foreground tabular-nums">{currentLine}</span>
         </span>
         <ChevronDown
@@ -361,7 +375,7 @@ export function TypePicker() {
                   transition={{ duration: 0.22, ease: EASE }}
                 >
                   <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-muted-foreground/30" aria-hidden="true" />
-                  <p className="mb-1 px-2.5 text-sm font-semibold">Building type</p>
+                  <p className="mb-1 px-2.5 text-sm font-semibold">{t("ui.buildingType")}</p>
                   {list}
                 </motion.div>
               </div>
