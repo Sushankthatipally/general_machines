@@ -49,6 +49,8 @@ const message = z.looseObject({
 export const chatRequestSchema = z.object({
   messages: z.array(message).min(1).max(200),
   input: plotInputSchema,
+  /** The design the user has selected, so answers are about the one on screen. */
+  designId: z.string().max(60).optional(),
 });
 
 export type ChatRequest = z.infer<typeof chatRequestSchema>;

@@ -1,10 +1,25 @@
 "use client";
 
 import { useChat } from "@ai-sdk/react";
-import { MessageCircle, SendHorizontal, X } from "lucide-react";
+import {
+  ArrowUpToLine,
+  Building2,
+  Check,
+  ChevronRight,
+  Copy,
+  FileCheck2,
+  Layers,
+  MessageCircle,
+  Route,
+  SendHorizontal,
+  TriangleAlert,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
-import { fallbackAnswer, matchChip, suggestionChips, type ChipId } from "@/lib/chat/fallback";
+import { toast } from "sonner";
+import { fallbackAnswer, matchChip, suggestionChips, type Chip, type ChipId } from "@/lib/chat/fallback";
 import { MAX_INPUT_CHARS } from "@/lib/chat/request";
 import type { ChatMessage } from "@/lib/chat/tools";
 import { changeToPartial, type InputChange } from "@/lib/chat/what-if";
@@ -15,13 +30,27 @@ import { SHEET_PEEK_PX } from "../MobileSheet";
 import { EASE } from "../motion";
 import { useFeasibility } from "../use-feasibility";
 import { MOBILE_QUERY, useMedia } from "../use-media";
+import { AssistantAvatar } from "./Avatar";
 import { ChatText } from "./ChatText";
 
 const NOT_ADVICE = "Explains the rules this tool applies. Not legal advice or approval.";
-const NO_AI = "AI is unavailable right now. The suggestions still work, answered straight from the engine.";
+
+const CHIP_ICON: Record<ChipId, LucideIcon> = {
+  "why-height": ArrowUpToLine,
+  "floor-area": Layers,
+  "road-what-if": Route,
+  "more-units": Building2,
+  permits: FileCheck2,
+};
 
 let localId = 0;
 const nextId = () => `local-${++localId}`;
+
+const textOf = (m: ChatMessage) =>
+  m.parts
+    .map((p) => (p.type === "text" ? p.text : ""))
+    .join("")
+    .trim();
 
 /** Chat about the current result. Shown only when NEXT_PUBLIC_CHAT is "1". */
 export function ChatDock() {
@@ -34,43 +63,52 @@ function Dock() {
   const [text, setText] = useState("");
   const [aiOff, setAiOff] = useState(false);
   const mobile = useMedia(MOBILE_QUERY);
-  const { input } = useFeasibility();
-  // The plot as it was when the last question was sent, for the code answer if the AI fails.
-  const askedWith = useRef<PlotInput | null>(null);
+  const { input, selectedDesign } = useFeasibility();
+  const designId = selectedDesign?.id;
+  // What the last question was sent with, for the code answer if the AI fails.
+  const asked = useRef<{ input: PlotInput; chip?: ChipId; designId?: string } | null>(null);
   const { messages, setMessages, sendMessage, status } = useChat<ChatMessage>({
-    // Any failure (no key, quota, rate limit, network) switches this session to code answers.
+    // Any failure (no key, quota, rate limit, timeout, network) switches this session to code answers.
     onError: () => {
       setAiOff(true);
-      const plot = askedWith.current;
-      if (!plot) return;
+      const a = asked.current;
+      if (!a) return;
       setMessages((all) => {
-        const lastUser = [...all].reverse().find((m) => m.role === "user");
-        const q = lastUser?.parts.find((p) => p.type === "text")?.text ?? "";
-        return [...all, localAnswer(q, plot)];
+        // A half-streamed AI answer is replaced by the full code answer.
+        const kept = all.at(-1)?.role === "assistant" ? all.slice(0, -1) : all;
+        const lastUser = [...kept].reverse().find((m) => m.role === "user");
+        return [...kept, localAnswer(lastUser ? textOf(lastUser) : "", a.input, a.chip, a.designId)];
       });
     },
   });
   const busy = status === "submitted" || status === "streaming";
-  const endRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const pinned = useRef(true);
 
+  // Follow the answer as it streams, unless the reader has scrolled up.
   useEffect(() => {
-    endRef.current?.scrollIntoView({ block: "end" });
-  }, [messages, open]);
+    const el = scrollRef.current;
+    if (el && pinned.current) el.scrollTop = el.scrollHeight;
+  }, [messages, status, open]);
 
   function ask(question: string, chip?: ChipId) {
     const q = question.trim();
     if (!q || !input || busy) return;
+    pinned.current = true;
     if (aiOff) {
       const user: ChatMessage = { id: nextId(), role: "user", parts: [{ type: "text", text: q }] };
-      setMessages([...messages, user, localAnswer(q, input, chip)]);
+      setMessages([...messages, user, localAnswer(q, input, chip, designId)]);
     } else {
-      askedWith.current = input;
-      void sendMessage({ text: q }, { body: { input } });
+      asked.current = { input, chip, designId };
+      void sendMessage({ text: q }, { body: { input, designId } });
     }
     setText("");
   }
 
-  // Reduced motion is handled app-wide by MotionConfig: movement is dropped, fades stay.
+  // Dots sit where the answer will appear, so nothing jumps when the first words arrive.
+  const waiting = busy && messages.at(-1)?.role === "user";
+  const chips = input ? suggestionChips(input) : [];
+
   return (
     <AnimatePresence initial={false} mode="wait">
       {!open ? (
@@ -85,9 +123,11 @@ function Dock() {
           // Phones: on the left above the camera row (46 px tall, 12 px above the collapsed
           // results sheet), since the map controls fill the right. Under the sheet when it opens.
           style={mobile ? { bottom: SHEET_PEEK_PX + 12 + 46 + 8 } : undefined}
-          className={`fixed ${mobile ? "left-3 z-20" : "right-4 bottom-4 z-30"} flex items-center gap-2 rounded-full bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground shadow-lg hover:brightness-110 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none`}
+          className={`fixed ${mobile ? "left-3 z-20" : "right-4 bottom-4 z-30"} flex items-center gap-2 rounded-full bg-primary py-2 pr-4 pl-2 text-sm font-medium text-primary-foreground shadow-lg shadow-primary/25 transition-[filter] hover:brightness-110 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none`}
         >
-          <MessageCircle className="size-4" aria-hidden />
+          <span className="grid size-7 place-items-center rounded-full bg-primary-foreground/15">
+            <MessageCircle className="size-4" aria-hidden />
+          </span>
           Ask about this plot
         </motion.button>
       ) : (
@@ -99,63 +139,86 @@ function Dock() {
           exit={{ opacity: 0, y: 12, scale: 0.98 }}
           transition={{ duration: 0.2, ease: EASE }}
           style={{ transformOrigin: "bottom right" }}
-          // Phones: a full-height sheet over the map and the results sheet.
+          // Phones: a full-height sheet over the map and the results sheet. Desktop: a fixed
+          // height, so the panel does not grow while an answer streams in.
           className={
             mobile
               ? "fixed inset-0 z-40 flex flex-col overflow-hidden bg-card pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
-              : "fixed right-4 bottom-4 z-30 flex max-h-[min(640px,80vh)] w-[min(400px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border bg-card shadow-2xl"
+              : "fixed right-4 bottom-4 z-30 flex h-[min(640px,calc(100vh-2rem))] w-[min(420px,calc(100vw-2rem))] flex-col overflow-hidden rounded-3xl border bg-card shadow-2xl shadow-black/10"
           }
         >
-          <header className="flex items-center justify-between border-b px-4 py-2.5">
-            <p className="text-sm font-semibold">Ask about this plot</p>
+          <header className="flex items-center gap-3 border-b px-4 py-3">
+            <AssistantAvatar size={32} />
+            <div className="min-w-0 flex-1">
+              <p className="font-heading text-[15px] leading-tight font-bold tracking-tight">Ask about this plot</p>
+              <p className="truncate text-xs text-muted-foreground">
+                {selectedDesign ? `About ${selectedDesign.name}` : "Draw a plot to start"}
+              </p>
+            </div>
             <button
               type="button"
               onClick={() => setOpen(false)}
               aria-label="Close chat"
-              className="rounded-full p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+              className="grid size-8 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
               <X className="size-4" aria-hidden />
             </button>
           </header>
 
-          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3 text-sm" aria-live="polite">
-            {!input && <p className="text-muted-foreground">Draw a plot first. Then ask why a limit applies, or what changes if the road were wider.</p>}
-            {input && messages.length === 0 && (
-              <p className="text-muted-foreground">Ask about the rules and numbers for this plot. Answers cite the rule they come from.</p>
+          <div
+            ref={scrollRef}
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+            }}
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 text-sm"
+            aria-live="polite"
+          >
+            {!input ? (
+              <Empty>Draw your plot first. Then ask why a limit applies, what a wider road would change, or which permits you need.</Empty>
+            ) : messages.length === 0 ? (
+              <div className="space-y-4">
+                <Empty>Ask why a limit applies, what a wider road would change, or which permits you need. Every answer cites the rule it comes from.</Empty>
+                <div className="space-y-2">
+                  {chips.map((c) => (
+                    <ChipCard key={c.id} chip={c} disabled={busy} onPick={() => ask(c.label, c.id)} />
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-5">
+                {messages.map((m, i) => (
+                  <motion.div key={m.id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18, ease: EASE }}>
+                    <Message message={m} input={input} streaming={busy && i === messages.length - 1} />
+                  </motion.div>
+                ))}
+                {waiting && <Typing />}
+              </div>
             )}
-            {messages.map((m) => (
-              <motion.div
-                key={m.id}
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.18, ease: EASE }}
-              >
-                <Message message={m} input={input} />
-              </motion.div>
-            ))}
-            {busy && <p className="text-muted-foreground">Thinking...</p>}
-            {aiOff && <p className="rounded-xl bg-muted px-3 py-2 text-xs text-muted-foreground">{NO_AI}</p>}
-            <div ref={endRef} />
           </div>
 
-          {input && (
-            <div className="flex flex-wrap gap-1.5 border-t px-4 pt-2.5">
-              {suggestionChips(input).map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  disabled={busy}
-                  onClick={() => ask(c.label, c.id)}
-                  className="rounded-full border bg-background px-2.5 py-1 text-xs hover:bg-muted disabled:opacity-50"
-                >
-                  {c.label}
-                </button>
-              ))}
+          {input && messages.length > 0 && (
+            <div className="flex gap-1.5 overflow-x-auto border-t px-4 pt-2.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {chips.map((c) => {
+                const Icon = CHIP_ICON[c.id];
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => ask(c.label, c.id)}
+                    className="flex shrink-0 items-center gap-1.5 rounded-full border bg-background px-2.5 py-1 text-xs whitespace-nowrap transition-colors hover:border-primary/40 hover:bg-primary/5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50"
+                  >
+                    <Icon className="size-3.5 text-primary" aria-hidden />
+                    {c.label}
+                  </button>
+                );
+              })}
             </div>
           )}
 
           <form
-            className="flex items-center gap-2 px-4 py-2.5"
+            className="flex items-center gap-2 px-4 py-3"
             onSubmit={(e) => {
               e.preventDefault();
               ask(text);
@@ -170,67 +233,148 @@ function Dock() {
               onChange={(e) => setText(e.target.value)}
               maxLength={MAX_INPUT_CHARS}
               disabled={!input}
-              placeholder={input ? "Why can't I build higher?" : "Draw a plot first"}
-              className="min-w-0 flex-1 rounded-full border bg-background px-3 py-1.5 text-sm outline-none max-md:text-base focus-visible:ring-2 focus-visible:ring-ring"
+              placeholder={!input ? "Draw a plot first" : aiOff ? "AI is busy. Pick a question above." : "Ask about this plot"}
+              className="min-w-0 flex-1 rounded-full border bg-background px-4 py-2 text-sm outline-none transition-shadow placeholder:text-muted-foreground focus-visible:border-primary/50 focus-visible:ring-2 focus-visible:ring-ring/30 max-md:text-base"
             />
             <button
               type="submit"
               disabled={!input || busy || !text.trim()}
               aria-label="Send"
-              className="rounded-full bg-primary p-2 text-primary-foreground disabled:opacity-40"
+              className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground transition-[filter,opacity] hover:brightness-110 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none disabled:opacity-40"
             >
               <SendHorizontal className="size-4" aria-hidden />
             </button>
           </form>
-          <p className="border-t bg-muted/60 px-4 py-1.5 text-[11px] text-muted-foreground">{NOT_ADVICE}</p>
+          <p className="border-t bg-muted/50 px-4 py-1.5 text-[11px] text-muted-foreground">{NOT_ADVICE}</p>
         </motion.section>
       )}
     </AnimatePresence>
   );
 }
 
+function Empty({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="flex gap-3">
+      <AssistantAvatar size={28} />
+      <p className="pt-1 leading-relaxed text-muted-foreground">{children}</p>
+    </div>
+  );
+}
+
+function ChipCard({ chip, disabled, onPick }: { chip: Chip; disabled: boolean; onPick: () => void }) {
+  const Icon = CHIP_ICON[chip.id];
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onPick}
+      className="group flex w-full items-center gap-3 rounded-2xl border bg-background px-3 py-2.5 text-left transition-[border-color,background-color,transform] hover:-translate-y-px hover:border-primary/40 hover:bg-primary/5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50"
+    >
+      <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+        <Icon className="size-4" aria-hidden />
+      </span>
+      <span className="min-w-0 flex-1 font-medium">{chip.label}</span>
+      <ChevronRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" aria-hidden />
+    </button>
+  );
+}
+
+/** Three dots and a status line while the answer is on its way. */
+function Typing({ label = "Reading the rules for this plot..." }: { label?: string }) {
+  return (
+    <div className="flex gap-3" role="status">
+      <AssistantAvatar size={28} />
+      <div className="flex items-center gap-2.5 pt-1.5 text-muted-foreground">
+        <span className="flex gap-1" aria-hidden>
+          {[0, 1, 2].map((i) => (
+            <motion.span
+              key={i}
+              className="size-1.5 rounded-full bg-primary"
+              animate={{ opacity: [0.25, 1, 0.25], y: [0, -3, 0] }}
+              transition={{ duration: 1, repeat: Infinity, delay: i * 0.15, ease: "easeInOut" }}
+            />
+          ))}
+        </span>
+        <span className="text-xs">{label}</span>
+      </div>
+    </div>
+  );
+}
+
 /** A reply written by code from the engine result, for when the AI is unavailable. */
-function localAnswer(question: string, input: PlotInput, chip?: ChipId): ChatMessage {
+function localAnswer(question: string, input: PlotInput, chip?: ChipId, designId?: string): ChatMessage {
   const id = chip ?? matchChip(question);
-  const parts: ChatMessage["parts"] = [];
+  const parts: ChatMessage["parts"] = [{ type: "data-fallback", data: { reason: "busy" } }];
   if (!id) {
-    parts.push({ type: "text", text: "Without the AI I can only answer the suggestions below." });
+    parts.push({ type: "text", text: "Without the AI I can only answer the suggested questions. Pick one below." });
   } else {
-    const a = fallbackAnswer(id, input, computeFeasibility(input), question);
+    const a = fallbackAnswer(id, input, computeFeasibility(input), question, designId);
     parts.push({ type: "text", text: a.text });
     if (a.proposal) parts.push({ type: "data-proposal", data: a.proposal });
   }
   return { id: nextId(), role: "assistant", parts };
 }
 
-function Message({ message, input }: { message: ChatMessage; input: PlotInput | null }) {
+function Message({ message, input, streaming }: { message: ChatMessage; input: PlotInput | null; streaming: boolean }) {
   if (message.role === "user") {
-    const t = message.parts.map((p) => (p.type === "text" ? p.text : "")).join("");
-    return <p className="ml-8 rounded-2xl bg-accent px-3 py-2 text-accent-foreground">{t}</p>;
+    return (
+      <div className="flex justify-end">
+        <p className="max-w-[85%] rounded-2xl rounded-br-md bg-primary px-3.5 py-2 text-primary-foreground">{textOf(message)}</p>
+      </div>
+    );
   }
+  const text = textOf(message);
+  const fallback = message.parts.some((p) => p.type === "data-fallback");
+  const runningTool = message.parts.some(
+    (p) => p.type === "tool-what_if" && p.state !== "output-available" && p.state !== "output-error",
+  );
   return (
-    <div className="mr-4 space-y-2">
-      {message.parts.map((p, i) => {
-        switch (p.type) {
-          case "text":
-            return <ChatText key={i} text={p.text} />;
-          case "data-proposal":
-            return <Apply key={i} change={p.data} input={input} />;
-          case "tool-what_if":
-            return p.state === "output-available" || p.state === "output-error" ? null : (
-              <p key={i} className="text-xs text-muted-foreground">
-                Rerunning the engine...
-              </p>
-            );
-          case "tool-propose_inputs":
-            return p.state === "output-available" ? (
-              <Apply key={i} change={p.output.change} reason={p.output.reason} input={input} />
-            ) : null;
-          default:
-            return null;
-        }
-      })}
+    <div className="flex gap-3">
+      <AssistantAvatar size={28} />
+      <div className="min-w-0 flex-1 space-y-2 pt-0.5">
+        {fallback && (
+          <p className="inline-flex items-center gap-1.5 rounded-full border border-soon/50 bg-soon/10 px-2.5 py-0.5 text-[11px] font-medium text-[color:oklch(0.5_0.13_65)] dark:text-[color:var(--soon)]">
+            <TriangleAlert className="size-3" aria-hidden />
+            AI busy, answered from the rules
+          </p>
+        )}
+        {message.parts.map((p, i) => {
+          switch (p.type) {
+            case "text":
+              return <ChatText key={i} text={p.text} />;
+            case "data-proposal":
+              return <Apply key={i} change={p.data} input={input} />;
+            case "tool-propose_inputs":
+              return p.state === "output-available" ? <Apply key={i} change={p.output.change} reason={p.output.reason} input={input} /> : null;
+            default:
+              return null;
+          }
+        })}
+        {streaming && runningTool && !text && <Typing label="Rerunning the engine with your change..." />}
+        {streaming && !text && !runningTool && <Typing />}
+        {!streaming && text && <CopyButton text={text} />}
+      </div>
     </div>
+  );
+}
+
+function CopyButton({ text }: { text: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={async () => {
+        await navigator.clipboard.writeText(text);
+        setDone(true);
+        toast("Answer copied");
+        setTimeout(() => setDone(false), 1500);
+      }}
+      aria-label="Copy answer"
+      className="-ml-1.5 inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+    >
+      {done ? <Check className="size-3" aria-hidden /> : <Copy className="size-3" aria-hidden />}
+      {done ? "Copied" : "Copy"}
+    </button>
   );
 }
 
@@ -246,8 +390,8 @@ function Apply({ change, reason, input }: { change: InputChange; reason?: string
     .join(", ");
   if (!label) return null;
   return (
-    <div className="flex items-center justify-between gap-2 rounded-xl border bg-background px-3 py-2 text-xs">
-      <span>
+    <div className="flex items-center justify-between gap-3 rounded-2xl border border-primary/25 bg-primary/5 px-3 py-2 text-xs">
+      <span className="min-w-0">
         <span className="font-medium">Try {label}</span>
         {reason && <span className="block text-muted-foreground">{reason}</span>}
       </span>
@@ -259,7 +403,7 @@ function Apply({ change, reason, input }: { change: InputChange; reason?: string
           applyInputs(changeToPartial(input, change));
           setDone(true);
         }}
-        className="shrink-0 rounded-full bg-primary px-3 py-1 font-medium text-primary-foreground disabled:opacity-50"
+        className="shrink-0 rounded-full bg-primary px-3 py-1 font-medium text-primary-foreground transition-[filter] hover:brightness-110 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50"
       >
         {done ? "Applied" : "Apply"}
       </button>

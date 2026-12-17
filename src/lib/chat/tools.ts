@@ -26,5 +26,8 @@ export function chatTools(input: PlotInput) {
 }
 
 export type ChatTools = InferUITools<ReturnType<typeof chatTools>>;
-/** Chat message type: the model's tool parts plus a proposal part written by the fallback answers. */
-export type ChatMessage = UIMessage<never, { proposal: InputChange }, ChatTools>;
+/**
+ * Chat message type: the model's tool parts, plus parts written by the code answers:
+ * a proposal to apply, and a marker that the answer came from the rules, not the AI.
+ */
+export type ChatMessage = UIMessage<never, { proposal: InputChange; fallback: { reason: "busy" } }, ChatTools>;
