@@ -16,6 +16,7 @@ import { renderFacts } from "@/lib/render/facts";
 import type { RenderSource } from "@/lib/render/request";
 import { encodeInput } from "@/lib/share";
 import { useStore } from "@/lib/store";
+import { useFeasibility } from "../use-feasibility";
 import type { Design, PlotInput } from "@/lib/types";
 
 const StreetView = dynamic(() => import("../street/StreetView").then((m) => m.StreetView), {
@@ -85,8 +86,14 @@ function streetCaptureMessage(error: unknown): string {
  * "Real-life view": the design drawn into Google Street View from the road in front of the plot,
  * plus an AI render that makes the design real inside the view the user picks.
  */
-export function RenderButton({ design, input, className }: Props) {
+export function RenderButton({ design: picked, input, className }: Props) {
   const [open, setOpen] = useState(false);
+  // The legal-limit reference is a massing, not a building: the real-life view shows the last real
+  // design the user picked (or the first design) instead.
+  const { result, lastGood } = useFeasibility();
+  const realDesignId = useStore((s) => s.realDesignId);
+  const shown = result?.ok ? result : lastGood;
+  const design = picked.isReference ? (shown?.designs.find((d) => d.id === realDesignId) ?? shown?.designs[0] ?? picked) : picked;
   const disabled = !input || design.floors.length === 0;
   return (
     <>

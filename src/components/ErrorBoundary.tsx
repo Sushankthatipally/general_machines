@@ -1,8 +1,8 @@
 "use client";
 
-import { Component, type ReactNode } from "react";
+import { Component, type ErrorInfo, type ReactNode } from "react";
 import { reloadOnChunkError } from "@/lib/pwa";
-import { RotateCcw, TriangleExclamationPoint } from "lucide-react";
+import { RefreshCw, RotateCcw, TriangleExclamationPoint } from "lucide-react";
 import { useStore } from "@/lib/store";
 
 interface State {
@@ -11,7 +11,8 @@ interface State {
 
 /**
  * Last line of defence for the map and panels: a friendly card with a way out instead of the
- * framework error page. Resetting clears the plot and the share link that may have caused it.
+ * framework error page. Reload (first) keeps the plot in the link, so a crash never loses it;
+ * Reset clears the plot and the share link, for when the plot itself is what breaks.
  */
 export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
   state: State = { error: null };
@@ -20,11 +21,15 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
     return { error };
   }
 
-  componentDidCatch(error: Error) {
+  componentDidCatch(error: Error, info: ErrorInfo) {
     // A new deploy can leave this tab asking for code chunks that no longer exist: reload once instead.
     if (reloadOnChunkError(error)) return;
-    console.error("Plotline hit an error", error);
+    console.error("Plotline hit an error", error, info.componentStack);
   }
+
+  reload = () => {
+    window.location.reload();
+  };
 
   reset = () => {
     useStore.getState().clearPlot();
@@ -45,15 +50,24 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
           </span>
           <p className="mt-3 font-heading text-xl font-extrabold tracking-tight">Something went wrong</p>
           <p className="mt-1 text-sm text-muted-foreground">
-            This plot could not be shown. Reset it and draw again, or try the sample plot.
+            Reload to try again; your plot stays in the link. If it keeps happening, reset the plot and draw again.
           </p>
-          <button
-            type="button"
-            onClick={this.reset}
-            className="mt-4 inline-flex h-9 items-center gap-2 rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-          >
-            <RotateCcw size={16} aria-hidden="true" /> Reset plot
-          </button>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={this.reload}
+              className="inline-flex h-9 items-center gap-2 rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+            >
+              <RefreshCw size={16} aria-hidden="true" /> Reload
+            </button>
+            <button
+              type="button"
+              onClick={this.reset}
+              className="inline-flex h-9 items-center gap-2 rounded-full border px-4 text-sm font-medium transition-colors hover:bg-muted"
+            >
+              <RotateCcw size={16} aria-hidden="true" /> Reset plot
+            </button>
+          </div>
         </div>
       </div>
     );
