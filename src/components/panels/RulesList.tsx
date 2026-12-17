@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowUpToLine, Car, ClipboardCheck, Frame, LandPlot, Layers, Trees, type LucideIcon } from "lucide-react";
 import { useStore } from "@/lib/store";
@@ -47,8 +47,27 @@ export function shortSource(source: RuleSource): string {
   return label.length > 34 ? `${label.slice(0, 32).trimEnd()}...` : label;
 }
 
+/** How long a "show this rule" request still counts for a list that mounts after it. */
+const REQUEST_FRESH_MS = 2000;
+
 function RuleRow({ record, res, designLimit }: { record: RuleRecord; res?: RuleResult; designLimit?: string }) {
-  const [open, setOpen] = useState(false);
+  // Asked for just now (the phone sheet mounts the list after the request), so start open.
+  const [askedOnMount] = useState(() => {
+    const r = useStore.getState().ruleRequest;
+    return r?.id === record.id && Date.now() - r.at < REQUEST_FRESH_MS;
+  });
+  const [open, setOpen] = useState(askedOnMount);
+  const rowRef = useRef<HTMLLIElement>(null);
+  // Opened and scrolled into view when another panel asks to show this rule.
+  useEffect(() => {
+    const reveal = () => setTimeout(() => rowRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 250);
+    if (askedOnMount) reveal();
+    return useStore.subscribe((s, prev) => {
+      if (s.ruleRequest?.id !== record.id || s.ruleRequest === prev.ruleRequest) return;
+      setOpen(true);
+      reveal();
+    });
+  }, [record.id, askedOnMount]);
   const disabled = useStore((s) => s.disabledRules.includes(record.id));
   const toggleRule = useStore((s) => s.toggleRule);
   const status = disabled ? "ignored" : (res?.status ?? "info");
@@ -78,7 +97,7 @@ function RuleRow({ record, res, designLimit }: { record: RuleRecord; res?: RuleR
   ].filter((x): x is string => !!x);
 
   return (
-    <li id={`rule-${record.id}`} className={`scroll-mt-4 ${ignored ? "opacity-60" : ""}`}>
+    <li ref={rowRef} id={`rule-${record.id}`} className={`scroll-mt-4 ${ignored ? "opacity-60" : ""}`}>
       <div className="flex items-center gap-2 px-3 py-2.5">
         <button
           type="button"
@@ -199,6 +218,13 @@ function Group({ title, records, byId, limits }: GroupProps) {
 
 export function RulesList({ result }: { result: OkResult }) {
   const [open, setOpen] = useState(true);
+  useEffect(
+    () =>
+      useStore.subscribe((s, prev) => {
+        if (s.ruleRequest && s.ruleRequest !== prev.ruleRequest) setOpen(true);
+      }),
+    [],
+  );
   const buildingType = useStore((s) => s.buildingType);
   const { selectedDesign } = useFeasibility();
   const byId = new Map(result.rules.map((r) => [r.ruleId, r]));
