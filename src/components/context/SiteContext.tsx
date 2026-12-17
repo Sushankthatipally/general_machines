@@ -10,6 +10,8 @@ import { useFeasibility } from "../use-feasibility";
 import { ChevronIcon, ExternalIcon } from "../icons";
 import { EASE, rise } from "../motion";
 import { Notice } from "../panels/ui";
+import { useI18n } from "@/lib/i18n/useI18n";
+import type { MessageKey } from "@/lib/i18n";
 
 const ICON: Record<CategoryId, LucideIcon> = {
   station: TrainFront,
@@ -21,7 +23,6 @@ const ICON: Record<CategoryId, LucideIcon> = {
 };
 
 const THAI = /[\u0e00-\u0e7f]/;
-const km = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`);
 
 type State = { status: "idle" } | { status: "loading"; key: string } | { status: "ready"; key: string; data: LoadedContext } | { status: "error"; key: string };
 
@@ -51,46 +52,53 @@ function useSiteContext(key: string | null) {
 }
 
 function Name({ place }: { place: Place }) {
+  const { locale } = useI18n();
+  // In Thai, lead with the Thai name when the map has one.
+  const main = locale === "th" && place.nameTh ? place.nameTh : place.name;
+  const other = main === place.name ? place.nameTh : place.name;
   return (
-    <span lang={THAI.test(place.name) ? "th" : undefined} className="block truncate text-sm" title={place.nameTh ? `${place.name} (${place.nameTh})` : place.name}>
-      {place.name}
+    <span lang={THAI.test(main) ? "th" : undefined} className="block truncate text-sm" title={other ? `${main} (${other})` : main}>
+      {main}
     </span>
   );
 }
 
 function Walk({ place }: { place: Place }) {
+  const { t, distance, minutes } = useI18n();
   const est = place.method === "estimate";
   return (
     <span
       className="shrink-0 text-right tabular-nums"
-      title={est ? `Estimate: straight line x ${DETOUR}, ${km(place.walkM)}` : `Along roads, ${km(place.walkM)}`}
+      title={est ? t("context.walkEstimate", { detour: DETOUR, dist: distance(place.walkM) }) : t("context.walkRoads", { dist: distance(place.walkM) })}
     >
       <span className="block text-sm font-medium">
         {est && <span className="text-muted-foreground">~</span>}
-        {place.walkMin} min
+        {minutes(place.walkMin)}
       </span>
-      <span className="block text-[11px] text-muted-foreground">{km(place.walkM)}</span>
+      <span className="block text-[11px] text-muted-foreground">{distance(place.walkM)}</span>
     </span>
   );
 }
 
 function Category({ c, radiusM }: { c: CategorySummary; radiusM: number }) {
+  const { t, distance } = useI18n();
   const Icon = ICON[c.id];
+  const label = t(`context.cat.${c.id}` as MessageKey);
   return (
     <li className="p-3">
       <div className="flex items-center gap-2.5">
         <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-full bg-primary/10 text-primary">
           <Icon size={15} />
         </span>
-        <span className="min-w-0 flex-1 text-sm font-semibold">{c.label}</span>
+        <span className="min-w-0 flex-1 text-sm font-semibold">{label}</span>
         <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground">
-          {c.count} within {km(radiusM)}
+          {t("context.within", { count: c.count, dist: distance(radiusM) })}
         </span>
       </div>
       {c.nearest.length === 0 ? (
-        <p className="mt-1.5 pl-9.5 text-xs text-muted-foreground">None within {km(radiusM)}.</p>
+        <p className="mt-1.5 pl-9.5 text-xs text-muted-foreground">{t("context.noneWithin", { dist: distance(radiusM) })}</p>
       ) : (
-        <ol className="mt-1.5 space-y-1.5 pl-9.5" aria-label={`Nearest ${c.label.toLowerCase()}`}>
+        <ol className="mt-1.5 space-y-1.5 pl-9.5" aria-label={t("context.nearest", { what: label.toLowerCase() })}>
           {c.nearest.map((p) => (
             <li key={p.id} className="flex items-start justify-between gap-3">
               <span className="min-w-0">
@@ -112,24 +120,26 @@ function Category({ c, radiusM }: { c: CategorySummary; radiusM: number }) {
 }
 
 function Flood({ f, radiusM }: { f: FloodSummary; radiusM: number }) {
+  const { t, distance } = useI18n();
   let headline: string;
-  if (!f.covered) headline = "The flood map extract does not cover this plot.";
-  else if (f.nearestM === null) headline = `No flagged cell within ${km(f.searchedM)}.`;
-  else headline = `Nearest flagged cell: ${km(f.nearestM)}${f.cellsWithin > 0 ? `, ${f.cellsWithin} within ${km(radiusM)}` : ""}.`;
+  if (!f.covered) headline = t("context.floodNoCover");
+  else if (f.nearestM === null) headline = t("context.floodNone", { dist: distance(f.searchedM) });
+  else if (f.cellsWithin > 0) headline = t("context.floodNearestCount", { dist: distance(f.nearestM), count: f.cellsWithin, radius: distance(radiusM) });
+  else headline = t("context.floodNearest", { dist: distance(f.nearestM) });
   return (
     <li className="p-3">
       <div className="flex items-center gap-2.5">
         <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-full bg-primary/10 text-primary">
           <Droplets size={15} />
         </span>
-        <span className="min-w-0 flex-1 text-sm font-semibold">Flooding, {f.observed}</span>
+        <span className="min-w-0 flex-1 text-sm font-semibold">{t("context.floodTitle", { observed: f.observed })}</span>
       </div>
       <div className="mt-1.5 pl-9.5">
         <p className="text-sm">{headline}</p>
         <p className="mt-0.5 text-xs text-muted-foreground">
-          Satellite radar map of likely standing water after one heavy rain. Not a flood risk rating, and less reliable over dense city.{" "}
+          {t("context.floodNote")}{" "}
           <a href={f.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 underline decoration-border underline-offset-2 hover:text-foreground">
-            Source
+            {t("common.source")}
             <ExternalIcon width={11} height={11} />
           </a>
         </p>
@@ -139,6 +149,7 @@ function Flood({ f, radiusM }: { f: FloodSummary; radiusM: number }) {
 }
 
 function ShowOnMap({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
+  const { t } = useI18n();
   return (
     <button
       type="button"
@@ -148,7 +159,7 @@ function ShowOnMap({ on, onChange }: { on: boolean; onChange: (v: boolean) => vo
       className="inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-medium hover:bg-muted"
     >
       <MapPin size={13} aria-hidden="true" className={on ? "text-primary" : "text-muted-foreground"} />
-      Show on map
+      {t("context.showOnMap")}
       <span aria-hidden="true" className={`relative h-4 w-7 rounded-full transition-colors ${on ? "bg-primary" : "bg-muted-foreground/30"}`}>
         <motion.span
           className="absolute top-0.5 size-3 rounded-full bg-white shadow-sm"
@@ -168,6 +179,7 @@ export interface SiteContextProps {
 /** Nearby stations, amenities and flood record for the plot, with walk times and sources. */
 export function SiteContextList({ onShowOnMap }: SiteContextProps) {
   const { ring } = useFeasibility();
+  const { t, distance } = useI18n();
   const key = useMemo(() => {
     if (ring.length < 3) return null;
     const c = ringCentroid(ring);
@@ -185,12 +197,12 @@ export function SiteContextList({ onShowOnMap }: SiteContextProps) {
     return () => emit(null);
   }, [onMap, fc]);
 
-  if (state.status === "idle") return <p className="text-sm text-muted-foreground">Draw a plot to see what is nearby.</p>;
+  if (state.status === "idle") return <p className="text-sm text-muted-foreground">{t("context.idle")}</p>;
   if (state.status === "error")
     return (
-      <Notice tone="amber" title="Could not load the site context.">
+      <Notice tone="amber" title={t("context.error")}>
         <button type="button" onClick={retry} className="font-medium text-foreground underline underline-offset-2">
-          Try again
+          {t("common.tryAgain")}
         </button>
       </Notice>
     );
@@ -201,13 +213,13 @@ export function SiteContextList({ onShowOnMap }: SiteContextProps) {
   return (
     <div className="space-y-3" aria-busy={state.status === "loading"}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-muted-foreground">Walk times from the plot centre.</p>
+        <p className="text-xs text-muted-foreground">{t("context.walkFrom")}</p>
         {onShowOnMap && <ShowOnMap on={onMap} onChange={setOnMap} />}
       </div>
-      {data?.amenitiesFailed && <Notice tone="amber" title="Could not reach OpenStreetMap for nearby places. Showing stations and flooding only." />}
+      {data?.amenitiesFailed && <Notice tone="amber" title={t("context.amenitiesFailed")} />}
       <AnimatePresence mode="wait" initial={false}>
         {!ctx ? (
-          <motion.ul key="loading" {...rise} className="divide-y rounded-2xl border bg-card" aria-label="Loading site context">
+          <motion.ul key="loading" {...rise} className="divide-y rounded-2xl border bg-card" aria-label={t("context.loading")}>
             {[0, 1, 2].map((i) => (
               <li key={i} className="flex items-center gap-2.5 p-3">
                 <span className="size-7 animate-pulse rounded-full bg-muted" />
@@ -226,13 +238,12 @@ export function SiteContextList({ onShowOnMap }: SiteContextProps) {
       </AnimatePresence>
       {ctx && (
         <p className="text-[11px] leading-relaxed text-muted-foreground">
-          Walking at {WALK_M_PER_MIN} m a minute along mapped roads; ~ marks a straight line x {DETOUR} where no road route was found.
-          Places counted within {km(ctx.radiusM)} in a straight line. Places{" "}
+          {t("context.method", { speed: WALK_M_PER_MIN, detour: DETOUR, dist: distance(ctx.radiusM) })} {t("context.places")}{" "}
           <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline decoration-border underline-offset-2 hover:text-foreground">
             © OpenStreetMap contributors
           </a>{" "}
-          (ODbL){data.osmDate ? `, ${data.osmDate}` : ", live"}.
-          {ctx.flood && ` Flood: ${ctx.flood.attribution} (${ctx.flood.licence}).`}
+          (ODbL), {data.osmDate ?? t("context.live")}.
+          {ctx.flood && ` ${t("context.floodCredit", { attribution: ctx.flood.attribution, licence: ctx.flood.licence })}`}
         </p>
       )}
     </div>
@@ -241,6 +252,7 @@ export function SiteContextList({ onShowOnMap }: SiteContextProps) {
 
 /** Collapsible section for the desktop results panel. Loads nothing until first opened. */
 export function SiteContextSection(props: SiteContextProps) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [opened, setOpened] = useState(false);
   return (
@@ -255,8 +267,8 @@ export function SiteContextSection(props: SiteContextProps) {
         className="flex w-full items-center justify-between gap-2 p-3 text-left"
       >
         <span>
-          <span className="block text-sm font-semibold">Site context</span>
-          <span className="block text-xs text-muted-foreground">Stations, schools, shops and flooding nearby.</span>
+          <span className="block text-sm font-semibold">{t("context.section")}</span>
+          <span className="block text-xs text-muted-foreground">{t("context.sectionLead")}</span>
         </span>
         <ChevronIcon className={`shrink-0 text-muted-foreground transition-transform ${open ? "rotate-90" : ""}`} />
       </button>

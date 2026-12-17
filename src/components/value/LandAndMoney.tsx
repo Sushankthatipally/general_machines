@@ -7,24 +7,26 @@ import { useFeasibility } from "../use-feasibility";
 import { Notice } from "../panels/ui";
 import { AnimatedValue, EASE } from "../motion";
 import { DISCLAIMER, defaultAssumptions, landValue, proForma } from "@/lib/value";
-import { formatPerWah, formatTHB } from "@/lib/value/format";
+import { useI18n } from "@/lib/i18n/useI18n";
+import { designName } from "@/lib/i18n";
+import type { MessageKey } from "@/lib/i18n";
 import { nearbyRoads } from "@/lib/value/nearby";
 import type { BuildingTypeId } from "@/lib/types";
 import type { Benchmark, LandValue, ProFormaAssumptions, ValueConfidence, ValueData } from "@/lib/value/types";
 import { useValueData } from "./useValueData";
 
-const CONF: Record<ValueConfidence, { label: string; cls: string; title: string }> = {
-  official: { label: "Official", cls: "border-good/40 text-[color:var(--good)]", title: "Read from the official Treasury table" },
-  secondary: { label: "Secondary source", cls: "border-soon/50 text-[color:oklch(0.5_0.13_65)]", title: "From a press report of the official table, not the table itself" },
-  listing: { label: "Asking prices", cls: "border-soon/50 text-[color:oklch(0.5_0.13_65)]", title: "From property listings. Closed prices are usually lower" },
-  assumption: { label: "Placeholder", cls: "border-border text-muted-foreground", title: "No public source found. Replace with your own figure" },
+const CONF: Record<ValueConfidence, { cls: string }> = {
+  official: { cls: "border-good/40 text-[color:var(--good)]" },
+  secondary: { cls: "border-soon/50 text-[color:oklch(0.5_0.13_65)]" },
+  listing: { cls: "border-soon/50 text-[color:oklch(0.5_0.13_65)]" },
+  assumption: { cls: "border-border text-muted-foreground" },
 };
 
 function Badge({ c }: { c: ValueConfidence }) {
-  const b = CONF[c];
+  const { t } = useI18n();
   return (
-    <span title={b.title} className={`inline-flex shrink-0 items-center rounded-full border px-1.5 py-px text-[10px] font-medium ${b.cls}`}>
-      {b.label}
+    <span title={t(`value.conf.${c}Title` as MessageKey)} className={`inline-flex shrink-0 items-center rounded-full border px-1.5 py-px text-[10px] font-medium ${CONF[c].cls}`}>
+      {t(`value.conf.${c}` as MessageKey)}
     </span>
   );
 }
@@ -73,6 +75,7 @@ function Field({
   badge?: ValueConfidence;
   step?: number;
 }) {
+  const { t } = useI18n();
   const [draft, setDraft] = useState<string | null>(null);
   const shown = draft ?? String(value);
   const changed = value !== def;
@@ -93,7 +96,7 @@ function Field({
             }}
             className="font-medium text-foreground underline underline-offset-2"
           >
-            Reset
+            {t("common.reset")}
           </button>
         )}
       </span>
@@ -119,22 +122,26 @@ function Field({
 }
 
 function LandCard({ lv }: { lv: LandValue }) {
+  const { t, thb, perWah } = useI18n();
   const m = lv.marketRange;
   return (
-    <Card title="Land" aside={<span className="text-[11px] text-muted-foreground">{lv.plotAreaSqWah.toLocaleString("en-US", { maximumFractionDigits: 1 })} sq wah</span>}>
+    <Card
+      title={t("value.land")}
+      aside={<span className="text-[11px] text-muted-foreground">{t("value.plotSqWah", { n: lv.plotAreaSqWah.toLocaleString("en-US", { maximumFractionDigits: 1 }) })}</span>}
+    >
       <div className="space-y-4">
         <div>
           <div className="mb-1 flex items-center justify-between gap-2">
-            <p className="text-sm font-semibold">Official appraisal</p>
+            <p className="text-sm font-semibold">{t("value.appraisal")}</p>
             {lv.roadUsed && <Badge c={lv.roadUsed.confidence} />}
           </div>
           {lv.roadUsed && lv.appraisedValueTHB !== null && lv.appraisalPerSqWah !== null ? (
             <dl>
-              <Row label={lv.roadUsed.nameEn} value={formatPerWah(lv.appraisalPerSqWah)} />
-              <Row label="Appraised value of this plot" value={formatTHB(lv.appraisedValueTHB)} strong />
+              <Row label={lv.roadUsed.nameEn} value={perWah(lv.appraisalPerSqWah)} />
+              <Row label={t("value.appraisedPlot")} value={thb(lv.appraisedValueTHB)} strong />
             </dl>
           ) : (
-            <p className="text-sm text-muted-foreground">No appraisal rate found for the roads near this plot.</p>
+            <p className="text-sm text-muted-foreground">{t("value.noAppraisal")}</p>
           )}
           {lv.notes.map((n) => (
             <p key={n} className="mt-1 text-xs text-muted-foreground">
@@ -144,17 +151,17 @@ function LandCard({ lv }: { lv: LandValue }) {
         </div>
         <div>
           <div className="mb-1 flex items-center justify-between gap-2">
-            <p className="text-sm font-semibold">Market value of this plot</p>
+            <p className="text-sm font-semibold">{t("value.market")}</p>
             <Badge c={m.confidence} />
           </div>
           <div className="grid grid-cols-3 gap-2 text-center">
             {(["low", "mid", "high"] as const).map((k) => (
               <div key={k} className="rounded-xl bg-muted/60 px-1 py-2">
-                <p className="text-[11px] text-muted-foreground capitalize">{k}</p>
+                <p className="text-[11px] text-muted-foreground">{t(k === "low" ? "value.low" : k === "mid" ? "value.mid" : "value.high")}</p>
                 <p className="font-heading text-sm font-bold tabular-nums">
-                  <AnimatedValue value={formatTHB(lv.marketValueTHB[k])} />
+                  <AnimatedValue value={thb(lv.marketValueTHB[k])} />
                 </p>
-                <p className="text-[10px] text-muted-foreground tabular-nums">{formatTHB(m[k])} / wah</p>
+                <p className="text-[10px] text-muted-foreground tabular-nums">{t("value.perWahShort", { v: thb(m[k]) })}</p>
               </div>
             ))}
           </div>
@@ -176,6 +183,7 @@ function ProFormaCard({ data, lv, type, designName, totalFloorAreaSqm, sellableS
   totalFloorAreaSqm: number;
   sellableSqm?: number;
 }) {
+  const { t, thb, perWah, sqm } = useI18n();
   const def = useMemo(() => defaultAssumptions(type, data), [type, data]);
   const [a, setA] = useState<ProFormaAssumptions>(def);
   const set = <K extends keyof ProFormaAssumptions>(k: K, v: ProFormaAssumptions[K]) => setA((p) => ({ ...p, [k]: v }));
@@ -187,9 +195,9 @@ function ProFormaCard({ data, lv, type, designName, totalFloorAreaSqm, sellableS
   const neg = (pf.grossMarginTHB ?? 0) < 0;
 
   return (
-    <Card title={`Quick pro forma: ${designName}`} aside={<span className="text-[11px] text-muted-foreground">Estimate</span>}>
+    <Card title={t("value.proForma", { name: designName })} aside={<span className="text-[11px] text-muted-foreground">{t("common.estimate")}</span>}>
       <div className="space-y-4">
-        <div className="grid grid-cols-2 gap-2" role="group" aria-label="Land cost basis">
+        <div className="grid grid-cols-2 gap-2" role="group" aria-label={t("value.landBasis")}>
           {(["market", "appraised"] as const).map((b) => (
             <button
               key={b}
@@ -198,48 +206,48 @@ function ProFormaCard({ data, lv, type, designName, totalFloorAreaSqm, sellableS
               onClick={() => set("landBasis", b)}
               className={`h-8 rounded-full border text-xs font-medium transition-colors ${a.landBasis === b ? "border-primary/60 bg-accent/60 text-foreground" : "text-muted-foreground hover:bg-muted"}`}
             >
-              {b === "market" ? "Market price" : "Appraised value x factor"}
+              {t(b === "market" ? "value.basisMarket" : "value.basisAppraised")}
             </button>
           ))}
         </div>
 
         <div className="grid grid-cols-2 gap-2.5">
           {a.landBasis === "market" ? (
-            <Field label="Land price" unit="฿/sq wah" value={a.marketPerSqWah} def={def.marketPerSqWah} step={5000} onChange={(v) => set("marketPerSqWah", v)} badge={data.market.confidence === "listing" ? undefined : data.market.confidence} />
+            <Field label={t("value.landPrice")} unit={t("value.unitPerWah")} value={a.marketPerSqWah} def={def.marketPerSqWah} step={5000} onChange={(v) => set("marketPerSqWah", v)} badge={data.market.confidence === "listing" ? undefined : data.market.confidence} />
           ) : (
-            <Field label="Factor on appraisal" unit="x" value={a.appraisedFactor} def={def.appraisedFactor} step={0.1} onChange={(v) => set("appraisedFactor", v)} />
+            <Field label={t("value.factor")} unit="x" value={a.appraisedFactor} def={def.appraisedFactor} step={0.1} onChange={(v) => set("appraisedFactor", v)} />
           )}
-          <Field label="Construction" unit="฿/sqm" value={a.constructionPerSqm} def={def.constructionPerSqm} step={500} onChange={(v) => set("constructionPerSqm", v)} badge={cBuild.confidence} />
-          <Field label="Soft costs" unit="% of build" value={Math.round(a.softCostPct * 1000) / 10} def={Math.round(def.softCostPct * 1000) / 10} step={0.5} onChange={(v) => set("softCostPct", v / 100)} />
+          <Field label={t("value.construction")} unit={t("value.unitPerSqm")} value={a.constructionPerSqm} def={def.constructionPerSqm} step={500} onChange={(v) => set("constructionPerSqm", v)} badge={cBuild.confidence} />
+          <Field label={t("value.softCosts")} unit={t("value.unitOfBuild")} value={Math.round(a.softCostPct * 1000) / 10} def={Math.round(def.softCostPct * 1000) / 10} step={0.5} onChange={(v) => set("softCostPct", v / 100)} />
           {sold && (
             <>
-              <Field label="Selling price" unit="฿/sqm" value={a.pricePerSqm} def={def.pricePerSqm} step={5000} onChange={(v) => set("pricePerSqm", v)} badge={cPrice?.confidence} />
-              <Field label="Sales cost" unit="% of sales" value={Math.round(a.salesCostPct * 1000) / 10} def={Math.round(def.salesCostPct * 1000) / 10} step={0.5} onChange={(v) => set("salesCostPct", v / 100)} />
-              <Field label="Target margin" unit="% of sales" value={Math.round(a.targetMarginPct * 1000) / 10} def={Math.round(def.targetMarginPct * 1000) / 10} step={1} onChange={(v) => set("targetMarginPct", v / 100)} />
+              <Field label={t("value.sellingPrice")} unit={t("value.unitPerSqm")} value={a.pricePerSqm} def={def.pricePerSqm} step={5000} onChange={(v) => set("pricePerSqm", v)} badge={cPrice?.confidence} />
+              <Field label={t("value.salesCost")} unit={t("value.unitOfSales")} value={Math.round(a.salesCostPct * 1000) / 10} def={Math.round(def.salesCostPct * 1000) / 10} step={0.5} onChange={(v) => set("salesCostPct", v / 100)} />
+              <Field label={t("value.targetMargin")} unit={t("value.unitOfSales")} value={Math.round(a.targetMarginPct * 1000) / 10} def={Math.round(def.targetMarginPct * 1000) / 10} step={1} onChange={(v) => set("targetMarginPct", v / 100)} />
             </>
           )}
         </div>
 
         <dl className="divide-y rounded-xl border px-3">
-          <Row label="Land" value={formatTHB(pf.landCostTHB)} />
-          <Row label={`Transfer fee (${pct(data.fees.transferFeePct)} of appraised)`} value={formatTHB(pf.acquisitionFeesTHB)} />
-          <Row label={`Construction, ${totalFloorAreaSqm.toLocaleString("en-US")} sqm`} value={formatTHB(pf.constructionCostTHB)} />
-          <Row label="Soft costs" value={formatTHB(pf.softCostTHB)} />
-          {pf.salesCostTHB !== null && <Row label="Sales cost" value={formatTHB(pf.salesCostTHB)} />}
-          <Row label="Total cost" value={formatTHB(pf.totalCostTHB)} strong />
-          {pf.revenueTHB !== null && <Row label={`Revenue, ${(sellableSqm ?? 0).toLocaleString("en-US")} sqm sellable`} value={formatTHB(pf.revenueTHB)} />}
+          <Row label={t("value.land")} value={thb(pf.landCostTHB)} />
+          <Row label={t("value.transferFee", { pct: pct(data.fees.transferFeePct) })} value={thb(pf.acquisitionFeesTHB)} />
+          <Row label={t("value.constructionOf", { area: sqm(totalFloorAreaSqm) })} value={thb(pf.constructionCostTHB)} />
+          <Row label={t("value.softCosts")} value={thb(pf.softCostTHB)} />
+          {pf.salesCostTHB !== null && <Row label={t("value.salesCost")} value={thb(pf.salesCostTHB)} />}
+          <Row label={t("value.totalCost")} value={thb(pf.totalCostTHB)} strong />
+          {pf.revenueTHB !== null && <Row label={t("value.revenueOf", { area: sqm(sellableSqm ?? 0) })} value={thb(pf.revenueTHB)} />}
           {pf.grossMarginTHB !== null && (
             <Row
-              label="Gross margin"
-              value={`${neg ? "Loss " : ""}${formatTHB(pf.grossMarginTHB)}${pf.grossMarginPct !== null ? ` (${pct(pf.grossMarginPct)})` : ""}`}
+              label={t("value.grossMargin")}
+              value={`${neg ? `${t("value.loss")} ` : ""}${thb(pf.grossMarginTHB)}${pf.grossMarginPct !== null ? ` (${pct(pf.grossMarginPct)})` : ""}`}
               strong
             />
           )}
           {pf.residualLandValueTHB !== null && (
             <Row
-              label="Residual land value"
-              note={`What land could cost and still leave a ${pct(a.targetMarginPct)} margin`}
-              value={`${formatTHB(pf.residualLandValueTHB)}${pf.residualPerSqWah !== null ? ` (${formatPerWah(pf.residualPerSqWah)})` : ""}`}
+              label={t("value.residual")}
+              note={t("value.residualNote", { pct: pct(a.targetMarginPct) })}
+              value={`${thb(pf.residualLandValueTHB)}${pf.residualPerSqWah !== null ? ` (${perWah(pf.residualPerSqWah)})` : ""}`}
               strong
             />
           )}
@@ -258,6 +266,7 @@ function ProFormaCard({ data, lv, type, designName, totalFloorAreaSqm, sellableS
 /** Land value and a quick pro forma for the selected design. */
 export function LandAndMoneyList() {
   const { ring, result, lastGood, input, selectedDesign } = useFeasibility();
+  const { t, locale } = useI18n();
   const { data, lines, error } = useValueData();
   const shown = result?.ok ? result : lastGood;
 
@@ -273,9 +282,9 @@ export function LandAndMoneyList() {
     );
   }, [data, shown, input, ring, lines]);
 
-  if (error) return <Notice tone="amber" title="Land value data did not load">Reload the page to try again.</Notice>;
-  if (!shown || !input) return <p className="text-sm text-muted-foreground">Draw a valid plot to see land value and costs.</p>;
-  if (!data || !lv) return <div className="h-24 animate-pulse rounded-2xl bg-muted" aria-label="Loading land value" />;
+  if (error) return <Notice tone="amber" title={t("value.loadFailed")}>{t("value.reload")}</Notice>;
+  if (!shown || !input) return <p className="text-sm text-muted-foreground">{t("value.needPlot")}</p>;
+  if (!data || !lv) return <div className="h-24 animate-pulse rounded-2xl bg-muted" aria-label={t("value.loading")} />;
 
   const ids = new Set(lv.sources.map((s) => s.id));
   for (const id of ["treasury-portal", "nation-extension", "transfer-fees"]) ids.add(id);
@@ -293,12 +302,12 @@ export function LandAndMoneyList() {
           data={data}
           lv={lv}
           type={input.buildingType}
-          designName={selectedDesign.name}
+          designName={designName(selectedDesign.name, locale)}
           totalFloorAreaSqm={selectedDesign.totalFloorAreaSqm}
           sellableSqm={selectedDesign.sellableSqm}
         />
       )}
-      <Card title="Sources">
+      <Card title={t("common.sources")}>
         <ul className="space-y-2 text-xs">
           {sources.map((s) => (
             <li key={s.id}>
@@ -319,13 +328,14 @@ export function LandAndMoneyList() {
 
 /** Collapsible section for the desktop results panel. */
 export function LandAndMoneySection() {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   return (
     <section className="rounded-2xl border bg-card">
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-center justify-between gap-2 p-3 text-left">
         <span>
-          <span className="block text-sm font-semibold">Land and money</span>
-          <span className="block text-xs text-muted-foreground">Land price, appraisal and a quick developer pro forma.</span>
+          <span className="block text-sm font-semibold">{t("value.section")}</span>
+          <span className="block text-xs text-muted-foreground">{t("value.sectionLead")}</span>
         </span>
         <ChevronIcon className={`shrink-0 text-muted-foreground transition-transform ${open ? "rotate-90" : ""}`} />
       </button>

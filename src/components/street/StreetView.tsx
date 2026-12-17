@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Eye, EyeOff, Globe, Loader2, RotateCcw, Sparkles } from "lucide-react";
 import { googleMapsKey } from "@/lib/earth/key";
-import { formatDistance } from "@/lib/ar/geo";
+import { useI18n } from "@/lib/i18n/useI18n";
 import { StreetViewError, createSession, findPano, loadPanorama, panoMetadata } from "@/lib/street/api";
 import {
   designPosition,
@@ -30,7 +30,7 @@ interface Props {
   /** Opens the Real city 3D view instead (when there is no Street View here). */
   onOpenCity: () => void;
   /** Set while a panorama is on screen: reads the view as it is now, for an AI render. */
-  captureRef?: React.RefObject<(() => StreetCapture) | null>;
+  captureRef?: React.RefObject<(() => StreetCapture & { credit: string }) | null>;
   /** Shows a "Make it real (AI)" button that calls this. */
   onMakeReal?: () => void;
 }
@@ -57,6 +57,7 @@ const btn =
  * while this view is open.
  */
 export function StreetView({ ring: ringProp, roads: roadsProp, design, buildingType, onOpenCity, captureRef, onMakeReal }: Props) {
+  const { t, distance: dist } = useI18n();
   const apiKey = googleMapsKey();
   // Off the hosts the key allows, Google refuses every call, so make none and say so calmly.
   const [allowedHost] = useState(() => keyWorksOn(window.location.host));
@@ -182,27 +183,29 @@ export function StreetView({ ring: ringProp, roads: roadsProp, design, buildingT
 
   useEffect(() => sceneRef.current?.setDesignVisible(showDesign), [showDesign, pano]);
 
-  // Readable once the photo has loaded; throws when the building is off screen.
-  const canCapture = status.kind === "ready" && !tilesLoading;
-  useEffect(() => {
-    if (!captureRef) return;
-    captureRef.current = canCapture
-      ? () => {
-          const frames = sceneRef.current?.captureFrames();
-          if (!frames) throw new Error("not-ready");
-          return composeStreetCapture(frames.photo, frames.mask);
-        }
-      : null;
-    return () => {
-      captureRef.current = null;
-    };
-  }, [captureRef, canCapture]);
 
   const steps = pano ? stepLinks(pano.links, headingToPlot([pano.lng, pano.lat], ring)) : { left: null, right: null };
   const offset = pano ? plotOffset([pano.lng, pano.lat], ring) : null;
   const distance = offset ? Math.hypot(offset.east, offset.north) : 0;
   const roadName = pano?.links.find((l) => l.text)?.text;
   const date = formatPanoDate(pano?.date);
+
+  // Readable once the photo has loaded; throws when the building is off screen. The credit goes with the image.
+  const canCapture = status.kind === "ready" && !tilesLoading;
+  const credit = ["Google Maps", pano?.copyright, date && `image ${date}`].filter(Boolean).join(", ");
+  useEffect(() => {
+    if (!captureRef) return;
+    captureRef.current = canCapture
+      ? () => {
+          const frames = sceneRef.current?.captureFrames();
+          if (!frames) throw new Error("not-ready");
+          return { ...composeStreetCapture(frames.photo, frames.mask), credit };
+        }
+      : null;
+    return () => {
+      captureRef.current = null;
+    };
+  }, [captureRef, canCapture, credit]);
 
   const step = async (link: PanoLink | null) => {
     const ac = abortRef.current;
@@ -231,22 +234,21 @@ export function StreetView({ ring: ringProp, roads: roadsProp, design, buildingT
         <>
           <div className="pointer-events-none absolute inset-x-0 top-0 flex flex-wrap items-start justify-between gap-2 p-3">
             <p className="rounded-full bg-black/55 px-3 py-1 text-xs backdrop-blur-sm">
-              {roadName ? `From ${roadName}, ` : "From the road, "}
-              {formatDistance(distance)} to the plot centre
+              {roadName ? t("street.fromRoad", { road: roadName, dist: dist(distance) }) : t("street.fromTheRoad", { dist: dist(distance) })}
             </p>
             <div className="pointer-events-auto flex gap-2">
               <button type="button" className={btn} aria-pressed={showDesign} onClick={() => setShowDesign((v) => !v)}>
                 {showDesign ? <Eye className="size-4" aria-hidden="true" /> : <EyeOff className="size-4" aria-hidden="true" />}
-                Show design
+                {t("street.showDesign")}
               </button>
               <button type="button" className={btn} onClick={reset} disabled={!moved}>
                 <RotateCcw className="size-4" aria-hidden="true" />
-                <span className="max-sm:sr-only">Reset view</span>
+                <span className="max-sm:sr-only">{t("street.resetView")}</span>
               </button>
               {onMakeReal && (
                 <button type="button" className={`${btn} bg-primary/90 hover:bg-primary`} onClick={onMakeReal} disabled={!canCapture}>
                   <Sparkles className="size-4" aria-hidden="true" />
-                  Make it real (AI)
+                  {t("street.makeReal")}
                 </button>
               )}
             </div>
@@ -258,17 +260,17 @@ export function StreetView({ ring: ringProp, roads: roadsProp, design, buildingT
                 <button
                   type="button"
                   className="grid size-8 place-items-center rounded-full hover:bg-white/15 disabled:opacity-40"
-                  aria-label="Move along the road to the left"
+                  aria-label={t("street.moveLeft")}
                   disabled={!steps.left || stepping}
                   onClick={() => void step(steps.left)}
                 >
                   <ChevronLeft className="size-5" aria-hidden="true" />
                 </button>
-                <span className="px-1 text-xs">Move along the road</span>
+                <span className="px-1 text-xs">{t("street.move")}</span>
                 <button
                   type="button"
                   className="grid size-8 place-items-center rounded-full hover:bg-white/15 disabled:opacity-40"
-                  aria-label="Move along the road to the right"
+                  aria-label={t("street.moveRight")}
                   disabled={!steps.right || stepping}
                   onClick={() => void step(steps.right)}
                 >
@@ -281,7 +283,7 @@ export function StreetView({ ring: ringProp, roads: roadsProp, design, buildingT
           {(tilesLoading || stepping) && (
             <p role="status" className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-black/55 px-3 py-1 text-xs">
               <Loader2 className="mr-1.5 inline size-3.5 motion-safe:animate-spin" aria-hidden="true" />
-              Loading Street View
+              {t("street.loading")}
             </p>
           )}
 
@@ -292,7 +294,7 @@ export function StreetView({ ring: ringProp, roads: roadsProp, design, buildingT
                 Google Maps
               </span>
               {pano.copyright && <span className="mr-1.5">{pano.copyright}</span>}
-              {date && <span>Image {date}</span>}
+              {date && <span>{t("street.image", { date })}</span>}
             </p>
             {pano.reportProblemLink && (
               <a
@@ -301,7 +303,7 @@ export function StreetView({ ring: ringProp, roads: roadsProp, design, buildingT
                 rel="noreferrer"
                 className="pointer-events-auto shrink-0 rounded bg-black/55 px-2 py-1 underline-offset-2 hover:underline"
               >
-                Report a problem
+                {t("street.report")}
               </a>
             )}
           </div>
@@ -309,41 +311,34 @@ export function StreetView({ ring: ringProp, roads: roadsProp, design, buildingT
       )}
 
       {!apiKey ? (
-        <Notice title="Street View needs a Google Maps key">
-          This view shows Google Street View from the road with your design drawn in. It turns on once the site has a
-          Google Maps key.
-        </Notice>
+        <Notice title={t("street.noKeyTitle")}>{t("street.noKeyBody")}</Notice>
       ) : !allowedHost || (status.kind === "error" && status.refused) ? (
-        <Notice title="Street View is not available here right now" action={<CityButton onClick={onOpenCity} />}>
-          You can still see the design among the real buildings in Real city 3D.
+        <Notice title={t("street.unavailableTitle")} action={<CityButton onClick={onOpenCity} />}>
+          {t("street.unavailableBody")}
         </Notice>
       ) : status.kind === "finding" ? (
-        <Notice title="Finding the nearest Street View">
+        <Notice title={t("street.finding")}>
           <Loader2 className="mx-auto size-5 motion-safe:animate-spin" aria-hidden="true" />
         </Notice>
       ) : status.kind === "no-road" ? (
-        <Notice title="Mark the road edge first">
-          Street View is taken from the road in front of the plot. Mark which plot edge faces the road, then open this
-          view again.
-        </Notice>
+        <Notice title={t("street.noRoadTitle")}>{t("street.noRoadBody")}</Notice>
       ) : status.kind === "none" ? (
-        <Notice title="No Street View within 50 m of this road" action={<CityButton onClick={onOpenCity} />}>
-          Google has no street photos close to this plot&apos;s road. You can still see the design among the real
-          buildings in Real city 3D.
+        <Notice title={t("street.noneTitle")} action={<CityButton onClick={onOpenCity} />}>
+          {t("street.noneBody")}
         </Notice>
       ) : status.kind === "error" ? (
         <Notice
-          title="Street View did not load"
+          title={t("street.errorTitle")}
           action={
             <div className="flex flex-wrap justify-center gap-2">
               <button type="button" className={btn} onClick={() => setAttempt((a) => a + 1)}>
-                Try again
+                {t("common.tryAgain")}
               </button>
               <CityButton onClick={onOpenCity} />
             </div>
           }
         >
-          Check the connection and try again, or see the design in Real city 3D.
+          {t("street.errorBody")}
         </Notice>
       ) : null}
     </div>
@@ -351,10 +346,11 @@ export function StreetView({ ring: ringProp, roads: roadsProp, design, buildingT
 }
 
 function CityButton({ onClick }: { onClick: () => void }) {
+  const { t } = useI18n();
   return (
     <button type="button" className={btn} onClick={onClick}>
       <Globe className="size-4" aria-hidden="true" />
-      Try Real city 3D
+      {t("street.tryCity")}
     </button>
   );
 }
