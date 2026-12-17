@@ -3,11 +3,13 @@
 import { useChat } from "@ai-sdk/react";
 import {
   ArrowUpToLine,
+  Banknote,
   Building2,
   Check,
   ChevronRight,
   Copy,
   FileCheck2,
+  Footprints,
   Layers,
   MapPin,
   MessageCircle,
@@ -20,7 +22,7 @@ import {
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { fallbackAnswer, matchChip, suggestionChips, type Chip, type ChipId } from "@/lib/chat/fallback";
+import { fallbackAnswer, matchChip, suggestionChips, type Chip, type ChipId, type Extras } from "@/lib/chat/fallback";
 import { plotAnswer } from "@/lib/chat/plot-request";
 import { MAX_INPUT_CHARS } from "@/lib/chat/request";
 import type { ChatMessage } from "@/lib/chat/tools";
@@ -36,6 +38,7 @@ import { MOBILE_QUERY, useMedia } from "../use-media";
 import { AssistantAvatar } from "./Avatar";
 import { ChatText } from "./ChatText";
 import { PlotCard } from "./PlotCard";
+import { useExtras } from "./use-extras";
 
 const NOT_ADVICE = "Explains the rules this tool applies. Not legal advice or approval.";
 
@@ -45,6 +48,8 @@ const CHIP_ICON: Record<ChipId, LucideIcon> = {
   "road-what-if": Route,
   "more-units": Building2,
   permits: FileCheck2,
+  nearby: Footprints,
+  value: Banknote,
   "make-plot": MapPin,
 };
 
@@ -68,11 +73,12 @@ function Dock() {
   const [text, setText] = useState("");
   const [aiOff, setAiOff] = useState(false);
   const mobile = useMedia(MOBILE_QUERY);
-  const { input, selectedDesign } = useFeasibility();
+  const { input, selectedDesign, ring, result } = useFeasibility();
+  const extras = useExtras(input, ring, result?.ok ? result.metrics.plotAreaSqm : null);
   const designId = selectedDesign?.id;
   const hasPin = useStore((s) => s.pin !== null);
   // What the last question was sent with, for the code answer if the AI fails.
-  const asked = useRef<{ input: PlotInput | null; chip?: ChipId; designId?: string; hasPin: boolean } | null>(null);
+  const asked = useRef<{ input: PlotInput | null; chip?: ChipId; designId?: string; hasPin: boolean; extras: Extras } | null>(null);
   const { messages, setMessages, sendMessage, status } = useChat<ChatMessage>({
     // Any failure (no key, quota, rate limit, timeout, network) switches this session to code answers.
     onError: () => {
@@ -83,7 +89,7 @@ function Dock() {
         // A half-streamed AI answer is replaced by the full code answer.
         const kept = all.at(-1)?.role === "assistant" ? all.slice(0, -1) : all;
         const lastUser = [...kept].reverse().find((m) => m.role === "user");
-        return [...kept, localAnswer(lastUser ? textOf(lastUser) : "", a.input, { chip: a.chip, designId: a.designId, hasPin: a.hasPin })];
+        return [...kept, localAnswer(lastUser ? textOf(lastUser) : "", a.input, { chip: a.chip, designId: a.designId, hasPin: a.hasPin, extras: a.extras })];
       });
     },
   });
@@ -104,10 +110,10 @@ function Dock() {
     // Plot chips are answered by code on purpose, so they work the same with or without the AI.
     if (aiOff || chip === "make-plot") {
       const user: ChatMessage = { id: nextId(), role: "user", parts: [{ type: "text", text: q }] };
-      setMessages([...messages, user, localAnswer(q, input, { chip, designId, hasPin, busy: aiOff && chip !== "make-plot" })]);
+      setMessages([...messages, user, localAnswer(q, input, { chip, designId, hasPin, extras, busy: aiOff && chip !== "make-plot" })]);
     } else {
-      asked.current = { input, chip, designId, hasPin };
-      void sendMessage({ text: q }, { body: { input, designId, hasPin } });
+      asked.current = { input, chip, designId, hasPin, extras };
+      void sendMessage({ text: q }, { body: { input, designId, hasPin, site: extras.site, value: extras.value } });
     }
     setText("");
   }
@@ -320,7 +326,7 @@ function Typing({ label = "Reading the rules for this plot..." }: { label?: stri
 function localAnswer(
   question: string,
   input: PlotInput | null,
-  o: { chip?: ChipId; designId?: string; hasPin: boolean; busy?: boolean },
+  o: { chip?: ChipId; designId?: string; hasPin: boolean; extras: Extras; busy?: boolean },
 ): ChatMessage {
   const id = o.chip ?? matchChip(question);
   const parts: ChatMessage["parts"] = o.busy === false ? [] : [{ type: "data-fallback", data: { reason: "busy" } }];
@@ -333,7 +339,7 @@ function localAnswer(
   } else if (!id) {
     parts.push({ type: "text", text: "Without the AI I can only answer the suggested questions. Pick one below." });
   } else {
-    const a = fallbackAnswer(id, input, computeFeasibility(input), question, o.designId);
+    const a = fallbackAnswer(id, input, computeFeasibility(input), question, o.designId, o.extras);
     parts.push({ type: "text", text: a.text });
     if (a.proposal) parts.push({ type: "data-proposal", data: a.proposal });
   }

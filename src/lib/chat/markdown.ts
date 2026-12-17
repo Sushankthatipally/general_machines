@@ -5,6 +5,7 @@
  */
 import { PERMITS_NOTE } from "../permits";
 import { RULES } from "../rules/y8";
+import { DISCLAIMER } from "../value";
 
 export type Inline =
   | { kind: "text"; text: string }
@@ -53,7 +54,8 @@ export function parseAnswer(text: string): Block[] {
   for (const raw of text.split("\n")) {
     const line = raw.trim();
     if (!line) continue;
-    if (line === PERMITS_NOTE) {
+    // Fine print sits apart as a muted footer: the permits note, source lines, the value disclaimer.
+    if (line === PERMITS_NOTE || line === DISCLAIMER || line.startsWith("Sources: ")) {
       blocks.push({ kind: "note", text: line });
       continue;
     }

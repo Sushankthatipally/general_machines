@@ -47,7 +47,7 @@ function Inlines({ items }: { items: Inline[] }) {
 export function ChatText({ text }: { text: string }) {
   return (
     <div className="space-y-2 leading-relaxed text-foreground/90">
-      {parseAnswer(text).map((b, i) => {
+      {parseAnswer(text).map((b, i, all) => {
         switch (b.kind) {
           case "p":
             return (
@@ -77,7 +77,7 @@ export function ChatText({ text }: { text: string }) {
             );
           case "note":
             return (
-              <p key={i} className="border-t pt-2 text-xs text-muted-foreground">
+              <p key={i} className={`text-xs text-muted-foreground ${all[i - 1]?.kind === "note" ? "" : "border-t pt-2"}`}>
                 {b.text}
               </p>
             );
