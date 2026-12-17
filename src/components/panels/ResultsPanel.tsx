@@ -12,6 +12,7 @@ import { FloorTable } from "./FloorTable";
 import { RulesList } from "./RulesList";
 import { Notice, fmt } from "./ui";
 import { ArButton } from "../ar/ArButton";
+import { PermitsSection } from "./Permits";
 import { AnimatedValue, EASE, rise } from "../motion";
 
 function EmptyState() {
@@ -249,6 +250,7 @@ export function DesignsTab({ withRules = false }: { withRules?: boolean }) {
                 )}
               </AnimatePresence>
               {withRules && <RulesList result={shown} />}
+              {withRules && <PermitsSection />}
             </div>
           )}
         </motion.div>

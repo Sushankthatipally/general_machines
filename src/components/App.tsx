@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useState } from "react";
 import { FeasibilityProvider } from "./use-feasibility";
 import { UrlState } from "./UrlState";
+import { useStore } from "@/lib/store";
 import { ChatDock } from "./chat/ChatDock";
 import { BuildingTooltip, CameraControls, DrawToolbar, EditHint, LayersButton, Legend } from "./map/MapOverlay";
 import { MOBILE_QUERY, useMedia } from "./use-media";
@@ -15,6 +16,8 @@ import { ResultsPanel } from "./panels/ResultsPanel";
 /** The chat assistant is off unless NEXT_PUBLIC_CHAT is "1". */
 const CHAT_ENABLED = process.env.NEXT_PUBLIC_CHAT === "1";
 
+const PhotorealView = dynamic(() => import("./earth/PhotorealView").then((m) => m.PhotorealView), { ssr: false });
+
 const PlotMap = dynamic(() => import("./map/PlotMap"), {
   ssr: false,
   loading: () => <div className="absolute inset-0 animate-pulse bg-muted" aria-label="Loading map" />,
@@ -24,6 +27,9 @@ export function App() {
   const [hover, setHover] = useState<HoverInfo | null>(null);
   const onHover = useCallback((h: HoverInfo | null) => setHover(h), []);
   const mobile = useMedia(MOBILE_QUERY);
+  const photoreal = useStore((s) => s.photoreal);
+  const setPhotoreal = useStore((s) => s.setPhotoreal);
+  const closePhotoreal = useCallback(() => setPhotoreal(false), [setPhotoreal]);
 
   return (
     <FeasibilityProvider>
@@ -64,6 +70,7 @@ export function App() {
         {!mobile && <ResultsPanel />}
         {mobile && <MobileSheet />}
       </div>
+      {photoreal && <PhotorealView onClose={closePhotoreal} />}
       {/* The chat assistant places itself at the bottom right. */}
       {CHAT_ENABLED && <ChatDock />}
     </FeasibilityProvider>

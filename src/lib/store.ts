@@ -42,6 +42,8 @@ interface State {
   is3D: boolean;
   /** Orbit mode: a one-finger or left drag turns and tilts the camera around the plot instead of panning. */
   orbit: boolean;
+  /** Full-screen photoreal 3D view (Google 3D tiles) is open. */
+  photoreal: boolean;
   /** Bumped to ask the map to move the camera. */
   cameraRequest: { kind: "top" | "reset"; at: number } | null;
 
@@ -62,6 +64,7 @@ interface State {
   setZone: (zone: GeoJSON.FeatureCollection | null) => void;
   setIs3D: (is3D: boolean) => void;
   setOrbit: (orbit: boolean) => void;
+  setPhotoreal: (photoreal: boolean) => void;
   setMapView: (v: MapView) => void;
   requestFinish: () => void;
   /**
@@ -88,6 +91,7 @@ export const useStore = create<State>()((set) => ({
   zone: null,
   is3D: true,
   orbit: false,
+  photoreal: false,
 
   setRing: (ring) => set({ ring }),
   setMode: (mode) => set({ mode }),
@@ -118,6 +122,7 @@ export const useStore = create<State>()((set) => ({
   setZone: (zone) => set({ zone }),
   setIs3D: (is3D) => set({ is3D }),
   setOrbit: (orbit) => set({ orbit }),
+  setPhotoreal: (photoreal) => set({ photoreal }),
   setMapView: (mapView) => set({ mapView }),
   requestFinish: () => set((s) => ({ finishRequest: s.finishRequest + 1 })),
   applyInputs: (partial) =>
