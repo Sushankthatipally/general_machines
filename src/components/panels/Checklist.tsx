@@ -5,7 +5,7 @@ import { AnimatePresence, motion } from "motion/react";
 import type { Check, Design } from "@/lib/types";
 import { ChevronIcon } from "../icons";
 import { EASE } from "../motion";
-import { STATUS_ORDER, StatusPill, sameText } from "./ui";
+import { STATUS_ORDER, StatusPill, headline, isAmount, sameText } from "./ui";
 
 interface Measure {
   /** Short "actual / limit unit" text for the collapsed row. */
@@ -48,6 +48,7 @@ function measure(c: Check): Measure | null {
 function CheckRow({ c }: { c: Check }) {
   const [open, setOpen] = useState(false);
   const m = measure(c);
+  const short = headline(c.actual);
   const ignored = c.status === "ignored";
   const detailId = `check-${c.ruleId}-${c.label}`.replace(/\W+/g, "-");
   const barTone = c.status === "fail" || (m && m.ratio > 1) ? "bg-[color:var(--overdue)]" : c.binding ? "bg-primary" : "bg-[color:var(--good)]";
@@ -67,10 +68,13 @@ function CheckRow({ c }: { c: Check }) {
           )}
         </span>
         <span
-          className={`flex min-w-0 shrink-0 items-center justify-end gap-2 max-sm:w-full max-sm:justify-start ${m ? "" : "max-w-[58%] max-sm:max-w-none"}`}
+          className={`flex min-w-0 shrink-0 items-center justify-end gap-2 max-sm:w-full max-sm:justify-start ${m || isAmount(short) ? "" : "max-w-[50%] max-sm:max-w-none"}`}
         >
-          <span className={`font-heading text-sm font-bold tabular-nums max-sm:flex-1 ${m ? "whitespace-nowrap" : "truncate"}`}>
-            {m ? m.compact : c.actual}
+          <span
+            className={`font-heading text-sm font-bold tabular-nums max-sm:flex-1 ${m || isAmount(short) ? "whitespace-nowrap" : "line-clamp-2 text-right break-words max-sm:text-left"}`}
+            title={c.actual}
+          >
+            {m ? m.compact : short}
           </span>
           <StatusPill status={c.status} />
           <ChevronIcon width={14} height={14} className={`shrink-0 text-muted-foreground transition-transform ${open ? "rotate-90" : ""}`} />
