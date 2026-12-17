@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Download, Sparkles, X } from "lucide-react";
-import { captureSnapshot, findMapCanvas } from "@/lib/render/capture";
+import { captureSnapshot, findMapCanvas, type CapturedView } from "@/lib/render/capture";
 import type { RenderView } from "@/lib/render/request";
 import { encodeInput } from "@/lib/share";
 import type { Design, PlotInput } from "@/lib/types";
@@ -44,7 +44,7 @@ function errorMessage(code: string, retryAfterS?: number): string {
 
 /** "Real-life view": an AI concept image of the design on its site, made from the current 3D view. */
 export function RenderButton({ design, input, className }: Props) {
-  const [snapshot, setSnapshot] = useState<string | null>(null);
+  const [snapshot, setSnapshot] = useState<CapturedView | null>(null);
   const [captureError, setCaptureError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
 
@@ -94,7 +94,7 @@ function RenderModal({
 }: {
   design: Design;
   input: PlotInput;
-  snapshot: string | null;
+  snapshot: CapturedView | null;
   captureError: string | null;
   onClose: () => void;
 }) {
@@ -117,7 +117,7 @@ function RenderModal({
         const res = await fetch("/api/render", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ code, designId: design.id, view: v, image: snapshot }),
+          body: JSON.stringify({ code, designId: design.id, view: v, image: snapshot.dataUrl }),
         });
         const body = (await res.json().catch(() => ({}))) as { image?: string; error?: string };
         next =
@@ -211,11 +211,17 @@ function RenderModal({
           {!snapshot ? (
             <p className="p-6 text-sm text-destructive">{captureError}</p>
           ) : shot?.status === "done" ? (
-            <Compare before={snapshot} after={shot.image} label={design.name} />
+            <Compare
+              key={view}
+              before={snapshot}
+              after={shot.image}
+              label={design.name}
+              onError={() => setShots((s) => ({ ...s, [view]: { status: "error", message: "The image did not load. Try again." } }))}
+            />
           ) : (
             <div className="relative">
               {/* eslint-disable-next-line @next/next/no-img-element -- a captured data URL, not an asset */}
-              <img src={snapshot} alt="" className={`block w-full ${shot?.status === "loading" ? "opacity-80" : "opacity-60"}`} />
+              <img src={snapshot.dataUrl} alt="" className={`block w-full ${shot?.status === "loading" ? "opacity-80" : "opacity-60"}`} />
               {shot?.status === "unavailable" ? (
                 <div role="status" className="absolute inset-x-0 bottom-0 bg-card/95 px-4 py-3">
                   <p className="text-sm font-medium">Concept render unavailable right now</p>
@@ -293,16 +299,19 @@ function Rendering({ reduce }: { reduce: boolean }) {
   );
 }
 
-/** Drag to compare: the 3D view on the left of the handle, the render on the right. */
-function Compare({ before, after, label }: { before: string; after: string; label: string }) {
+/**
+ * Drag to compare: the 3D view on the left of the handle, the render on the right.
+ * The frame takes the snapshot's proportions, so it keeps its size even if the render fails to load.
+ */
+function Compare({ before, after, label, onError }: { before: CapturedView; after: string; label: string; onError: () => void }) {
   const [pos, setPos] = useState(50);
   return (
-    <div className="relative select-none">
+    <div className="relative w-full select-none" style={{ aspectRatio: `${before.width} / ${before.height}` }}>
       {/* eslint-disable-next-line @next/next/no-img-element -- a generated data URL, not an asset */}
-      <img src={after} alt={`AI concept image of ${label} on its site`} className="block w-full" />
+      <img src={after} alt={`AI concept image of ${label} on its site`} onError={onError} className="absolute inset-0 h-full w-full object-cover" />
       {/* eslint-disable-next-line @next/next/no-img-element -- a captured data URL, not an asset */}
       <img
-        src={before}
+        src={before.dataUrl}
         alt=""
         aria-hidden="true"
         className="absolute inset-0 h-full w-full object-cover"
