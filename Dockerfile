@@ -13,8 +13,12 @@ COPY . .
 # Public build-time settings (inlined into the browser bundle; never put server secrets here).
 ARG NEXT_PUBLIC_CHAT=1
 ARG NEXT_PUBLIC_GOOGLE_MAPS_KEY=
+# Build id (the commit): versions the service worker caches and lets Next.js reload a page
+# from an older deploy instead of mixing old and new files.
+ARG NEXT_DEPLOYMENT_ID=
 ENV NEXT_PUBLIC_CHAT=$NEXT_PUBLIC_CHAT \
-    NEXT_PUBLIC_GOOGLE_MAPS_KEY=$NEXT_PUBLIC_GOOGLE_MAPS_KEY
+    NEXT_PUBLIC_GOOGLE_MAPS_KEY=$NEXT_PUBLIC_GOOGLE_MAPS_KEY \
+    NEXT_DEPLOYMENT_ID=$NEXT_DEPLOYMENT_ID
 RUN pnpm build
 
 # Run stage: only the standalone server, static assets and public files.

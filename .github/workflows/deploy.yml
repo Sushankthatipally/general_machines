@@ -93,6 +93,7 @@ jobs:
           build-args: |
             BUILDKIT_BUILD_NAME=plotline arm64 ${{ steps.target.outputs.short }}
             NEXT_PUBLIC_CHAT=1
+            NEXT_DEPLOYMENT_ID=${{ steps.target.outputs.short }}
             NEXT_PUBLIC_GOOGLE_MAPS_KEY=${{ secrets.NEXT_PUBLIC_GOOGLE_MAPS_KEY }}
           tags: |
             ${{ env.IMAGE_REPO }}:latest

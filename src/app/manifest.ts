@@ -1,6 +1,6 @@
 import type { MetadataRoute } from "next";
 
-/** Lets phones and desktops install Plotline as an app. No service worker: nothing is cached offline. */
+/** Lets phones and desktops install Plotline as an app. The service worker is at /sw.js (src/app/sw.js/route.ts). */
 export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "Plotline",
