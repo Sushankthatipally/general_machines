@@ -6,6 +6,8 @@ import type { Check, Design } from "@/lib/types";
 import { ChevronIcon } from "../icons";
 import { EASE } from "../motion";
 import { STATUS_ORDER, StatusPill, headline, isAmount, sameText } from "./ui";
+import { useI18n } from "@/lib/i18n/useI18n";
+import { ruleName } from "@/lib/i18n";
 
 interface Measure {
   /** Short "actual / limit unit" text for the collapsed row. */
@@ -47,6 +49,9 @@ function measure(c: Check): Measure | null {
 
 function CheckRow({ c }: { c: Check }) {
   const [open, setOpen] = useState(false);
+  const { t, locale } = useI18n();
+  // The check's label is English; in Thai the rule's Thai name says the same.
+  const label = locale === "th" ? ruleName(c.ruleId, locale) : c.label;
   const m = measure(c);
   const short = headline(c.actual);
   const ignored = c.status === "ignored";
@@ -62,9 +67,9 @@ function CheckRow({ c }: { c: Check }) {
         className="flex w-full flex-wrap items-center gap-x-2.5 gap-y-1 px-3 py-2.5 text-left"
       >
         <span className={`line-clamp-2 min-w-0 flex-1 text-sm max-sm:basis-full ${ignored ? "line-through" : ""}`}>
-          {c.label}
+          {label}
           {c.binding && (
-            <span className="ml-1.5 rounded-full bg-primary/12 px-1.5 py-px align-middle text-[10px] font-semibold text-primary">Binding</span>
+            <span className="ml-1.5 rounded-full bg-primary/12 px-1.5 py-px align-middle text-[10px] font-semibold text-primary">{t("ui.binding")}</span>
           )}
         </span>
         <span
@@ -96,18 +101,18 @@ function CheckRow({ c }: { c: Check }) {
             className="overflow-hidden"
           >
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 px-3 pb-3 text-xs">
-              <dt className="text-muted-foreground">Design</dt>
+              <dt className="text-muted-foreground">{t("checks.design")}</dt>
               <dd>{c.actual}</dd>
               {c.limit && (
                 <>
-                  <dt className="text-muted-foreground">Rule</dt>
+                  <dt className="text-muted-foreground">{t("checks.rule")}</dt>
                   <dd>{c.limit}</dd>
                 </>
               )}
               {m && (
                 <>
-                  <dt className="text-muted-foreground">Used</dt>
-                  <dd className="tabular-nums">{Math.round(m.ratio * 100)}% of the limit</dd>
+                  <dt className="text-muted-foreground">{t("checks.used")}</dt>
+                  <dd className="tabular-nums">{t("checks.usedOf", { pct: Math.round(m.ratio * 100) })}</dd>
                 </>
               )}
               {c.note && !sameText(c.note, c.actual) && !sameText(c.note, c.limit) && (
@@ -127,15 +132,16 @@ function CheckRow({ c }: { c: Check }) {
  */
 export function Checklist({ design }: { design: Design }) {
   const byStatus = (c: Check) => STATUS_ORDER[c.status];
+  const { t } = useI18n();
   const decided = design.checks.filter((c) => c.status === "pass" || c.status === "fail").sort((a, b) => byStatus(a) - byStatus(b));
   const byHand = design.checks.filter((c) => c.status === "not-checked");
   const ignored = design.checks.filter((c) => c.status === "ignored");
   const groups = [
-    { key: "decided", title: "Pass or fail", items: decided },
-    { key: "hand", title: "Confirm by hand", items: byHand },
-    { key: "ignored", title: "Switched off by you", items: ignored },
+    { key: "decided", title: t("checks.decided"), items: decided },
+    { key: "hand", title: t("checks.hand"), items: byHand },
+    { key: "ignored", title: t("checks.off"), items: ignored },
   ].filter((g) => g.items.length > 0);
-  if (groups.length === 0) return <p className="text-sm text-muted-foreground">No checks for this design.</p>;
+  if (groups.length === 0) return <p className="text-sm text-muted-foreground">{t("ui.noChecks")}</p>;
   return (
     <div className="space-y-4">
       {groups.map((g) => (
