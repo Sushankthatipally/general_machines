@@ -66,6 +66,7 @@ const same = (a: LngLat, b: LngLat) => a[0] === b[0] && a[1] === b[1];
  */
 export function remapRoads(oldRing: LngLat[], newRing: LngLat[], roads: RoadEdgeDraft[]): RoadEdgeDraft[] {
   if (roads.length === 0) return roads;
+  if (oldRing.length === 0) return roads.filter((r) => r.edgeIndex >= 0 && r.edgeIndex < newRing.length);
   if (oldRing.length === newRing.length) return roads;
   const byStart = new Map<number, RoadEdgeDraft>();
   for (const r of roads) byStart.set(r.edgeIndex, r);
@@ -79,6 +80,7 @@ export function remapRoads(oldRing: LngLat[], newRing: LngLat[], roads: RoadEdge
     }
     // New corner: inherit from the old edge it sits on.
     for (const r of roads) {
+      if (r.edgeIndex < 0 || r.edgeIndex >= oldRing.length) continue;
       const a = oldRing[r.edgeIndex];
       const b = oldRing[(r.edgeIndex + 1) % oldRing.length];
       if (a && b && distPointSegM(p, a, b) < 0.5) {

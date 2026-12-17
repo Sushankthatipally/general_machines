@@ -363,7 +363,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
           lookFor(styleDarkRef.current === true, useStore.getState().mapView === "satellite"),
         );
         buildingsLayerRef.current = layer;
-        map.addLayer(layer, LYR.zone);
+        map.addLayer(layer, map.getLayer(LYR.zone) ? LYR.zone : undefined);
       }
       if (zone) {
         setData(map, SRC.zone, zone);
@@ -480,7 +480,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       // Custom layers do not survive a style swap; add the 3D buildings back.
       const buildingsLayer = buildingsLayerRef.current;
       if (buildingsLayer && !map.getLayer(buildingsLayer.id)) {
-        map.addLayer(buildingsLayer, LYR.zone);
+        map.addLayer(buildingsLayer, map.getLayer(LYR.zone) ? LYR.zone : undefined);
         buildingsLayer.setLook(lookFor(dark, satellite));
       }
       draw.start();
@@ -582,10 +582,12 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       const r = useStore.getState().ring;
       if (featureIdRef.current === null || !draw.hasFeature(featureIdRef.current)) {
         draw.clear();
-        const [id] = draw.addFeatures([
+        // The drawing tool rejects shapes it cannot edit (for example every corner on one spot);
+        // then the plot still shows from the map layers, just without drag handles.
+        const [added] = draw.addFeatures([
           { type: "Feature", geometry: { type: "Polygon", coordinates: [[...r, r[0]]] }, properties: { mode: "polygon" } },
-        ]).map((v) => v.id);
-        featureIdRef.current = id ?? null;
+        ]);
+        featureIdRef.current = added?.valid && added.id !== undefined && draw.hasFeature(added.id) ? added.id : null;
         ringFromDrawRef.current = r;
         // A plot loaded from outside (the sample) gets the same road pre-pick as a drawn one.
         if (useStore.getState().roads.length === 0) {
@@ -597,7 +599,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
         draw.setMode("static");
       } else {
         draw.setMode("select");
-        if (featureIdRef.current !== null) draw.selectFeature(featureIdRef.current);
+        if (featureIdRef.current !== null && draw.hasFeature(featureIdRef.current)) draw.selectFeature(featureIdRef.current);
       }
     } else {
       draw.clear();
@@ -613,9 +615,16 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
     if (!ready || !draw || id === null || ring.length < 3 || ring === ringFromDrawRef.current) return;
     if (!draw.hasFeature(id)) return;
     ringFromDrawRef.current = ring;
-    draw.deselectFeature(id);
-    draw.updateFeatureGeometry(id, { type: "Polygon", coordinates: [[...ring, ring[0]]] });
-    draw.selectFeature(id);
+    try {
+      draw.deselectFeature(id);
+      draw.updateFeatureGeometry(id, { type: "Polygon", coordinates: [[...ring, ring[0]]] });
+      if (draw.hasFeature(id)) draw.selectFeature(id);
+    } catch (err) {
+      // A shape the drawing tool cannot hold (degenerate or invalid): keep the map layers, drop the handles.
+      console.warn("Drawing tool could not take this shape", err);
+      if (draw.hasFeature(id)) draw.removeFeatures([id]);
+      featureIdRef.current = null;
+    }
   }, [ring, ready]);
 
   // Plot, edges and the selected corner.
