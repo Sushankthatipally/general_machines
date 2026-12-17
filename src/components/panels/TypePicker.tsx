@@ -1,0 +1,297 @@
+"use client";
+
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { AnimatePresence, motion } from "motion/react";
+import { BedDouble, Briefcase, Building2, Check, ChevronDown, KeyRound, Store, type LucideIcon } from "lucide-react";
+import { useStore } from "@/lib/store";
+import { suggestUses, type UseSuggestion } from "@/lib/suggest";
+import type { BuildingTypeId } from "@/lib/types";
+import { useFeasibility } from "../use-feasibility";
+import { MOBILE_QUERY, useMedia } from "../use-media";
+import { EASE } from "../motion";
+import { StatusPill, fmt } from "./ui";
+
+interface TypeOption {
+  id: BuildingTypeId;
+  label: string;
+  th: string;
+  icon: LucideIcon;
+}
+
+/** Fixed order: homes first, then the commercial types. */
+const OPTIONS: TypeOption[] = [
+  { id: "condo", label: "Condo", th: "อาคารชุด", icon: Building2 },
+  { id: "serviced-apartment", label: "Serviced apartment", th: "อาคารอยู่อาศัยรวม", icon: KeyRound },
+  { id: "mixed-use", label: "Mixed-use", th: "ร้านค้าและอาคารชุด", icon: Store },
+  { id: "hotel", label: "Hotel", th: "โรงแรม", icon: BedDouble },
+  { id: "office", label: "Office", th: "อาคารสำนักงาน", icon: Briefcase },
+];
+
+/** Waits this long after the plot stops changing before running the engine once per type. */
+const SETTLE_MS = 400;
+
+/**
+ * The engine's result for every type on this plot. Five engine runs, so it waits until the plot
+ * has settled and never runs while a corner is dragged; switching type reuses it.
+ */
+function useTypeResults(): Map<BuildingTypeId, UseSuggestion> | null {
+  const { input } = useFeasibility();
+  const [settled, setSettled] = useState(input);
+  useEffect(() => {
+    const t = setTimeout(() => setSettled(input), SETTLE_MS);
+    return () => clearTimeout(t);
+  }, [input]);
+  const ring = settled?.ring;
+  const roads = settled?.roads;
+  const disabledRules = settled?.disabledRules;
+  const assumptions = settled?.assumptions;
+  return useMemo(() => {
+    if (!ring || !roads || !disabledRules || !assumptions) return null;
+    try {
+      const list = suggestUses({ ring, roads, disabledRules, assumptions, buildingType: "condo" });
+      return new Map(list.map((s) => [s.buildingType, s]));
+    } catch (err) {
+      console.error("Type results failed", err);
+      return null;
+    }
+  }, [ring, roads, disabledRules, assumptions]);
+}
+
+/** "16 floors, 212 units", "5 floors, 50 rooms" or "4 floors, 1,999 sqm". */
+function resultLine(s: UseSuggestion | undefined): string | null {
+  if (!s || !s.floors) return null;
+  const size = s.count && s.countLabel ? `${fmt(s.count)} ${s.countLabel}` : `${fmt(s.floorAreaSqm)} sqm`;
+  return `${s.floors} floors, ${size}`;
+}
+
+function reasonOf(s: UseSuggestion): string {
+  return s.reason.startsWith(`${s.label}: `) ? s.reason.slice(s.label.length + 2) : s.reason;
+}
+
+function IconTile({ icon: Icon, size = "md" }: { icon: LucideIcon; size?: "md" | "lg" }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`grid shrink-0 place-items-center rounded-xl bg-primary/10 text-primary ${size === "lg" ? "size-11" : "size-10"}`}
+    >
+      <Icon size={size === "lg" ? 20 : 18} strokeWidth={1.9} />
+    </span>
+  );
+}
+
+/** Building type as a dropdown: each type shows what it would give on this plot. A bottom sheet on phones. */
+export function TypePicker() {
+  const buildingType = useStore((s) => s.buildingType);
+  const setBuildingType = useStore((s) => s.setBuildingType);
+  const results = useTypeResults();
+  const mobile = useMedia(MOBILE_QUERY);
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const typed = useRef({ key: "", at: 0 });
+  const baseId = useId();
+  const listId = `${baseId}-list`;
+  const optionId = (i: number) => `${baseId}-opt-${i}`;
+
+  const current = OPTIONS.find((o) => o.id === buildingType) ?? OPTIONS[0];
+  const currentLine = resultLine(results?.get(current.id)) ?? current.th;
+
+  const openMenu = () => {
+    setActive(Math.max(0, OPTIONS.findIndex((o) => o.id === buildingType)));
+    setOpen(true);
+  };
+  const close = (refocus = true) => {
+    setOpen(false);
+    if (refocus) triggerRef.current?.focus();
+  };
+  const choose = (i: number) => {
+    setBuildingType(OPTIONS[i].id);
+    close();
+  };
+
+  // The list takes focus when it opens, so the arrow keys work straight away.
+  useEffect(() => {
+    if (open) listRef.current?.focus({ preventScroll: true });
+  }, [open]);
+
+  // A press anywhere outside closes it.
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (listRef.current?.closest("[data-type-menu]")?.contains(t) || triggerRef.current?.contains(t)) return;
+      close(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    return () => document.removeEventListener("pointerdown", onDown);
+  }, [open]);
+
+  const onTriggerKey = (e: React.KeyboardEvent) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      openMenu();
+    }
+  };
+
+  const onListKey = (e: React.KeyboardEvent) => {
+    const last = OPTIONS.length - 1;
+    const go = (i: number) => {
+      e.preventDefault();
+      setActive(i);
+      document.getElementById(optionId(i))?.scrollIntoView({ block: "nearest" });
+    };
+    if (e.key === "ArrowDown") return go(Math.min(last, active + 1));
+    if (e.key === "ArrowUp") return go(Math.max(0, active - 1));
+    if (e.key === "Home") return go(0);
+    if (e.key === "End") return go(last);
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      return choose(active);
+    }
+    if (e.key === "Escape") {
+      e.preventDefault();
+      return close();
+    }
+    if (e.key === "Tab") return close(false);
+    // Type-ahead: a letter jumps to the next type starting with it.
+    if (e.key.length === 1 && /\S/.test(e.key)) {
+      const now = e.timeStamp;
+      const key = now - typed.current.at < 600 ? typed.current.key + e.key.toLowerCase() : e.key.toLowerCase();
+      typed.current = { key, at: now };
+      const order = [...OPTIONS.keys()].map((k) => (active + (key.length > 1 ? 0 : 1) + k) % OPTIONS.length);
+      const hit = order.find((i) => OPTIONS[i].label.toLowerCase().startsWith(key));
+      if (hit !== undefined) go(hit);
+    }
+  };
+
+  const list = (
+    <ul
+      ref={listRef}
+      id={listId}
+      role="listbox"
+      tabIndex={-1}
+      aria-label="Building type"
+      aria-activedescendant={optionId(active)}
+      onKeyDown={onListKey}
+      className="space-y-0.5 outline-none"
+    >
+      {OPTIONS.map((o, i) => {
+        const s = results?.get(o.id);
+        const selected = o.id === buildingType;
+        const line = resultLine(s);
+        return (
+          <li
+            key={o.id}
+            id={optionId(i)}
+            role="option"
+            aria-selected={selected}
+            onPointerMove={() => setActive(i)}
+            onClick={() => choose(i)}
+            className={`flex cursor-pointer items-start gap-3 rounded-xl px-2.5 transition-colors ${mobile ? "py-3" : "py-2"} ${
+              i === active ? "bg-muted" : ""
+            }`}
+          >
+            <IconTile icon={o.icon} size={mobile ? "lg" : "md"} />
+            <span className="min-w-0 flex-1">
+              <span className={`flex items-center gap-1.5 text-sm ${selected ? "font-semibold" : "font-medium"}`}>
+                <span className="truncate">{o.label}</span>
+                {selected && <Check size={15} strokeWidth={2.4} aria-hidden="true" className="shrink-0 text-primary" />}
+              </span>
+              <span lang="th" className="block truncate text-[11px] leading-4 text-muted-foreground">
+                {o.th}
+              </span>
+              {line && <span className="block text-xs text-muted-foreground tabular-nums">{line}</span>}
+              {s && !s.passes && <span className="mt-0.5 block text-xs leading-snug text-muted-foreground">{reasonOf(s)}</span>}
+            </span>
+            {s && (
+              <span className="shrink-0 self-center">
+                <StatusPill status={s.passes ? "pass" : "fail"} label={s.passes ? "Fits" : "Blocked"} />
+              </span>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+
+  return (
+    <section aria-labelledby={`${baseId}-h`} className="relative">
+      <h2 id={`${baseId}-h`} className="mb-2 text-sm font-semibold">
+        Building type
+      </h2>
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        aria-label={`Building type: ${current.label}. ${currentLine}`}
+        onClick={() => (open ? close() : openMenu())}
+        onKeyDown={onTriggerKey}
+        className={`flex w-full items-center gap-3 rounded-2xl border bg-card p-2.5 text-left transition-colors hover:border-primary/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
+          open ? "border-primary/50" : ""
+        }`}
+      >
+        <IconTile icon={current.icon} />
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-medium">{current.label}</span>
+          <span className="block truncate text-xs text-muted-foreground tabular-nums">{currentLine}</span>
+        </span>
+        <ChevronDown
+          size={18}
+          aria-hidden="true"
+          className={`mr-1 shrink-0 text-muted-foreground transition-transform duration-200 ${open ? "rotate-180" : ""}`}
+        />
+      </button>
+
+      {mobile ? (
+        typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {open && (
+              <div className="fixed inset-0 z-[70]" data-type-menu>
+                <motion.div
+                  className="absolute inset-0 bg-black/40"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.18 }}
+                  onClick={() => close()}
+                />
+                <motion.div
+                  className="absolute inset-x-0 bottom-0 max-h-[85dvh] overflow-y-auto rounded-t-3xl border-t bg-card p-3 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl"
+                  initial={{ opacity: 0, y: 24 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 24 }}
+                  transition={{ duration: 0.22, ease: EASE }}
+                >
+                  <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-muted-foreground/30" aria-hidden="true" />
+                  <p className="mb-1 px-2.5 text-sm font-semibold">Building type</p>
+                  {list}
+                </motion.div>
+              </div>
+            )}
+          </AnimatePresence>,
+          document.body,
+        )
+      ) : (
+        <AnimatePresence>
+          {open && (
+            <motion.div
+              data-type-menu
+              className="absolute inset-x-0 top-full z-30 mt-2 rounded-2xl border bg-popover p-1.5 text-popover-foreground shadow-xl shadow-black/10"
+              initial={{ opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.16, ease: EASE }}
+            >
+              {list}
+            </motion.div>
+          )}
+        </AnimatePresence>
+      )}
+    </section>
+  );
+}

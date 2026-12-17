@@ -91,3 +91,8 @@ export function buildContext(input: PlotInput, result: EngineResult, designId?: 
     },
   };
 }
+
+/** What the model sees before there is a plot: only that it can make one. */
+export function noPlotContext() {
+  return { plot: null, note: "No plot yet. The user can make one with create_plot, or draw one on the map." };
+}

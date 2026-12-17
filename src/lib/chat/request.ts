@@ -50,7 +50,10 @@ const message = z.looseObject({
 
 export const chatRequestSchema = z.object({
   messages: z.array(message).min(1).max(200),
-  input: plotInputSchema,
+  /** Null until the user has a plot; the chat can still make one. */
+  input: plotInputSchema.nullable(),
+  /** Whether the user has dropped a pin on the map, so a new plot goes there. */
+  hasPin: z.boolean().optional(),
   /** The design the user has selected, so answers are about the one on screen. */
   designId: z.string().max(60).optional(),
 });

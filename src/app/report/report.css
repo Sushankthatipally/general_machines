@@ -1,0 +1,124 @@
+/* Client report: an A4 document on screen and on paper. The paper always uses the light palette. */
+
+.report-root {
+  min-height: 100%;
+}
+
+.report-paper {
+  --background: oklch(0.985 0.004 95);
+  --foreground: oklch(0.19 0.015 270);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.19 0.015 270);
+  --primary: oklch(0.5 0.21 268);
+  --primary-foreground: oklch(0.99 0 0);
+  --muted: oklch(0.96 0.006 95);
+  --muted-foreground: oklch(0.5 0.015 270);
+  --border: oklch(0.91 0.008 270);
+  --soon: oklch(0.72 0.17 65);
+  --overdue: oklch(0.6 0.21 25);
+  --good: oklch(0.62 0.15 155);
+  color-scheme: light;
+  color: var(--foreground);
+  background: var(--card);
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.report-th {
+  font-family: var(--font-thai), var(--font-geist), sans-serif;
+}
+
+/* Each section reads as one sheet on screen. */
+.report-page {
+  width: 210mm;
+  max-width: 100%;
+  min-height: 297mm;
+  margin: 0 auto 24px;
+  padding: 16mm 16mm 18mm;
+  background: var(--card);
+  border-radius: 6px;
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.06),
+    0 12px 40px -12px rgb(0 0 0 / 0.18);
+}
+
+@media (max-width: 640px) {
+  .report-page {
+    min-height: 0;
+    padding: 22px 18px 26px;
+    border-radius: 0;
+    margin-bottom: 10px;
+  }
+}
+
+.report-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+.report-table th {
+  text-align: left;
+  font-weight: 600;
+  font-size: 10.5px;
+  color: var(--muted-foreground);
+  padding: 6px 8px;
+  border-bottom: 1.5px solid var(--foreground);
+}
+.report-table td {
+  padding: 7px 8px;
+  vertical-align: top;
+  border-bottom: 1px solid var(--border);
+}
+.report-table tr {
+  break-inside: avoid;
+}
+.report-table thead {
+  display: table-header-group;
+}
+
+@page {
+  size: A4;
+  margin: 14mm 14mm 16mm;
+  @bottom-left {
+    content: "Plotline client report · A first look, not legal advice";
+    font: 8pt sans-serif;
+    color: #6b7080;
+  }
+  @bottom-right {
+    content: "Page " counter(page) " of " counter(pages);
+    font: 8pt sans-serif;
+    color: #6b7080;
+  }
+}
+
+@media print {
+  html,
+  body {
+    height: auto;
+    background: white !important;
+    background-image: none !important;
+  }
+  .report-chrome {
+    display: none !important;
+  }
+  .report-page {
+    width: auto;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border-radius: 0;
+    box-shadow: none;
+    break-after: page;
+  }
+  .report-page:last-child {
+    break-after: auto;
+  }
+  /* The cover fills its sheet. */
+  .report-page[aria-label="Cover"] {
+    min-height: 265mm;
+  }
+  a {
+    color: inherit;
+  }
+}

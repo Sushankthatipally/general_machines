@@ -9,6 +9,7 @@ import {
   Copy,
   FileCheck2,
   Layers,
+  MapPin,
   MessageCircle,
   Route,
   SendHorizontal,
@@ -20,6 +21,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { fallbackAnswer, matchChip, suggestionChips, type Chip, type ChipId } from "@/lib/chat/fallback";
+import { plotAnswer } from "@/lib/chat/plot-request";
 import { MAX_INPUT_CHARS } from "@/lib/chat/request";
 import type { ChatMessage } from "@/lib/chat/tools";
 import { changeToPartial, type InputChange } from "@/lib/chat/what-if";
@@ -33,6 +35,7 @@ import { useFeasibility } from "../use-feasibility";
 import { MOBILE_QUERY, useMedia } from "../use-media";
 import { AssistantAvatar } from "./Avatar";
 import { ChatText } from "./ChatText";
+import { PlotCard } from "./PlotCard";
 
 const NOT_ADVICE = "Explains the rules this tool applies. Not legal advice or approval.";
 
@@ -42,6 +45,7 @@ const CHIP_ICON: Record<ChipId, LucideIcon> = {
   "road-what-if": Route,
   "more-units": Building2,
   permits: FileCheck2,
+  "make-plot": MapPin,
 };
 
 let localId = 0;
@@ -66,8 +70,9 @@ function Dock() {
   const mobile = useMedia(MOBILE_QUERY);
   const { input, selectedDesign } = useFeasibility();
   const designId = selectedDesign?.id;
+  const hasPin = useStore((s) => s.pin !== null);
   // What the last question was sent with, for the code answer if the AI fails.
-  const asked = useRef<{ input: PlotInput; chip?: ChipId; designId?: string } | null>(null);
+  const asked = useRef<{ input: PlotInput | null; chip?: ChipId; designId?: string; hasPin: boolean } | null>(null);
   const { messages, setMessages, sendMessage, status } = useChat<ChatMessage>({
     // Any failure (no key, quota, rate limit, timeout, network) switches this session to code answers.
     onError: () => {
@@ -78,7 +83,7 @@ function Dock() {
         // A half-streamed AI answer is replaced by the full code answer.
         const kept = all.at(-1)?.role === "assistant" ? all.slice(0, -1) : all;
         const lastUser = [...kept].reverse().find((m) => m.role === "user");
-        return [...kept, localAnswer(lastUser ? textOf(lastUser) : "", a.input, a.chip, a.designId)];
+        return [...kept, localAnswer(lastUser ? textOf(lastUser) : "", a.input, { chip: a.chip, designId: a.designId, hasPin: a.hasPin })];
       });
     },
   });
@@ -94,21 +99,22 @@ function Dock() {
 
   function ask(question: string, chip?: ChipId) {
     const q = question.trim();
-    if (!q || !input || busy) return;
+    if (!q || busy) return;
     pinned.current = true;
-    if (aiOff) {
+    // Plot chips are answered by code on purpose, so they work the same with or without the AI.
+    if (aiOff || chip === "make-plot") {
       const user: ChatMessage = { id: nextId(), role: "user", parts: [{ type: "text", text: q }] };
-      setMessages([...messages, user, localAnswer(q, input, chip, designId)]);
+      setMessages([...messages, user, localAnswer(q, input, { chip, designId, hasPin, busy: aiOff && chip !== "make-plot" })]);
     } else {
-      asked.current = { input, chip, designId };
-      void sendMessage({ text: q }, { body: { input, designId } });
+      asked.current = { input, chip, designId, hasPin };
+      void sendMessage({ text: q }, { body: { input, designId, hasPin } });
     }
     setText("");
   }
 
   // Dots sit where the answer will appear, so nothing jumps when the first words arrive.
   const waiting = busy && messages.at(-1)?.role === "user";
-  const chips = input ? suggestionChips(input) : [];
+  const chips = suggestionChips(input, { hasPin });
 
   return (
     <AnimatePresence initial={false} mode="wait">
@@ -179,14 +185,16 @@ function Dock() {
             className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 text-sm"
             aria-live="polite"
           >
-            {!input ? (
-              <Empty>Draw your plot first. Then ask why a limit applies, what a wider road would change, or which permits you need.</Empty>
-            ) : messages.length === 0 ? (
+            {messages.length === 0 ? (
               <div className="space-y-4">
-                <Empty>Ask why a limit applies, what a wider road would change, or which permits you need. Every answer cites the rule it comes from.</Empty>
+                <Empty>
+                  {input
+                    ? "Ask why a limit applies, what a wider road would change, or which permits you need. Every answer cites the rule it comes from."
+                    : `No plot yet. I can make one ${hasPin ? "at your pin" : "in the middle of the map"}, facing the nearest road, or you can draw your own.`}
+                </Empty>
                 <div className="space-y-2">
                   {chips.map((c) => (
-                    <ChipCard key={c.id} chip={c} disabled={busy} onPick={() => ask(c.label, c.id)} />
+                    <ChipCard key={c.label} chip={c} disabled={busy} onPick={() => ask(c.label, c.id)} />
                   ))}
                 </div>
               </div>
@@ -202,13 +210,13 @@ function Dock() {
             )}
           </div>
 
-          {input && messages.length > 0 && (
+          {messages.length > 0 && (
             <div className="flex gap-1.5 overflow-x-auto border-t px-4 pt-2.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {chips.map((c) => {
                 const Icon = CHIP_ICON[c.id];
                 return (
                   <button
-                    key={c.id}
+                    key={c.label}
                     type="button"
                     disabled={busy}
                     onClick={() => ask(c.label, c.id)}
@@ -237,13 +245,12 @@ function Dock() {
               value={text}
               onChange={(e) => setText(e.target.value)}
               maxLength={MAX_INPUT_CHARS}
-              disabled={!input}
-              placeholder={!input ? "Draw a plot first" : aiOff ? "AI is busy. Pick a question above." : "Ask about this plot"}
+              placeholder={aiOff ? "AI is busy. Pick a question above." : input ? "Ask about this plot" : "Make a 1 rai plot here"}
               className="min-w-0 flex-1 rounded-full border bg-background px-4 py-2 text-sm outline-none transition-shadow placeholder:text-muted-foreground focus-visible:border-primary/50 focus-visible:ring-2 focus-visible:ring-ring/30 max-md:text-base"
             />
             <button
               type="submit"
-              disabled={!input || busy || !text.trim()}
+              disabled={busy || !text.trim()}
               aria-label="Send"
               className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground transition-[filter,opacity] hover:brightness-110 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none disabled:opacity-40"
             >
@@ -306,14 +313,27 @@ function Typing({ label = "Reading the rules for this plot..." }: { label?: stri
   );
 }
 
-/** A reply written by code from the engine result, for when the AI is unavailable. */
-function localAnswer(question: string, input: PlotInput, chip?: ChipId, designId?: string): ChatMessage {
-  const id = chip ?? matchChip(question);
-  const parts: ChatMessage["parts"] = [{ type: "data-fallback", data: { reason: "busy" } }];
-  if (!id) {
+/**
+ * A reply written by code: plot proposals always, and every other answer when the AI is unavailable
+ * (then it carries the "AI busy" badge).
+ */
+function localAnswer(
+  question: string,
+  input: PlotInput | null,
+  o: { chip?: ChipId; designId?: string; hasPin: boolean; busy?: boolean },
+): ChatMessage {
+  const id = o.chip ?? matchChip(question);
+  const parts: ChatMessage["parts"] = o.busy === false ? [] : [{ type: "data-fallback", data: { reason: "busy" } }];
+  if (id === "make-plot") {
+    const a = plotAnswer(question, o.hasPin);
+    parts.push({ type: "text", text: a.text });
+    if (a.plot) parts.push({ type: "data-plot", data: a.plot });
+  } else if (!input) {
+    parts.push({ type: "text", text: "There is no plot yet. Pick a size below to make one, or draw your own on the map." });
+  } else if (!id) {
     parts.push({ type: "text", text: "Without the AI I can only answer the suggested questions. Pick one below." });
   } else {
-    const a = fallbackAnswer(id, input, computeFeasibility(input), question, designId);
+    const a = fallbackAnswer(id, input, computeFeasibility(input), question, o.designId);
     parts.push({ type: "text", text: a.text });
     if (a.proposal) parts.push({ type: "data-proposal", data: a.proposal });
   }
@@ -349,6 +369,11 @@ function Message({ message, input, streaming }: { message: ChatMessage; input: P
               return <ChatText key={i} text={p.text} />;
             case "data-proposal":
               return <Apply key={i} change={p.data} input={input} />;
+            case "data-plot":
+              return <PlotCard key={i} proposal={p.data} />;
+            case "tool-create_plot":
+              if (p.state !== "output-available") return null;
+              return p.output.ok ? <PlotCard key={i} proposal={p.output.proposal} /> : <ChatText key={i} text={p.output.message} />;
             case "tool-propose_inputs":
               return p.state === "output-available" ? <Apply key={i} change={p.output.change} reason={p.output.reason} input={input} /> : null;
             default:
