@@ -153,7 +153,7 @@ describe("ya-8 rules for a condo", () => {
 describe("verified corrections", () => {
   it("only city plan clause 15 records are verified; building-law records are secondary", () => {
     const verified = RULES.filter((r) => r.confidence === "verified").map((r) => r.id).sort();
-    expect(verified).toEqual(["far", "land-use", "osr", "permeable"]);
+    expect(verified).toEqual(["far", "land-use", "office-floor-area", "office-station", "osr", "permeable"]);
     for (const r of RULES) if (!verified.includes(r.id)) expect(r.confidence).toBe("secondary");
   });
 

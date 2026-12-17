@@ -8,16 +8,17 @@ import { preparePlot } from "./geometry/plot";
 import { generateDesigns } from "./design/generate";
 import { toMulti, type Shape } from "./geometry/shape";
 import {
-  DEFAULT_ASSUMPTIONS,
+  defaultAssumptions,
   buildEnvelope,
   evaluateRules,
   frontageStatus,
   makeSlicers,
   openSpaceNeeds,
+  zoneCapSqm,
   type Context,
   type LocalEnvelope,
 } from "./rules/evaluate";
-import { RULES, Y8 } from "./rules/y8";
+import { RULES } from "./rules/y8";
 import type { EngineResult, Envelope, MultiPolygon, PlotInput, Regime } from "./types";
 
 export function shapeToLngLat(frame: Frame, s: Shape): MultiPolygon {
@@ -61,7 +62,7 @@ export function computeFeasibility(input: PlotInput): EngineResult {
     roadEdges: new Set(input.roads.map((r) => r.edgeIndex)),
     buildingType: input.buildingType,
     disabled: new Set(input.disabledRules),
-    assumptions: { ...DEFAULT_ASSUMPTIONS, ...input.assumptions },
+    assumptions: { ...defaultAssumptions(input.buildingType), ...input.assumptions },
   };
 
   const plotAreaSqm = Math.round(plot.areaSqm);
@@ -71,15 +72,14 @@ export function computeFeasibility(input: PlotInput): EngineResult {
     "low-rise": buildEnvelope(ctx, "low-rise", slicers["low-rise"], status),
     "high-rise": buildEnvelope(ctx, "high-rise", slicers["high-rise"], status),
   };
-  const maxFloorAreaSqm = Y8.far * plotAreaSqm;
-  const needs = openSpaceNeeds(plotAreaSqm, maxFloorAreaSqm, 0);
+  const maxFloorAreaSqm = zoneCapSqm(ctx, plotAreaSqm);
+  const needs = openSpaceNeeds(plotAreaSqm, maxFloorAreaSqm, 0, input.buildingType);
   const { designs, reference } = generateDesigns(ctx, { plotAreaSqm, slicers, envelopes: local, status }, (sh) =>
     shapeToLngLat(frame, sh),
   );
 
   const warnings: string[] = [];
   if (!ctx.frontages.length) warnings.push("Pick the road your plot faces. Road rules are not applied yet.");
-  if (input.buildingType === "office") warnings.push("Office rules are not in yet. Showing condo rules.");
   if (status.ok) warnings.push("Check by hand that the frontage road runs to another public road of 10 m or more.");
 
   const available = (r: Regime) => local[r].available && local[r].slices.length > 0;
@@ -93,7 +93,7 @@ export function computeFeasibility(input: PlotInput): EngineResult {
       maxHeightM: Math.max(0, ...(["low-rise", "high-rise"] as Regime[]).filter(available).map((r) => local[r].maxHeightM)),
       regimeAvailable: { "low-rise": available("low-rise"), "high-rise": available("high-rise") },
     },
-    ruleRecords: RULES.filter((r) => r.appliesTo.includes(input.buildingType === "office" ? "condo" : input.buildingType)),
+    ruleRecords: RULES.filter((r) => r.appliesTo.includes(input.buildingType)),
     rules: evaluateRules(ctx, plotAreaSqm, status),
     envelopes: { "low-rise": toEnvelope(frame, local["low-rise"]), "high-rise": toEnvelope(frame, local["high-rise"]) },
     designs,

@@ -6,9 +6,13 @@ import type { Frontage } from "../geometry/frontage";
 import { shapeArea, type PlotGeom, type Shape } from "../geometry/shape";
 import { createSlicer, type Depths, type Slicer } from "../geometry/slicer";
 import type { Assumptions, BuildingTypeId, Regime, RuleId, RuleResult } from "../types";
-import { RULES, Y8, clearSpaceM, frontSetbackM, sideSetbackM } from "./y8";
+import { DEFAULT_FLOOR_TO_FLOOR_M, RULES, Y8, clearSpaceM, frontSetbackM, officeCapSqm, sideSetbackM } from "./y8";
 
-export const DEFAULT_ASSUMPTIONS: Assumptions = { floorToFloorM: 3.2, avgUnitSqm: 35, netToGross: 0.75 };
+export const DEFAULT_ASSUMPTIONS: Assumptions = { floorToFloorM: DEFAULT_FLOOR_TO_FLOOR_M.condo, avgUnitSqm: 35, netToGross: 0.75 };
+
+export function defaultAssumptions(type: BuildingTypeId): Assumptions {
+  return { ...DEFAULT_ASSUMPTIONS, floorToFloorM: DEFAULT_FLOOR_TO_FLOOR_M[type] };
+}
 
 /** Low-rise buildings must stay under 23 m. */
 export const LOW_RISE_TOP_M = Y8.highRiseM - 0.01;
@@ -110,18 +114,27 @@ export function sizeCapSqm(status: FrontageStatus, regime: Regime): number {
   return status.okLarge ? Infinity : Y8.frontage.bigAreaSqm;
 }
 
+export type OpenSpaceRowId = "osr" | "open-space-land" | "open-space-floor" | "open-space-land-office" | "open-space-floor-office";
+
 export interface OpenSpaceNeeds {
-  rows: { id: "osr" | "open-space-land" | "open-space-floor"; needSqm: number; binding: boolean }[];
+  rows: { id: OpenSpaceRowId; needSqm: number; binding: boolean }[];
   requiredSqm: number;
   permeableSqm: number;
 }
 
 /** Open space a building needs: the stricter of zoning and the two building-law rules. */
-export function openSpaceNeeds(plotAreaSqm: number, floorAreaSqm: number, largestFloorSqm: number): OpenSpaceNeeds {
+export function openSpaceNeeds(
+  plotAreaSqm: number,
+  floorAreaSqm: number,
+  largestFloorSqm: number,
+  type: BuildingTypeId = "condo",
+): OpenSpaceNeeds {
+  const os = Y8.openSpace[type];
+  const suffix = type === "office" ? "-office" : "";
   const raw = [
-    { id: "osr" as const, needSqm: Y8.osrOfFloorArea * floorAreaSqm },
-    { id: "open-space-land" as const, needSqm: Y8.openSpaceOfLand * plotAreaSqm },
-    { id: "open-space-floor" as const, needSqm: Y8.openSpaceOfLargestFloor * largestFloorSqm },
+    { id: "osr" as OpenSpaceRowId, needSqm: Y8.osrOfFloorArea * floorAreaSqm },
+    { id: `open-space-land${suffix}` as OpenSpaceRowId, needSqm: os.land * plotAreaSqm },
+    { id: `open-space-floor${suffix}` as OpenSpaceRowId, needSqm: os.largestFloor * largestFloorSqm },
   ];
   const requiredSqm = Math.max(...raw.map((r) => r.needSqm));
   return {
@@ -132,12 +145,20 @@ export function openSpaceNeeds(plotAreaSqm: number, floorAreaSqm: number, larges
 }
 
 /** Largest footprint the open-space rules allow for a given total floor area. */
-export function maxFootprintSqm(plotAreaSqm: number, floorAreaSqm: number): number {
-  return Math.min(
-    plotAreaSqm - Y8.osrOfFloorArea * floorAreaSqm,
-    plotAreaSqm * (1 - Y8.openSpaceOfLand),
-    plotAreaSqm / (1 + Y8.openSpaceOfLargestFloor),
-  );
+export function maxFootprintSqm(plotAreaSqm: number, floorAreaSqm: number, type: BuildingTypeId = "condo"): number {
+  const os = Y8.openSpace[type];
+  return Math.min(plotAreaSqm - Y8.osrOfFloorArea * floorAreaSqm, plotAreaSqm * (1 - os.land), plotAreaSqm / (1 + os.largestFloor));
+}
+
+/** Widest road the plot faces, or 0 with none. */
+export function widestRoadM(ctx: Context): number {
+  return Math.max(0, ...ctx.frontages.map((f) => f.widthM));
+}
+
+/** Total floor area the zone allows for this building type: FAR, and for an office the road-width tier. */
+export function zoneCapSqm(ctx: Context, plotAreaSqm: number): number {
+  const far = Y8.far * plotAreaSqm;
+  return ctx.buildingType === "office" ? Math.min(far, officeCapSqm(widestRoadM(ctx))) : far;
 }
 
 /** Height where the road rule leaves nothing, or the display cap. */
@@ -203,16 +224,30 @@ function frontText(w: number): string {
 /** The rule list for this plot, one result per record that applies to the building type. */
 export function evaluateRules(ctx: Context, plotAreaSqm: number, status: FrontageStatus): RuleResult[] {
   const maxFloor = Y8.far * plotAreaSqm;
-  const needs = openSpaceNeeds(plotAreaSqm, maxFloor, 0);
+  const type = ctx.buildingType;
+  const cap = zoneCapSqm(ctx, plotAreaSqm);
+  const needs = openSpaceNeeds(plotAreaSqm, cap, 0, type);
   const noRoad = ctx.frontages.length === 0;
   const roads = ctx.frontages.map((f) => `${fmt1(f.widthM)} m road`);
   const out: Record<string, RuleResult> = {
     "land-use": { ruleId: "land-use", status: "pass", valueText: "Allowed" },
     far: { ruleId: "far", status: "info", valueText: `max ${fmt0(maxFloor)} sqm` },
-    osr: { ruleId: "osr", status: "info", valueText: `at least ${fmt0(Y8.osrOfFloorArea * maxFloor)} sqm at full floor area` },
+    osr: { ruleId: "osr", status: "info", valueText: `at least ${fmt0(Y8.osrOfFloorArea * cap)} sqm at full floor area` },
     permeable: { ruleId: "permeable", status: "info", valueText: `at least ${fmt0(needs.permeableSqm)} sqm` },
-    "open-space-land": { ruleId: "open-space-land", status: "info", valueText: `at least ${fmt0(Y8.openSpaceOfLand * plotAreaSqm)} sqm` },
+    "open-space-land": { ruleId: "open-space-land", status: "info", valueText: `at least ${fmt0(Y8.openSpace.condo.land * plotAreaSqm)} sqm` },
     "open-space-floor": { ruleId: "open-space-floor", status: "info", valueText: "30% of the largest floor" },
+    "open-space-land-office": { ruleId: "open-space-land-office", status: "info", valueText: `at least ${fmt0(Y8.openSpace.office.land * plotAreaSqm)} sqm` },
+    "open-space-floor-office": { ruleId: "open-space-floor-office", status: "info", valueText: "10% of the largest floor" },
+    "office-floor-area": noRoad
+      ? { ruleId: "office-floor-area", status: "needs-input", valueText: "max 1,000 sqm until a road is picked" }
+      : {
+          ruleId: "office-floor-area",
+          status: "info",
+          valueText: `max ${fmt0(officeCapSqm(widestRoadM(ctx)))} sqm on a ${fmt1(widestRoadM(ctx))} m road`,
+          detail: "A station within 500 m would allow up to 10,000 sqm; not checked.",
+        },
+    "office-station": { ruleId: "office-station", status: "info", valueText: "Not checked: no station data" },
+    "parking-office": { ruleId: "parking-office", status: "info", valueText: "Not counted: check by hand" },
     "front-setback": noRoad
       ? { ruleId: "front-setback", status: "needs-input", valueText: "Pick the road your plot faces" }
       : { ruleId: "front-setback", status: "info", valueText: ctx.frontages.map((f) => frontText(f.widthM)).join("; "), detail: roads.join("; ") },
@@ -258,7 +293,6 @@ export function evaluateRules(ctx: Context, plotAreaSqm: number, status: Frontag
     },
     eia: { ruleId: "eia", status: "info", valueText: "Likely needed, check: from 80 units or 4,000 sqm" },
   };
-  const type = ctx.buildingType === "office" ? "condo" : ctx.buildingType;
   return RULES.filter((r) => r.appliesTo.includes(type)).map((r) => {
     const res = out[r.id];
     if (r.toggleable && ctx.disabled.has(r.id)) return { ...res, status: "ignored" as const, detail: "Ignored by you" };

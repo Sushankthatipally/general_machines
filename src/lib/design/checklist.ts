@@ -2,8 +2,8 @@
  * Pass/fail checklist for one design: one row per rule in the rule list, with the margin.
  */
 import { shapeArea, subtractShapes } from "../geometry/shape";
-import { isOn, openSpaceNeeds, type Context } from "../rules/evaluate";
-import { RULES, Y8, clearSpaceM, frontSetbackM, isLargeBuilding, sideSetbackM } from "../rules/y8";
+import { isOn, openSpaceNeeds, widestRoadM, type Context } from "../rules/evaluate";
+import { RULES, Y8, clearSpaceM, frontSetbackM, isLargeBuilding, officeCapSqm, sideSetbackM } from "../rules/y8";
 import type { Check, CheckStatus, RuleId } from "../types";
 import type { DesignInputs, LocalDesign } from "./generate";
 
@@ -30,12 +30,16 @@ export function checkDesign(ctx: Context, inp: DesignInputs, d: LocalDesign): De
   const gfa = d.totalFloorAreaSqm;
   const open = plot - d.footprintSqm;
   const largest = Math.max(0, ...d.floors.map((f) => f.areaSqm));
-  const needs = openSpaceNeeds(plot, gfa, largest);
-  const units = Math.floor((gfa * ctx.assumptions.netToGross) / ctx.assumptions.avgUnitSqm);
-  const unitParking = ctx.assumptions.avgUnitSqm >= Y8.parking.minUnitSqm ? units * Y8.parking.perUnit : 0;
+  const isOffice = ctx.buildingType === "office";
+  const needs = openSpaceNeeds(plot, gfa, largest, ctx.buildingType);
+  // Units and parking counts are residential logic; offices have neither here.
+  const units = isOffice ? 0 : Math.floor((gfa * ctx.assumptions.netToGross) / ctx.assumptions.avgUnitSqm);
+  const unitParking = !isOffice && ctx.assumptions.avgUnitSqm >= Y8.parking.minUnitSqm ? units * Y8.parking.perUnit : 0;
   const large = isLargeBuilding(gfa, largest, d.heightM);
-  const largeParking = large ? Math.ceil(gfa / Y8.largeBuilding.sqmPerSpace) : 0;
+  const largeParking = !isOffice && large ? Math.ceil(gfa / Y8.largeBuilding.sqmPerSpace) : 0;
   const parking = Math.max(unitParking, largeParking);
+  const road = widestRoadM(ctx);
+  const officeCap = officeCapSqm(road);
   const highRise = d.heightM >= Y8.highRiseM;
   const veryLarge = gfa >= Y8.veryLargeSqm;
   const needsMr33 = highRise || veryLarge;
@@ -55,6 +59,14 @@ export function checkDesign(ctx: Context, inp: DesignInputs, d: LocalDesign): De
 
   const rows: Record<string, Omit<Check, "ruleId" | "label">> = {
     "land-use": { status: "pass", actual: "Condo", limit: "Allowed in ย.8" },
+    "office-floor-area": {
+      status: gfa <= officeCap ? "pass" : "fail",
+      actual: `${n0(gfa)} sqm`,
+      limit: `max ${n0(officeCap)} sqm on a ${n1(road)} m road`,
+      note: "Capped by road width only. Within 500 m of a station allows up to 10,000 sqm on any road; not checked.",
+    },
+    "office-station": { status: "not-checked", actual: "Not checked", limit: "Within 500 m of a station", note: "We have no station data." },
+    "parking-office": { status: "not-checked", actual: "Not counted", limit: "Office parking rules", note: "Check office parking by hand." },
     far: {
       status: gfa <= Y8.far * plot ? "pass" : "fail",
       actual: `${n0(gfa)} sqm (FAR ${(plot ? gfa / plot : 0).toFixed(2)})`,
@@ -160,8 +172,7 @@ export function checkDesign(ctx: Context, inp: DesignInputs, d: LocalDesign): De
     };
   }
 
-  const type = ctx.buildingType === "office" ? "condo" : ctx.buildingType;
-  const checks: Check[] = RULES.filter((r) => r.appliesTo.includes(type)).map((r) => ({
+  const checks: Check[] = RULES.filter((r) => r.appliesTo.includes(ctx.buildingType)).map((r) => ({
     ruleId: r.id,
     label: r.nameEn,
     ...rows[r.id],

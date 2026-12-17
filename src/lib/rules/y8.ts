@@ -6,7 +6,7 @@
  * so the rules list cannot drift from what the engine applies. A second building type is
  * added as more records (appliesTo) and more numbers below, not new code paths.
  */
-import type { RuleRecord, RuleSource } from "../types";
+import type { BuildingTypeId, RuleRecord, RuleSource } from "../types";
 
 const CITY_PLAN = "Bangkok City Plan 2556 (Royal Gazette vol. 130, part 41 Kor, 16 May 2013)";
 const MR55 = "Ministerial Regulation 55 (2000)";
@@ -26,10 +26,18 @@ export const Y8 = {
   osrOfFloorArea: 0.05,
   /** Share of the required open space that must be permeable and planted. */
   permeableShare: 0.5,
-  /** Building-law open space for residential buildings, share of land. */
-  openSpaceOfLand: 0.3,
-  /** Building-law open space for residential buildings, share of the largest floor. */
-  openSpaceOfLargestFloor: 0.3,
+  /** Building-law open space as a share of land and of the largest floor: 30% residential, 10% other. */
+  openSpace: {
+    condo: { land: 0.3, largestFloor: 0.3 },
+    office: { land: 0.1, largestFloor: 0.1 },
+  },
+  /** Office floor area by the right-of-way of the road the plot faces (clause 15 (12)). Over 10,000 sqm is banned. */
+  officeTiers: [
+    { roadM: 30, maxSqm: 10_000 },
+    { roadM: 16, maxSqm: 5_000 },
+    { roadM: 12, maxSqm: 2_000 },
+    { roadM: 0, maxSqm: 1_000 },
+  ],
   /** At this height and above a building is a high-rise (MR33 clause 1). */
   highRiseM: 23,
   /** At this total floor area and above a building is very large (MR33 clause 1). */
@@ -64,6 +72,14 @@ export function isLargeBuilding(totalSqm: number, largestFloorSqm: number, heigh
   const l = Y8.largeBuilding;
   return totalSqm >= l.areaSqm || largestFloorSqm >= l.areaSqm || (heightM >= l.heightM && totalSqm > l.tallAreaSqm);
 }
+
+/** Largest office floor area allowed on a plot facing a road of right-of-way w, without a nearby station. */
+export function officeCapSqm(w: number): number {
+  return Y8.officeTiers.find((t) => w >= t.roadM)!.maxSqm;
+}
+
+/** Floor-to-floor height assumed when the user has not set one. */
+export const DEFAULT_FLOOR_TO_FLOOR_M: Record<BuildingTypeId, number> = { condo: 3.2, office: 3.6 };
 
 /** Clear space all round the building (Bangkok ordinance clause 55). */
 export function clearSpaceM(buildingTopM: number): number {
@@ -141,6 +157,56 @@ export const RULES: RuleRecord[] = [
     toggleable: false,
     appliesTo: ["condo"],
     source: src(MR55, "clause 33 (1)", MR55_URL),
+    confidence: "secondary",
+  },
+  {
+    id: "office-floor-area",
+    nameEn: "Office size by road width",
+    nameTh: "สำนักงานตามขนาดเขตทาง",
+    valueText: "Up to 1,000 sqm on any road; 2,000 sqm on 12 m; 5,000 sqm on 16 m; 10,000 sqm on 30 m. Never over 10,000 sqm",
+    whatItDoes:
+      "Caps office floor area by the right-of-way of the road the plot faces. Gazette: (ก) เกิน 1,000 แต่ไม่เกิน 2,000 ตารางเมตร ... เขตทางไม่น้อยกว่า 12 เมตร; (ข) เกิน 2,000 แต่ไม่เกิน 5,000 ... 16 เมตร; (ค) เกิน 5,000 แต่ไม่เกิน 10,000 ... 30 เมตร. We count total floor area as business area, which is stricter.",
+    kind: "check",
+    toggleable: false,
+    appliesTo: ["office"],
+    source: src(CITY_PLAN, "clause 15 (12) (ก) to (ค)"),
+    confidence: "verified",
+  },
+  {
+    id: "office-station",
+    nameEn: "Office near a mass-transit station",
+    nameTh: "สำนักงานภายในระยะ 500 เมตร จากสถานีรถไฟฟ้า",
+    valueText: "Within 500 m of a station, up to 10,000 sqm on any road",
+    whatItDoes:
+      "Gazette: หรือตั้งอยู่ภายในระยะ 500 เมตร จากบริเวณโดยรอบสถานีรถไฟฟ้าขนส่งมวลชน. Not checked: we have no station data, so the cap uses road width only.",
+    kind: "check",
+    toggleable: false,
+    appliesTo: ["office"],
+    source: src(CITY_PLAN, "clause 15 (12) (ก) to (ค)"),
+    confidence: "verified",
+  },
+  {
+    id: "open-space-land-office",
+    nameEn: "Open space, 10% of land",
+    nameTh: "ที่ว่างไม่น้อยกว่าร้อยละ 10 ของพื้นที่ดิน",
+    valueText: "At least 10% of the plot",
+    whatItDoes: "Building-law open space for a non-residential building. The zoning 5% of floor area usually binds instead.",
+    kind: "check",
+    toggleable: false,
+    appliesTo: ["office"],
+    source: src(MR33, "clause 6 (2)", MR33_URL),
+    confidence: "secondary",
+  },
+  {
+    id: "open-space-floor-office",
+    nameEn: "Open space, 10% of largest floor",
+    nameTh: "ที่ว่างไม่น้อยกว่าร้อยละ 10 ของพื้นที่ชั้นที่มากที่สุด",
+    valueText: "At least 10% of the largest floor",
+    whatItDoes: "National rule for non-residential buildings. Shown beside the others; the stricter one binds.",
+    kind: "check",
+    toggleable: false,
+    appliesTo: ["office"],
+    source: src(MR55, "clause 33 (2)", MR55_URL),
     confidence: "secondary",
   },
   {
@@ -262,6 +328,18 @@ export const RULES: RuleRecord[] = [
     toggleable: false,
     appliesTo: ["condo"],
     source: src(BKK, "parking clauses for large buildings (clause number unconfirmed)", BKK_URL),
+    confidence: "secondary",
+  },
+  {
+    id: "parking-office",
+    nameEn: "Parking for an office",
+    nameTh: "ที่จอดรถยนต์สำหรับสำนักงาน",
+    valueText: "Not counted",
+    whatItDoes: "Office parking depends on rules we have not verified, so it is not counted. Check it by hand.",
+    kind: "check",
+    toggleable: false,
+    appliesTo: ["office"],
+    source: src(BKK, "parking clauses (not verified for offices)", BKK_URL),
     confidence: "secondary",
   },
   {
