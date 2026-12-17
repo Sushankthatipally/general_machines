@@ -11,18 +11,21 @@ import {
   formatPanoDate,
   headingToPlot,
   initialView,
+  keyWorksOn,
   plotOffset,
   stepLinks,
   type PanoLink,
   type PanoMeta,
 } from "@/lib/street/pano";
 import { StreetScene, buildStreetDesign, type View } from "@/lib/street/scene";
-import type { Design, LngLat, RoadEdge } from "@/lib/types";
+import type { BuildingTypeId, Design, LngLat, RoadEdge } from "@/lib/types";
+import { roadEdgeOf } from "@/lib/ar/model";
 
 interface Props {
   ring: LngLat[];
   roads: RoadEdge[];
   design: Design;
+  buildingType: BuildingTypeId;
   /** Opens the Real city 3D view instead (when there is no Street View here). */
   onOpenCity: () => void;
 }
@@ -48,8 +51,10 @@ const btn =
  * real place and size. One Street View session per open; panoramas are kept in memory only
  * while this view is open.
  */
-export function StreetView({ ring: ringProp, roads: roadsProp, design, onOpenCity }: Props) {
+export function StreetView({ ring: ringProp, roads: roadsProp, design, buildingType, onOpenCity }: Props) {
   const apiKey = googleMapsKey();
+  // Off the hosts the key allows, Google refuses every call, so make none and say so calmly.
+  const [allowedHost] = useState(() => keyWorksOn(window.location.host));
   const hostRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<StreetScene | null>(null);
   const sessionRef = useRef<Promise<string> | null>(null);
@@ -133,7 +138,7 @@ export function StreetView({ ring: ringProp, roads: roadsProp, design, onOpenCit
   // Find the panorama in front of the plot whenever the plot or its roads change.
   const abortRef = useRef<AbortController | null>(null);
   useEffect(() => {
-    if (!apiKey) return;
+    if (!apiKey || !allowedHost) return;
     const ac = new AbortController();
     abortRef.current = ac;
     void (async () => {
@@ -158,14 +163,17 @@ export function StreetView({ ring: ringProp, roads: roadsProp, design, onOpenCit
     return () => ac.abort();
     // show is left out on purpose: a new design height must not look up Street View again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [apiKey, ring, roads, session, attempt]);
+  }, [apiKey, allowedHost, ring, roads, session, attempt]);
 
   // Place the design for the current panorama.
   useEffect(() => {
     const scene = sceneRef.current;
     if (!scene || !pano) return;
-    scene.setDesign(buildStreetDesign(design, ring), designPosition(plotOffset([pano.lng, pano.lat], ring)));
-  }, [design, ring, pano]);
+    scene.setDesign(
+      buildStreetDesign(design, buildingType, ring, roadEdgeOf(ring, roads)),
+      designPosition(plotOffset([pano.lng, pano.lat], ring)),
+    );
+  }, [design, buildingType, ring, roads, pano]);
 
   useEffect(() => sceneRef.current?.setDesignVisible(showDesign), [showDesign, pano]);
 
@@ -278,6 +286,10 @@ export function StreetView({ ring: ringProp, roads: roadsProp, design, onOpenCit
           This view shows Google Street View from the road with your design drawn in. It turns on once the site has a
           Google Maps key.
         </Notice>
+      ) : !allowedHost || (status.kind === "error" && status.refused) ? (
+        <Notice title="Street View is not available here right now" action={<CityButton onClick={onOpenCity} />}>
+          You can still see the design among the real buildings in Real city 3D.
+        </Notice>
       ) : status.kind === "finding" ? (
         <Notice title="Finding the nearest Street View">
           <Loader2 className="mx-auto size-5 motion-safe:animate-spin" aria-hidden="true" />
@@ -294,21 +306,17 @@ export function StreetView({ ring: ringProp, roads: roadsProp, design, onOpenCit
         </Notice>
       ) : status.kind === "error" ? (
         <Notice
-          title={status.refused ? "Street View is not available here" : "Street View did not load"}
+          title="Street View did not load"
           action={
             <div className="flex flex-wrap justify-center gap-2">
-              {!status.refused && (
-                <button type="button" className={btn} onClick={() => setAttempt((a) => a + 1)}>
-                  Try again
-                </button>
-              )}
+              <button type="button" className={btn} onClick={() => setAttempt((a) => a + 1)}>
+                Try again
+              </button>
               <CityButton onClick={onOpenCity} />
             </div>
           }
         >
-          {status.refused
-            ? "Google refused the Street View request on this address. Real city 3D shows the design among the real buildings."
-            : "Check the connection and try again, or see the design in Real city 3D."}
+          Check the connection and try again, or see the design in Real city 3D.
         </Notice>
       ) : null}
     </div>
@@ -319,7 +327,7 @@ function CityButton({ onClick }: { onClick: () => void }) {
   return (
     <button type="button" className={btn} onClick={onClick}>
       <Globe className="size-4" aria-hidden="true" />
-      Open Real city 3D
+      Try Real city 3D
     </button>
   );
 }

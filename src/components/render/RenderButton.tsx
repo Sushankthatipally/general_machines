@@ -229,7 +229,7 @@ function RenderModal({
         <div className="relative min-h-0 flex-1 overflow-auto bg-muted">
           {/* Kept mounted while the AI tab shows, so coming back reuses the same Street View session. */}
           <div className={tab === "street" ? undefined : "hidden"}>
-            <StreetView ring={input.ring} roads={input.roads} design={design} onOpenCity={openCity} />
+            <StreetView ring={input.ring} roads={input.roads} design={design} buildingType={input.buildingType} onOpenCity={openCity} />
           </div>
           {tab === "street" ? null : !snapshot ? (
             <p className="p-6 text-sm text-destructive">{captureError}</p>

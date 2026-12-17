@@ -12,6 +12,7 @@ import {
   formatPanoDate,
   headingToPlot,
   initialView,
+  keyWorksOn,
   plotOffset,
   roadProbes,
   sphereYawRad,
@@ -225,6 +226,15 @@ describe("stepLinks", () => {
     expect(s.left?.panoId).toBe("west");
     expect(s.right?.panoId).toBe("east");
     expect(stepLinks([], 30)).toEqual({ left: null, right: null });
+  });
+});
+
+describe("keyWorksOn", () => {
+  it("allows only the hosts the key is restricted to", () => {
+    expect(keyWorksOn("plotline.sushank.dev")).toBe(true);
+    expect(keyWorksOn("localhost:3005")).toBe(true);
+    expect(keyWorksOn("localhost:3009")).toBe(false);
+    expect(keyWorksOn("evil.example")).toBe(false);
   });
 });
 

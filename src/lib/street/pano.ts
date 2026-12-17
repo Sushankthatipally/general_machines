@@ -24,6 +24,14 @@ export const MAX_FOV = 90;
 
 const RAD = Math.PI / 180;
 
+/** Hosts the browser key accepts (its referrer restriction). Google refuses every call from anywhere else. */
+export const KEY_HOSTS = ["plotline.sushank.dev", "localhost:3005"];
+
+/** Whether Street View can work on this host, so we never call Google where it would refuse. */
+export function keyWorksOn(host: string): boolean {
+  return KEY_HOSTS.includes(host);
+}
+
 export interface PanoLink {
   panoId: string;
   heading: number;
