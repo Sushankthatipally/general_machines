@@ -1,0 +1,186 @@
+import { describe, expect, it } from "vitest";
+import { computeFeasibility } from "@/lib/engine";
+import { generateLocal } from "@/lib/design/generate";
+import { buildFrontages } from "@/lib/geometry/frontage";
+import { preparePlot } from "@/lib/geometry/plot";
+import { shapeArea, subtractShapes, toMulti } from "@/lib/geometry/shape";
+import {
+  DEFAULT_ASSUMPTIONS,
+  buildEnvelope,
+  frontageStatus,
+  makeSlicers,
+  maxFootprintSqm,
+  type Context,
+} from "@/lib/rules/evaluate";
+import type { EngineResult } from "@/lib/types";
+import { L_SHAPE, SQ40, input, road } from "./helpers";
+
+type Ok = Extract<EngineResult, { ok: true }>;
+
+function run(...args: Parameters<typeof input>): Ok {
+  const r = computeFeasibility(input(...args));
+  if (!r.ok) throw new Error(r.error.message);
+  return r;
+}
+
+function local(ring: [number, number][], roads: { edgeIndex: number; widthM: number }[]) {
+  const p = preparePlot(ring.map(([x, y]) => ({ x, y })));
+  if (!p.ok) throw new Error(p.error.message);
+  const ctx: Context = {
+    plot: p.plot,
+    frontages: buildFrontages(p.plot, roads),
+    roadEdges: new Set(roads.map((r) => r.edgeIndex)),
+    buildingType: "condo",
+    disabled: new Set(),
+    assumptions: DEFAULT_ASSUMPTIONS,
+  };
+  const status = frontageStatus(ctx);
+  const slicers = makeSlicers(ctx);
+  const envelopes = {
+    "low-rise": buildEnvelope(ctx, "low-rise", slicers["low-rise"], status),
+    "high-rise": buildEnvelope(ctx, "high-rise", slicers["high-rise"], status),
+  };
+  const plotAreaSqm = Math.round(p.plot.areaSqm);
+  return { ctx, slicers, plotAreaSqm, out: generateLocal(ctx, { plotAreaSqm, slicers, envelopes, status }) };
+}
+
+const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+
+describe("designs", () => {
+  it("AE1: two counted designs on 1 rai, each at most 9,600 sqm, floors summing to the total", () => {
+    const r = run(SQ40, [road(0, 30)]);
+    expect(r.designs.length).toBeGreaterThanOrEqual(2);
+    expect(r.designs.every((d) => !d.isReference)).toBe(true);
+    expect(r.reference.isReference).toBe(true);
+    for (const d of r.designs) {
+      expect(d.floors.length).toBeGreaterThan(0);
+      expect(d.totalFloorAreaSqm).toBeLessThanOrEqual(9600);
+      expect(sum(d.floors.map((f) => f.areaSqm))).toBe(d.totalFloorAreaSqm);
+      expect(d.far).toBeCloseTo(d.totalFloorAreaSqm / 1600, 9);
+      expect(d.passes).toBe(true);
+    }
+  });
+
+  it("footprints never exceed what the open-space rules allow", () => {
+    for (const w of [8, 12, 30]) {
+      const r = run(SQ40, [road(0, w)]);
+      for (const d of [...r.designs, r.reference].filter((x) => !x.isReference)) {
+        expect(d.footprintSqm).toBeLessThanOrEqual(maxFootprintSqm(1600, d.totalFloorAreaSqm) + 0.5);
+        expect(d.openSpaceSqm).toBe(1600 - d.footprintSqm);
+      }
+    }
+  });
+
+  it("on an 8 m road no design reaches 23 m", () => {
+    const r = run(SQ40, [road(0, 8)]);
+    for (const d of r.designs) {
+      expect(d.heightM).toBeLessThan(23);
+      expect(d.regime).toBe("low-rise");
+    }
+    expect(r.reference.heightM).toBeLessThan(23);
+  });
+
+  it("on an L-shaped plot no floor lies outside its envelope slice", () => {
+    const { slicers, out } = local(L_SHAPE, [{ edgeIndex: 0, widthM: 12 }]);
+    for (const d of [...out.designs, out.reference]) {
+      expect(d.floors.length).toBeGreaterThan(0);
+      for (const f of d.floors) {
+        const slice = slicers[d.regime](f.topM, { buildingTopM: d.heightM });
+        expect(shapeArea(subtractShapes(f.shape, slice))).toBeLessThan(0.05);
+      }
+    }
+  });
+
+  it("a plot too small for any floor gives failing designs with a reason, not a crash", () => {
+    const r = run(
+      [
+        [0, 0],
+        [6, 0],
+        [6, 6],
+        [0, 6],
+      ],
+      [road(0, 8)],
+    );
+    expect(r.designs.length).toBeGreaterThanOrEqual(2);
+    for (const d of r.designs) {
+      expect(d.passes).toBe(false);
+      expect(d.failReason).toMatch(/no floor/i);
+      expect(d.totalFloorAreaSqm).toBe(0);
+    }
+  });
+
+  it("a 3,200 sqm plot on an 8 m road gives designs under 10,000 sqm that pass the frontage check", () => {
+    const r = run(
+      [
+        [0, 0],
+        [80, 0],
+        [80, 40],
+        [0, 40],
+      ],
+      [road(0, 8)],
+    );
+    for (const d of r.designs) {
+      expect(d.totalFloorAreaSqm).toBeLessThan(10000);
+      expect(d.checks.find((c) => c.ruleId === "high-rise-frontage")!.status).toBe("pass");
+      expect(d.passes).toBe(true);
+    }
+  });
+
+  it("design A in the high-rise regime keeps its podium 6 m from every boundary", () => {
+    const { out } = local(SQ40, [{ edgeIndex: 0, widthM: 30 }]);
+    const a = out.designs.find((d) => d.id === "tower-podium")!;
+    expect(a.regime).toBe("high-rise");
+    expect(a.heightM).toBeGreaterThanOrEqual(23);
+    for (const poly of toMulti(a.floors[0].shape)) {
+      for (const p of poly[0]) {
+        expect(p.x).toBeGreaterThanOrEqual(6 - 0.01);
+        expect(p.x).toBeLessThanOrEqual(34 + 0.01);
+        expect(p.y).toBeGreaterThanOrEqual(6 - 0.01);
+        expect(p.y).toBeLessThanOrEqual(34 + 0.01);
+      }
+    }
+  });
+
+  it("displayed floor areas are whole square metres that sum exactly to the displayed total", () => {
+    const r = run(L_SHAPE, [road(0, 16)]);
+    for (const d of [...r.designs, r.reference]) {
+      for (const f of d.floors) expect(Number.isInteger(f.areaSqm)).toBe(true);
+      expect(sum(d.floors.map((f) => f.areaSqm))).toBe(d.totalFloorAreaSqm);
+    }
+  });
+
+  it("each design's checklist covers every rule in the rule list, marking the binding open-space row", () => {
+    const r = run(SQ40, [road(0, 30)]);
+    for (const d of r.designs) {
+      expect(d.checks.map((c) => c.ruleId).sort()).toEqual(r.ruleRecords.map((x) => x.id).sort());
+      const os = d.checks.filter((c) => ["osr", "open-space-land", "open-space-floor"].includes(c.ruleId));
+      expect(os.some((c) => c.binding)).toBe(true);
+    }
+  });
+
+  it("a switched-off rule shows as ignored in every design's checklist", () => {
+    const r = run(SQ40, [road(0, 30)], { disabledRules: ["side-setback"] });
+    for (const d of r.designs) expect(d.checks.find((c) => c.ruleId === "side-setback")!.status).toBe("ignored");
+  });
+
+  it("recomputes a 20-vertex plot in under 30 ms", () => {
+    const ring: [number, number][] = Array.from({ length: 20 }, (_, i) => {
+      const a = (i / 20) * 2 * Math.PI;
+      const rad = i % 2 ? 30 : 38;
+      return [rad * Math.cos(a), rad * Math.sin(a)];
+    });
+    const args = input(ring, [road(0, 30), road(10, 10)]);
+    computeFeasibility(args); // warm up
+    const times: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      // a new ring each time, so nothing is cached between runs
+      const moved = { ...args, ring: args.ring.map(([x, y]) => [x + i * 1e-6, y] as [number, number]) };
+      const t = performance.now();
+      const res = computeFeasibility(moved);
+      times.push(performance.now() - t);
+      expect(res.ok).toBe(true);
+    }
+    times.sort((a, b) => a - b);
+    expect(times[2]).toBeLessThan(30);
+  });
+});

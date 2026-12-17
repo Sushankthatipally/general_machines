@@ -5,21 +5,19 @@
  * All setback buffers use round joins and caps, so a setback is a true distance.
  */
 import {
-  ClipType,
   EndType,
   FillRule,
   JoinType,
-  PolyTree64,
+  PointInPolygonResult,
   areaPaths,
-  booleanOpWithPolyTree,
   difference,
   inflatePaths,
   intersect,
+  pointInPolygon,
   union,
   area as pathArea,
   type Path64,
   type Paths64,
-  type PolyPath64,
 } from "clipper2-ts";
 import type { Frontage } from "./frontage";
 
@@ -180,23 +178,14 @@ export function shapePoints(s: Shape): Pt[] {
   return s.flatMap((path) => path.map((p) => ({ x: p.x / SCALE, y: p.y / SCALE })));
 }
 
-/** Splits a shape into polygons with their holes, in metres. */
+/** Splits a shape into polygons with their holes, in metres. Holes go to the smallest outer around them. */
 export function toMulti(s: Shape): LocalMulti {
-  if (!s.length) return [];
-  const tree = new PolyTree64();
-  booleanOpWithPolyTree(ClipType.Union, s, null, tree, FillRule.NonZero);
-  const out: LocalMulti = [];
   const ring = (p: Path64): Pt[] => p.map((q) => ({ x: q.x / SCALE, y: q.y / SCALE }));
-  const visitOuter = (node: PolyPath64) => {
-    if (!node.poly) return;
-    const poly: LocalPolygon = [ring(node.poly)];
-    for (let i = 0; i < node.count; i++) {
-      const hole = node.child(i);
-      if (hole.poly) poly.push(ring(hole.poly));
-      for (let j = 0; j < hole.count; j++) visitOuter(hole.child(j));
-    }
-    out.push(poly);
-  };
-  for (let i = 0; i < tree.count; i++) visitOuter(tree.child(i));
-  return out;
+  const outers = s.filter((p) => pathArea(p) > 0).sort((a, b) => pathArea(a) - pathArea(b));
+  const polys: LocalMulti = outers.map((p) => [ring(p)]);
+  for (const hole of s.filter((p) => pathArea(p) < 0)) {
+    const k = outers.findIndex((o) => pointInPolygon(hole[0], o) !== PointInPolygonResult.IsOutside);
+    if (k >= 0) polys[k].push(ring(hole));
+  }
+  return polys.reverse();
 }

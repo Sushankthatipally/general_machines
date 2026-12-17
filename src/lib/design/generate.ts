@@ -1,0 +1,258 @@
+/**
+ * Concept massings that fit the envelope. Each design picks a regime and every floor is clipped
+ * to that regime's plate at the floor's base and top. Floors stop at the floor area cap (FAR and
+ * the MR33 size limit), at the regime's height limit, or when the plate is too small.
+ * The footprint is held to what the open-space rules allow.
+ */
+import {
+  insetShape,
+  intersectShapes,
+  rectShape,
+  shapeArea,
+  shapeCentroid,
+  shapePoints,
+  unionShapes,
+  type Pt,
+  type Shape,
+} from "../geometry/shape";
+import type { Slicer } from "../geometry/slicer";
+import {
+  LOW_RISE_TOP_M,
+  maxFootprintSqm,
+  sizeCapSqm,
+  type Context,
+  type FrontageStatus,
+  type LocalEnvelope,
+} from "../rules/evaluate";
+import { Y8 } from "../rules/y8";
+import type { Design, DesignId, MultiPolygon, Regime } from "../types";
+import { checkDesign } from "./checklist";
+
+/** Floors smaller than this are not worth building. */
+const MIN_FLOOR_SQM = 30;
+/** A design stops when the envelope cuts a floor below this share of its planned plate. */
+const MIN_PLAN_SHARE = 0.6;
+const PODIUM_FLOORS = 3;
+/** The tower plate aims for this share of the podium plate. */
+const TOWER_SHARE = 0.55;
+const MIN_TOWER_SQM = 150;
+/** Depth of a double-loaded slab block. */
+const SLAB_DEPTH_M = 18;
+
+export interface DesignInputs {
+  plotAreaSqm: number;
+  slicers: Record<Regime, Slicer>;
+  envelopes: Record<Regime, LocalEnvelope>;
+  status: FrontageStatus;
+}
+
+export interface LocalFloor {
+  index: number;
+  baseM: number;
+  topM: number;
+  shape: Shape;
+  /** Whole square metres, as displayed. */
+  areaSqm: number;
+}
+
+export interface LocalDesign {
+  id: DesignId;
+  name: string;
+  regime: Regime;
+  isReference: boolean;
+  floors: LocalFloor[];
+  heightM: number;
+  totalFloorAreaSqm: number;
+  footprintSqm: number;
+}
+
+const round2 = (x: number) => Math.round(x * 100) / 100;
+
+/** Shrinks a shape evenly until its area is at most maxSqm. */
+function fitArea(s: Shape, maxSqm: number): Shape {
+  const a = shapeArea(s);
+  if (a <= maxSqm) return s;
+  if (maxSqm <= 0) return [];
+  let lo = 0;
+  let hi = Math.sqrt(a) / 2;
+  for (let i = 0; i < 16; i++) {
+    const mid = (lo + hi) / 2;
+    if (shapeArea(insetShape(s, mid)) > maxSqm) lo = mid;
+    else hi = mid;
+  }
+  return insetShape(s, hi);
+}
+
+function convexHull(pts: Pt[]): Pt[] {
+  const p = [...pts].sort((a, b) => a.x - b.x || a.y - b.y);
+  if (p.length < 3) return p;
+  const cross = (o: Pt, a: Pt, b: Pt) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const lower: Pt[] = [];
+  for (const q of p) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], q) <= 0) lower.pop();
+    lower.push(q);
+  }
+  const upper: Pt[] = [];
+  for (const q of [...p].reverse()) {
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], q) <= 0) upper.pop();
+    upper.push(q);
+  }
+  return [...lower.slice(0, -1), ...upper.slice(0, -1)];
+}
+
+/** Direction of the long side of the smallest rectangle around the shape. */
+function longAxis(s: Shape): Pt {
+  const hull = convexHull(shapePoints(s));
+  let best = { area: Infinity, u: { x: 1, y: 0 } };
+  for (let i = 0; i < hull.length; i++) {
+    const a = hull[i];
+    const b = hull[(i + 1) % hull.length];
+    const l = Math.hypot(b.x - a.x, b.y - a.y);
+    if (l === 0) continue;
+    const u = { x: (b.x - a.x) / l, y: (b.y - a.y) / l };
+    let minU = Infinity, maxU = -Infinity, minN = Infinity, maxN = -Infinity;
+    for (const p of hull) {
+      const su = p.x * u.x + p.y * u.y;
+      const sn = -p.x * u.y + p.y * u.x;
+      minU = Math.min(minU, su); maxU = Math.max(maxU, su);
+      minN = Math.min(minN, sn); maxN = Math.max(maxN, sn);
+    }
+    const area = (maxU - minU) * (maxN - minN);
+    if (area < best.area) best = { area, u: maxU - minU >= maxN - minN ? u : { x: -u.y, y: u.x } };
+  }
+  return best.u;
+}
+
+interface StackSpec {
+  regime: Regime;
+  /** Intended plate for floor i before the envelope clip, or null for the whole envelope. */
+  plan: (i: number) => Shape | null;
+  capSqm: number;
+  topLimitM: number;
+}
+
+function stackFloors(ctx: Context, inp: DesignInputs, spec: StackSpec, buildingTopM: number, maxFloors: number): LocalFloor[] {
+  const f = ctx.assumptions.floorToFloorM;
+  const slice = inp.slicers[spec.regime];
+  const floors: LocalFloor[] = [];
+  let total = 0;
+  for (let i = 0; i < maxFloors; i++) {
+    const baseM = round2(i * f);
+    const topM = round2((i + 1) * f);
+    if (topM > spec.topLimitM + 1e-9) break;
+    // Every setback depth grows with height, so the plate at the floor's top lies inside the
+    // plate at its base: clipping to the top plate clips to both.
+    const envelope = slice(topM, { buildingTopM });
+    const plan = spec.plan(i);
+    let shape = plan ? intersectShapes(plan, envelope) : envelope;
+    let areaSqm = Math.round(shapeArea(shape));
+    if (areaSqm < MIN_FLOOR_SQM) break;
+    if (plan && areaSqm < MIN_PLAN_SHARE * shapeArea(plan)) break;
+    if (total + areaSqm > spec.capSqm) {
+      const room = spec.capSqm - total;
+      if (room < MIN_FLOOR_SQM) break;
+      shape = fitArea(shape, room - 0.5);
+      areaSqm = Math.round(shapeArea(shape));
+      if (areaSqm < MIN_FLOOR_SQM || total + areaSqm > spec.capSqm) break;
+      floors.push({ index: i, baseM, topM, shape, areaSqm });
+      break;
+    }
+    floors.push({ index: i, baseM, topM, shape, areaSqm });
+    total += areaSqm;
+  }
+  return floors;
+}
+
+/**
+ * Whole-building rules (side setback, clear space) depend on the final height, so stack once
+ * assuming the tallest building the regime allows, then again with the height actually reached.
+ * Plates only grow in the second pass, so it is never less safe.
+ */
+function stack(ctx: Context, inp: DesignInputs, spec: StackSpec): LocalFloor[] {
+  const f = ctx.assumptions.floorToFloorM;
+  const first = stackFloors(ctx, inp, spec, spec.topLimitM, Infinity);
+  if (!first.length) return first;
+  const second = stackFloors(ctx, inp, spec, first.length * f, first.length);
+  return second.length ? second : first;
+}
+
+function finish(id: DesignId, name: string, regime: Regime, floors: LocalFloor[], isReference = false): LocalDesign {
+  return {
+    id,
+    name,
+    regime,
+    isReference,
+    floors,
+    heightM: floors.length ? floors[floors.length - 1].topM : 0,
+    totalFloorAreaSqm: floors.reduce((s, fl) => s + fl.areaSqm, 0),
+    footprintSqm: Math.round(shapeArea(unionShapes(floors.map((fl) => fl.shape)))),
+  };
+}
+
+function regimeTop(inp: DesignInputs, regime: Regime): number {
+  return regime === "low-rise" ? Math.min(LOW_RISE_TOP_M, inp.envelopes["low-rise"].maxHeightM) : inp.envelopes["high-rise"].maxHeightM;
+}
+
+function capFor(inp: DesignInputs, regime: Regime): number {
+  return Math.min(Y8.far * inp.plotAreaSqm, sizeCapSqm(inp.status, regime));
+}
+
+function towerPodium(ctx: Context, inp: DesignInputs): LocalDesign {
+  const regime: Regime = inp.envelopes["high-rise"].available && inp.envelopes["high-rise"].slices.length ? "high-rise" : "low-rise";
+  const f = ctx.assumptions.floorToFloorM;
+  const capSqm = capFor(inp, regime);
+  const topLimitM = regimeTop(inp, regime);
+  const footprint = maxFootprintSqm(inp.plotAreaSqm, capSqm);
+  const podium = fitArea(inp.slicers[regime](PODIUM_FLOORS * f, { buildingTopM: Math.max(topLimitM, PODIUM_FLOORS * f) }), footprint);
+  const podiumArea = shapeArea(podium);
+  const towerTarget = TOWER_SHARE * podiumArea;
+  const tower = towerTarget >= MIN_TOWER_SQM ? fitArea(podium, towerTarget) : podium;
+  const floors = stack(ctx, inp, { regime, capSqm, topLimitM, plan: (i) => (i < PODIUM_FLOORS ? podium : tower) });
+  return finish("tower-podium", "Tower with podium", regime, floors);
+}
+
+function slab(ctx: Context, inp: DesignInputs): LocalDesign {
+  const regime: Regime = "low-rise";
+  const f = ctx.assumptions.floorToFloorM;
+  const capSqm = capFor(inp, regime);
+  const topLimitM = regimeTop(inp, regime);
+  const ground = inp.slicers[regime](f, { buildingTopM: topLimitM });
+  let base: Shape = [];
+  if (ground.length) {
+    const bar = rectShape(shapeCentroid(ground), longAxis(ground), 2 * ctx.plot.extentM, SLAB_DEPTH_M);
+    base = fitArea(intersectShapes(ground, bar), maxFootprintSqm(inp.plotAreaSqm, capSqm));
+  }
+  const floors = base.length ? stack(ctx, inp, { regime, capSqm, topLimitM, plan: () => base }) : [];
+  return finish("slab", "Mid-rise slab", regime, floors);
+}
+
+/** Each floor takes the full plate. Shown for comparison, never counted as a design. */
+function reference(ctx: Context, inp: DesignInputs): LocalDesign {
+  const regime: Regime = inp.envelopes["high-rise"].available && inp.envelopes["high-rise"].slices.length ? "high-rise" : "low-rise";
+  const floors = stack(ctx, inp, { regime, capSqm: Infinity, topLimitM: regimeTop(inp, regime), plan: () => null });
+  return finish("envelope-reference", "Envelope reference", regime, floors, true);
+}
+
+export function generateLocal(ctx: Context, inp: DesignInputs): { designs: LocalDesign[]; reference: LocalDesign } {
+  return { designs: [towerPodium(ctx, inp), slab(ctx, inp)], reference: reference(ctx, inp) };
+}
+
+export function generateDesigns(
+  ctx: Context,
+  inp: DesignInputs,
+  toLngLat: (s: Shape) => MultiPolygon,
+): { designs: Design[]; reference: Design } {
+  const out = generateLocal(ctx, inp);
+  const convert = (d: LocalDesign): Design => ({
+    id: d.id,
+    name: d.name,
+    regime: d.regime,
+    isReference: d.isReference,
+    floors: d.floors.map((fl) => ({ index: fl.index, baseM: fl.baseM, topM: fl.topM, polygons: toLngLat(fl.shape), areaSqm: fl.areaSqm })),
+    totalFloorAreaSqm: d.totalFloorAreaSqm,
+    heightM: d.heightM,
+    footprintSqm: d.footprintSqm,
+    ...checkDesign(ctx, inp, d),
+  });
+  return { designs: out.designs.map(convert), reference: convert(out.reference) };
+}

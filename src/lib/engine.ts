@@ -5,6 +5,7 @@
 import { makeFrame, type Frame } from "./geometry/frame";
 import { buildFrontages } from "./geometry/frontage";
 import { preparePlot } from "./geometry/plot";
+import { generateDesigns } from "./design/generate";
 import { toMulti, type Shape } from "./geometry/shape";
 import {
   DEFAULT_ASSUMPTIONS,
@@ -17,7 +18,7 @@ import {
   type LocalEnvelope,
 } from "./rules/evaluate";
 import { RULES, Y8 } from "./rules/y8";
-import type { Design, EngineResult, Envelope, MultiPolygon, PlotInput, Regime } from "./types";
+import type { EngineResult, Envelope, MultiPolygon, PlotInput, Regime } from "./types";
 
 export function shapeToLngLat(frame: Frame, s: Shape): MultiPolygon {
   return toMulti(s).map((poly) => poly.map((ring) => ring.map((p) => frame.toLngLat(p))));
@@ -72,13 +73,9 @@ export function computeFeasibility(input: PlotInput): EngineResult {
   };
   const maxFloorAreaSqm = Y8.far * plotAreaSqm;
   const needs = openSpaceNeeds(plotAreaSqm, maxFloorAreaSqm, 0);
-  // Designs arrive with the design generator; until then the reference is empty.
-  const designs: Design[] = [];
-  const reference: Design = {
-    id: "envelope-reference", name: "Envelope reference", regime: "low-rise", isReference: true, floors: [],
-    totalFloorAreaSqm: 0, heightM: 0, footprintSqm: 0, far: 0, openSpaceSqm: plotAreaSqm, units: 0, parkingSpaces: 0,
-    checks: [], passes: false, failReason: "Designs are not generated yet.",
-  };
+  const { designs, reference } = generateDesigns(ctx, { plotAreaSqm, slicers, envelopes: local, status }, (sh) =>
+    shapeToLngLat(frame, sh),
+  );
 
   const warnings: string[] = [];
   if (!ctx.frontages.length) warnings.push("Pick the road your plot faces. Road rules are not applied yet.");

@@ -100,9 +100,12 @@ export function frontageStatus(ctx: Context): FrontageStatus {
   return { ok: false, okLarge: false, reason };
 }
 
-/** Largest total floor area MR33 allows for a regime on this plot (before FAR). */
+/**
+ * Largest total floor area for a regime on this plot (before FAR). Low-rise stays under
+ * 10,000 sqm so it never becomes a very large building, which would need the 6 m ring.
+ */
 export function sizeCapSqm(status: FrontageStatus, regime: Regime): number {
-  if (regime === "low-rise" && !status.ok) return Y8.veryLargeSqm - 1;
+  if (regime === "low-rise") return Y8.veryLargeSqm - 1;
   if (!status.ok) return 0;
   return status.okLarge ? Infinity : Y8.frontage.bigAreaSqm;
 }
