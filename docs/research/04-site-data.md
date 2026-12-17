@@ -11,7 +11,10 @@ Demo area: Phaya Thai / Samsen Nai, Bangkok. Centre lng 100.5125, lat 13.7875. B
 | `public/data/roads.geojson` | Roads with `name`, `name_th`, `name_en`, `highway`, `width`, `width_source`, optional `lanes`, `oneway` | OpenStreetMap via Overpass API, queried 2026-12-17 | ODbL |
 | `public/data/demo-area.json` | Name, bbox `[west, south, east, north]`, centre `[lng, lat]` | Chosen here | n/a |
 
-Total size about 2.2 MB.
+| `public/data/stations.geojson` | Rail transit stations (points): `name`, `name_th`, `name_en`, `network`, `line`, `colour`, optional `ref` | OpenStreetMap via Overpass, queried 2026-12-17 | ODbL |
+| `public/data/rail-lines.geojson` | Rail lines (one feature per line): `id`, `name`, `network`, `line`, `colour` | OpenStreetMap route relations via Overpass, queried 2026-12-17, merged and simplified to about 3 m | ODbL |
+
+Total size about 2.4 MB.
 
 ### Attribution text
 
@@ -34,6 +37,14 @@ Roads (`width` is the legal right-of-way including footpaths, in metres; `width_
 
 All estimated widths are guesses. Real soi widths vary a lot (many are 4 to 6 m), so the app must let the user override the width and show the source beside it. The `default_class` value is a starting point, not a survey.
 
+## Rail transit
+
+Bangkok-wide (box 13.49 to 14.08 N, 100.33 to 100.95 E), for a Transit layer with 500 m rings and the office "within 500 m of a station" rule.
+
+- Lines: route relations (subway, light_rail, monorail, and train for the SRT Red Lines and ARL). Lines kept: BTS Sukhumvit, Silom, Gold; MRT Blue, Purple, Yellow, Pink and the Pink Muang Thong Thani branch; SRT Dark Red and Light Red; Airport Rail Link. Both directions are merged into one line. The Suvarnabhumi airport people mover is left out. `colour` is the OSM relation colour.
+- Stations: OSM station nodes (railway=station or public_transport=station with station=subway, light_rail or monorail, or a BTS, MRT, SRT or ARL network tag). OSM route stop nodes are not the station nodes, so each station gets the lines that run within 150 m of it; interchange stations list several (`line` is joined with " / ", `network` with "/"). Stations with no line within 150 m are dropped, and duplicate nodes for one place and line set are merged. 185 stations, 11 lines.
+- Limits: OSM only, as of the query date. Lines or stations still being built are included only if OSM already draws them in a route relation. Station points are OSM positions, not the exact platform or exit, so a 500 m ring is measured from that point. `name` is the English name, else the Thai one.
+
 ## Rebuild
 
 The proxy step is only needed outside Thailand. Raw downloads go in a scratch folder outside `public/` (here `.tmp-data/`, not committed).
@@ -55,8 +66,15 @@ curl -o .tmp-data/tile.tif https://storage.googleapis.com/open-buildings-tempora
 UV_CACHE_DIR=.uv-cache uv run --no-project --with rasterio --with pyproj --with shapely python -I scripts/data/add_open_buildings_heights.py .tmp-data/tile.tif
 ```
 
+Rail data:
+
+```
+python -I scripts/data/fetch_rail.py .tmp-rail
+UV_CACHE_DIR=.uv-cache uv run --no-project --with shapely python -I scripts/data/build_rail_data.py .tmp-rail
+```
+
 Overpass was used at dev time only. The app never calls it.
 
 ## Check script
 
-`scripts/data/check_site_data.py` fails if any building lacks a positive `height` or a valid `height_source`, any road lacks a positive `width` or valid `width_source`, the zone or area file is missing or empty, or the three data files together exceed 5 MB.
+`scripts/data/check_site_data.py` fails if any building lacks a positive `height` or a valid `height_source`, any road lacks a positive `width` or valid `width_source`, the zone or area file is missing or empty, there are fewer than 100 stations or 8 lines, a station lacks a name, network, line or point, a line lacks a name, network or colour, or the data files together exceed 5 MB.
