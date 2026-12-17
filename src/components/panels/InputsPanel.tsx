@@ -63,7 +63,7 @@ function PlotSummary() {
           <AnimatedValue value={fmt(area)} /> sqm <span className="font-sans text-sm font-normal text-muted-foreground">({(area / 1600).toFixed(2)} rai)</span>
         </p>
         <p className="text-xs text-muted-foreground">
-          {z === "outside" ? "Outside the ย.8 zone we know; checked with ย.8 rules" : "Zone ย.8, high-density residential"}
+          {ring.length} corners, {z === "outside" ? "outside the ย.8 zone we know; checked with ย.8 rules" : "zone ย.8, high-density residential"}
           {z === "partly" ? ", partly outside its outline" : ""}
         </p>
       </div>

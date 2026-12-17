@@ -174,12 +174,16 @@ export function DesignsTab() {
         <motion.div key="results" className="space-y-4" {...rise}>
           <StateNotices shown={shown} />
           {shown && (
-            <div className={`space-y-4 transition-opacity ${invalid ? "pointer-events-none opacity-45" : ""}`} aria-disabled={invalid}>
+            <section
+              aria-label="Concept designs"
+              className={`space-y-4 transition-opacity ${invalid ? "pointer-events-none opacity-45" : ""}`}
+              aria-disabled={invalid}
+            >
               <AnswerCard shown={shown} />
               <DesignPicker shown={shown} />
               <Actions shown={shown} />
               <DetailTabs shown={shown} />
-            </div>
+            </section>
           )}
         </motion.div>
       )}
