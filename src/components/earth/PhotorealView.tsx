@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { ArrowDown, ArrowUp, Box, Focus, Globe, Loader2, X } from "lucide-react";
 import { useFeasibility } from "../use-feasibility";
 import { roadEdgeOf } from "@/lib/ar/model";
@@ -23,9 +24,10 @@ export interface PhotorealViewProps {
 
 /**
  * Photoreal 3D inside the map area: Google Photorealistic 3D Tiles around the plot, with our plot,
- * selected design, envelope and labels on top. Mount it inside the map's box (a positioned element);
- * it fills that box and covers the MapLibre map, since Google tiles may not share a view with a
- * non-Google map. Panels and other app chrome around it stay usable.
+ * selected design, envelope and labels on top. It renders into the map's box (the page's <main>)
+ * wherever it is mounted, fills that box above the map and its controls, and covers the MapLibre
+ * map, since Google tiles may not share a view with a non-Google map. Panels, the results and the
+ * chat outside the box stay usable.
  */
 export function PhotorealView({ onClose }: PhotorealViewProps) {
   const apiKey = googleMapsKey();
@@ -44,8 +46,10 @@ export function PhotorealView({ onClose }: PhotorealViewProps) {
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  return (
-    <section aria-label="Photoreal 3D" className="absolute inset-0 z-[5] flex flex-col overflow-hidden bg-[#c9d6e3] text-foreground">
+  // Client only (the app loads this view without server rendering), so the document is there.
+  const mapBox = document.querySelector("main");
+  const view = (
+    <section aria-label="Photoreal 3D" className="absolute inset-0 z-20 flex flex-col overflow-hidden bg-[#c9d6e3] text-foreground">
       {!apiKey ? (
         <Message title="Photoreal 3D needs a Google Maps key" onClose={onClose}>
           This view shows Google&apos;s photoreal 3D city around your plot. It turns on once the site has a Google Maps
@@ -70,6 +74,7 @@ export function PhotorealView({ onClose }: PhotorealViewProps) {
       )}
     </section>
   );
+  return mapBox ? createPortal(view, mapBox) : view;
 }
 
 function Message({ title, children, onClose }: { title: string; children: React.ReactNode; onClose: () => void }) {

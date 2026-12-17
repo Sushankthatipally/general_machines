@@ -300,6 +300,12 @@ export class EarthScene {
   private onLoadEnd = (): void => {
     this.cb.onLoading(false);
     this.probeGround();
+    // A short line per load wave, so a view that stays empty can be told apart from one still loading.
+    // The library keeps these counters but does not declare them in its types.
+    const { loaded, failed, visible, active } = (this.tiles as unknown as { stats: Record<"loaded" | "failed" | "visible" | "active", number> }).stats;
+    const size = this.renderer.getSize(new THREE.Vector2());
+    this.container.dataset.tilesVisible = String(visible);
+    console.info(`[photoreal] tiles loaded ${loaded}, visible ${visible}, active ${active}, failed ${failed}, canvas ${size.x}x${size.y}, ground ${this.ground === null ? "not found" : "found"}`);
   };
 
   private onLoadError = (e: { tile: unknown; url: string | URL }): void => {
