@@ -5,12 +5,12 @@ import { renderErrorCode } from "@/lib/render/request";
 
 describe("quota", () => {
   it("has the agreed chat and render caps", () => {
-    expect(CHAT_QUOTA).toEqual({ perIp: [{ limit: 6, windowMs: 60_000 }, { limit: 30, windowMs: DAY_MS }], global: [{ limit: 600, windowMs: DAY_MS }] });
+    expect(CHAT_QUOTA).toEqual({ perIp: [{ limit: 6, windowMs: 60_000 }, { limit: 5, windowMs: DAY_MS }], global: [{ limit: 25, windowMs: DAY_MS }] });
     expect(RENDER_QUOTA).toEqual({ perIp: [{ limit: 3, windowMs: 600_000 }, { limit: 5, windowMs: DAY_MS }], global: [{ limit: 50, windowMs: DAY_MS }] });
   });
 
   it("stops an address at its per-minute limit, then lets it go after a minute", () => {
-    const q = createQuota(CHAT_QUOTA);
+    const q = createQuota({ ...CHAT_QUOTA, perIp: [CHAT_QUOTA.perIp[0]] });
     for (let i = 0; i < 6; i++) expect(q.check("a", i * 1000).ok).toBe(true);
     const r = q.check("a", 6000);
     expect(r).toMatchObject({ ok: false, daily: false });
@@ -19,11 +19,17 @@ describe("quota", () => {
     expect(q.check("a", 61_000).ok).toBe(true);
   });
 
-  it("stops an address for the day after 30, and says it is the daily cap", () => {
+  it("stops an address for the day after 5, and says it is the daily cap", () => {
     const q = createQuota(CHAT_QUOTA);
-    for (let i = 0; i < 30; i++) expect(q.check("a", i * 61_000).ok).toBe(true);
-    expect(q.check("a", 31 * 61_000)).toMatchObject({ ok: false, daily: true, scope: "ip" });
+    for (let i = 0; i < 5; i++) expect(q.check("a", i * 61_000).ok).toBe(true);
+    expect(q.check("a", 6 * 61_000)).toMatchObject({ ok: false, daily: true, scope: "ip" });
     expect(q.check("a", DAY_MS + 61_000).ok).toBe(true);
+  });
+
+  it("stops all chat once 25 answers are used in a day", () => {
+    const q = createQuota(CHAT_QUOTA);
+    for (let i = 0; i < 25; i++) expect(q.check(`ip${i}`, i).ok).toBe(true);
+    expect(q.check("new", 100)).toMatchObject({ ok: false, daily: true, scope: "global" });
   });
 
   it("stops everyone once the global daily cap is used", () => {
