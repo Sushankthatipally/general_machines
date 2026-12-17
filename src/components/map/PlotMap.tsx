@@ -2,7 +2,7 @@
 
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useRef, useState } from "react";
-import { Map as MlMap, NavigationControl, setWorkerUrl, type MapLayerMouseEvent, type MapMouseEvent } from "maplibre-gl";
+import { Map as MlMap, NavigationControl, setWorkerUrl, type ExpressionSpecification, type MapLayerMouseEvent, type MapMouseEvent } from "maplibre-gl";
 import { TerraDraw, TerraDrawPolygonMode, TerraDrawSelectMode } from "terra-draw";
 import { TerraDrawMapLibreGLAdapter } from "terra-draw-maplibre-gl-adapter";
 import { bbox as turfBbox, booleanIntersects, circle as turfCircle, distance as turfDistance, polygon as turfPolygon } from "@turf/turf";
@@ -15,7 +15,7 @@ import { toast } from "sonner";
 import { COLORS, ENVELOPE_OPACITY, LYR, SRC, STYLE_URLS, TRANSIT_LAYERS, addAppLayers, applySatellite, applyTheme, swapStyle, designFeatures, edgeFeatures, envelopeFeatures, plotFeature, setData } from "./layers";
 import { centroid, remapRoads } from "./geo";
 import { NO_ISSUES, checkSite } from "./siteChecks";
-import { createBuildingsLayer, shadingSun, type BuildingLook, type BuildingsLayer } from "./buildings3d";
+import { MAPPED_SOURCES, createBuildingsLayer, shadingSun, type BuildingLook, type BuildingsLayer } from "./buildings3d";
 import { demoRoadLines, prePickRoad, roadsNearEdges, type RoadLine } from "./roads";
 
 // The bundler breaks MapLibre's own worker lookup, so point it at the worker file directly.
@@ -187,7 +187,8 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       const [w, s, e, n] = demoBox;
       const m = DEMO_MARGIN_DEG;
       const inside = c.lng > w - m && c.lng < e + m && c.lat > s - m && c.lat < n + m;
-      const on = useStore.getState().layers.neighbours && !inside;
+      // Basemap buildings carry no height source, so they count as estimated.
+      const on = useStore.getState().layers.estimated && !inside;
       map.setLayoutProperty(LYR.baseBuildings, "visibility", on ? "visible" : "none");
     };
     map.on("moveend", syncBasemapBuildings);
@@ -412,6 +413,8 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
           lookFor(styleDarkRef.current === true, useStore.getState().mapView === "satellite"),
         );
         buildingsLayerRef.current = layer;
+        const { mapped, estimated } = useStore.getState().layers;
+        layer.setKinds({ mapped, estimated });
         map.addLayer(layer, map.getLayer(LYR.zone) ? LYR.zone : undefined);
       }
       if (zone) {
@@ -457,6 +460,8 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       if (typeof idx !== "number") return;
       const hit = roadsNearEdges(map, s.ring, demoRoadsRef.current)[idx];
       s.toggleRoadEdge(idx, hit ? { widthM: hit.widthM, widthSource: hit.widthSource, roadName: hit.roadName } : undefined);
+      // Marking a road while road edges are hidden would be invisible, so show them again.
+      if (!s.layers.roads) s.setLayer("roads", true);
     });
     map.on("mouseenter", LYR.edgesHit, () => {
       if (useStore.getState().mode === "editing") map.getCanvas().style.cursor = "pointer";
@@ -683,13 +688,13 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
     if (!ready || !map) return;
     const bad = result && !result.ok ? (result.error.edges ?? []) : [];
     setData(map, SRC.plot, plotFeature(ring));
-    setData(map, SRC.edges, edgeFeatures(ring, roads, bad));
+    setData(map, SRC.edges, edgeFeatures(ring, layers.roads ? roads : [], bad));
     const v = selectedVertex !== null ? ring[selectedVertex] : null;
     setData(map, "gm-vertex", {
       type: "FeatureCollection",
       features: v ? [{ type: "Feature", geometry: { type: "Point", coordinates: v }, properties: {} }] : [],
     });
-  }, [ring, roads, result, selectedVertex, ready]);
+  }, [ring, roads, result, selectedVertex, ready, layers.roads]);
 
   // Envelope and design.
   useEffect(() => {
@@ -775,8 +780,14 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
     const vis = (on: boolean) => (on ? "visible" : "none");
     map.setLayoutProperty(LYR.envelope, "visibility", vis(layers.envelope));
     map.setLayoutProperty(LYR.envelopeFull, "visibility", vis(layers.envelope));
-    map.setLayoutProperty(LYR.demoBuildings, "visibility", vis(layers.neighbours));
-    if (map.getLayer(LYR.buildings3d)) map.setLayoutProperty(LYR.buildings3d, "visibility", vis(layers.neighbours));
+    map.setLayoutProperty(LYR.design, "visibility", vis(layers.design));
+    // Neighbours: the 3D layer hides each kind itself; the invisible pick layer drops it so no tooltip shows.
+    const anyBuildings = layers.mapped || layers.estimated;
+    map.setLayoutProperty(LYR.demoBuildings, "visibility", vis(anyBuildings));
+    const mappedExpr: ExpressionSpecification = ["in", ["get", "height_source"], ["literal", MAPPED_SOURCES]];
+    map.setFilter(LYR.demoBuildings, layers.mapped && layers.estimated ? null : layers.mapped ? mappedExpr : ["!", mappedExpr]);
+    if (map.getLayer(LYR.buildings3d)) map.setLayoutProperty(LYR.buildings3d, "visibility", vis(anyBuildings));
+    buildingsLayerRef.current?.setKinds({ mapped: layers.mapped, estimated: layers.estimated });
     map.setLayoutProperty(LYR.existingGhost, "visibility", vis(layers.existing));
     map.setLayoutProperty(LYR.existingOutline, "visibility", vis(layers.existing));
     map.fire("moveend");

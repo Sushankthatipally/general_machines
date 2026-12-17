@@ -6,12 +6,15 @@ import { decodeInput, encodeInput } from "@/lib/share";
 import type { DesignId } from "@/lib/types";
 import type { MapView } from "@/lib/store";
 
+/** Layers on by default that a link can switch off with ?hide=. */
+const HIDEABLE = ["design", "envelope", "roads", "mapped", "estimated"] as const;
+
 const DESIGNS: DesignId[] = ["tower-podium", "slab", "envelope-reference"];
 const VIEWS: MapView[] = ["map", "dark", "satellite"];
 
 /**
  * Keeps the plot in the address bar (?p=...), so a reload or a shared link brings it back.
- * Also keeps the selected design (?d=), hidden layers (?hide=envelope,neighbours), the transit
+ * Also keeps the selected design (?d=), hidden layers (?hide=envelope,roads,...), the transit
  * overlay (?transit=1) and a chosen map view (?view=map|dark|satellite).
  */
 export function UrlState() {
@@ -37,8 +40,12 @@ export function UrlState() {
     const d = (q.get("ar") ?? q.get("d")) as DesignId | null;
     if (d && DESIGNS.includes(d)) s.selectDesign(d);
     const hide = (q.get("hide") ?? "").split(",");
-    if (hide.includes("envelope")) s.setLayer("envelope", false);
-    if (hide.includes("neighbours")) s.setLayer("neighbours", false);
+    for (const k of HIDEABLE) if (hide.includes(k)) s.setLayer(k, false);
+    // Older links hid all neighbouring buildings as one layer.
+    if (hide.includes("neighbours")) {
+      s.setLayer("mapped", false);
+      s.setLayer("estimated", false);
+    }
     if (q.get("transit") === "1") s.setLayer("transit", true);
     const view = q.get("view") as MapView | null;
     if (view && VIEWS.includes(view)) s.setMapView(view);
@@ -63,7 +70,7 @@ export function UrlState() {
         }
         if (s.selectedDesignId) q.set("d", s.selectedDesignId);
         else q.delete("d");
-        const hidden = (["envelope", "neighbours"] as const).filter((k) => !s.layers[k]);
+        const hidden = HIDEABLE.filter((k) => !s.layers[k]);
         if (hidden.length) q.set("hide", hidden.join(","));
         else q.delete("hide");
         if (s.layers.transit) q.set("transit", "1");

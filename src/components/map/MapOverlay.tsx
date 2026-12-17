@@ -1,14 +1,14 @@
 "use client";
 
 import { toast } from "sonner";
-import { useStore, type MapView, type RoadEdgeDraft } from "@/lib/store";
+import { useStore, type Layers, type MapView, type RoadEdgeDraft } from "@/lib/store";
 import { useTheme } from "next-themes";
 import type { LngLat } from "@/lib/types";
 import { COLORS } from "./layers";
 import type { HoverInfo } from "./PlotMap";
 import { useState, useSyncExternalStore } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, Focus, Globe, Keyboard, Layers as LayersLucide, Link2, Orbit } from "lucide-react";
+import { Check, Eye, EyeOff, Focus, Globe, Keyboard, Layers as LayersLucide, Link2, Orbit } from "lucide-react";
 import { EASE, rise } from "../motion";
 import { CubeIcon, LayersIcon, PenIcon, SparkIcon, TopViewIcon, TrashIcon } from "../icons";
 
@@ -240,20 +240,24 @@ const VIEWS: { id: MapView; label: string }[] = [
   { id: "satellite", label: "Satellite" },
 ];
 
-function ViewSwitcher() {
+function ViewSwitcher({ compact = false }: { compact?: boolean }) {
   const mapView = useStore((s) => s.mapView);
   const setMapView = useStore((s) => s.setMapView);
   const { resolvedTheme } = useTheme();
   // The theme is only known in the browser, so the server renders no selection and the client fills it in.
-  const mounted = useSyncExternalStore(
-    () => () => {},
-    () => true,
-    () => false,
-  );
+  const mounted = useMounted();
   // "auto" shows as whichever of Map or Dark the theme picked.
   const current = !mounted ? null : mapView === "auto" ? (resolvedTheme === "dark" ? "dark" : "map") : mapView;
   return (
-    <div role="radiogroup" aria-label="Map view" className="mb-3 grid grid-cols-3 rounded-full bg-muted p-0.5">
+    <div
+      role="radiogroup"
+      aria-label="Map view"
+      className={
+        compact
+          ? "pointer-events-auto glass grid h-10 grid-cols-3 items-center rounded-full border p-1 shadow-sm"
+          : "mb-3 grid grid-cols-3 rounded-full bg-muted p-0.5"
+      }
+    >
       {VIEWS.map((v) => {
         const on = current === v.id;
         return (
@@ -263,11 +267,11 @@ function ViewSwitcher() {
             role="radio"
             aria-checked={on}
             onClick={() => setMapView(v.id)}
-            className={`relative rounded-full px-2 py-1 text-xs transition-colors ${on ? "font-medium text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+            className={`relative h-full rounded-full px-2.5 py-1 text-xs transition-colors ${on ? "font-medium text-foreground" : "text-muted-foreground hover:text-foreground"}`}
           >
             {on && (
               <motion.span
-                layoutId="map-view"
+                layoutId={compact ? "map-view-compact" : "map-view"}
                 aria-hidden="true"
                 className="absolute inset-0 rounded-full bg-card shadow-sm"
                 transition={{ duration: 0.22, ease: EASE }}
@@ -281,101 +285,132 @@ function ViewSwitcher() {
   );
 }
 
-export function Legend() {
-  const layers = useStore((s) => s.layers);
+function useMounted(): boolean {
+  return useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  );
+}
+
+/** One legend row that also shows or hides its layer. */
+function LayerRow({ layer, label, swatch }: { layer: keyof Layers; label: string; swatch: React.ReactNode }) {
+  const on = useStore((s) => s.layers[layer]);
   const setLayer = useStore((s) => s.setLayer);
+  const Icon = on ? Eye : EyeOff;
+  return (
+    <li>
+      <button
+        type="button"
+        aria-pressed={on}
+        onClick={() => setLayer(layer, !on)}
+        title={on ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
+        className="group flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-muted"
+      >
+        <span className={`flex w-4 justify-center transition-opacity ${on ? "" : "opacity-35"}`}>{swatch}</span>
+        <span className={`flex-1 transition-colors ${on ? "text-foreground" : "text-muted-foreground/70 line-through decoration-muted-foreground/40"}`}>
+          {label}
+        </span>
+        <Icon
+          size={14}
+          aria-hidden="true"
+          className={`shrink-0 transition-colors ${on ? "text-muted-foreground group-hover:text-foreground" : "text-muted-foreground/60"}`}
+        />
+      </button>
+    </li>
+  );
+}
+
+/** What is on the map; each row switches its layer. On phones it also holds the view switcher. */
+export function Legend({ withViews = true }: { withViews?: boolean }) {
+  const envelopeOn = useStore((s) => s.layers.envelope);
   const disabled = useStore((s) => s.disabledRules.length > 0);
   const setPhotoreal = useStore((s) => s.setPhotoreal);
   return (
     <div className="pointer-events-auto glass w-60 rounded-2xl border p-3 text-xs shadow-sm">
-      <ViewSwitcher />
+      {withViews && <ViewSwitcher />}
       <button
         type="button"
         onClick={() => setPhotoreal(true)}
-        className="mb-3 -mt-1 inline-flex w-full items-center justify-center gap-1.5 rounded-full border bg-card px-3 py-1.5 text-xs font-medium transition-colors hover:bg-muted"
+        className={`mb-3 inline-flex w-full items-center justify-center gap-1.5 rounded-full border bg-card px-3 py-1.5 text-xs font-medium transition-colors hover:bg-muted ${withViews ? "-mt-1" : ""}`}
       >
         <Globe size={14} aria-hidden="true" /> Photoreal 3D
       </button>
-      <p className="mb-2 flex items-center gap-1.5 font-medium text-foreground">
+      <p className="mb-1 flex items-center gap-1.5 px-1.5 font-medium text-foreground">
         <LayersIcon /> On the map
       </p>
-      <ul className="space-y-1.5 text-muted-foreground">
-        <li className="flex items-center gap-2">
-          <Swatch color="var(--map-design)" /> Selected design
-        </li>
-        <li className="flex items-center gap-2">
-          <Swatch color="var(--map-envelope)" opacity={0.45} /> Legal envelope
-        </li>
-        {disabled && (
-          <li className="flex items-center gap-2">
-            <Swatch color={COLORS.envelopeFull} opacity={0.5} /> Envelope with every rule on
+      <ul className="-mx-1.5 space-y-0.5">
+        <LayerRow layer="design" label="Selected design" swatch={<Swatch color="var(--map-design)" />} />
+        <LayerRow layer="envelope" label="Legal envelope" swatch={<Swatch color="var(--map-envelope)" opacity={0.45} />} />
+        {disabled && envelopeOn && (
+          <li className="flex items-center gap-2 py-0.5 pr-1.5 pl-3 text-muted-foreground">
+            <span className="flex w-4 justify-center">
+              <Swatch color={COLORS.envelopeFull} opacity={0.5} />
+            </span>
+            Envelope with every rule on
           </li>
         )}
-        <li className="flex items-center gap-2">
-          <Swatch color={COLORS.road} line /> Road edge
-        </li>
-        <li className="flex items-center gap-2">
-          <Swatch color="var(--bld-mapped)" /> Building, mapped height
-        </li>
-        <li className="flex items-center gap-2">
-          <Swatch color="var(--bld-estimated)" /> Building, estimated height
-        </li>
-        {layers.transit && (
-          <li className="flex items-center gap-2">
-            <Swatch color="#7c5cff" line /> Rail line, 500 m from a station
-          </li>
-        )}
+        <LayerRow layer="roads" label="Road edge" swatch={<Swatch color={COLORS.road} line />} />
+        <LayerRow layer="mapped" label="Buildings, mapped height" swatch={<Swatch color="var(--bld-mapped)" />} />
+        <LayerRow layer="estimated" label="Buildings, estimated height" swatch={<Swatch color="var(--bld-estimated)" />} />
+        <LayerRow layer="transit" label="Rail, 500 m from a station" swatch={<Swatch color="#7c5cff" line />} />
       </ul>
-      <div className="mt-3 space-y-1.5 border-t pt-2.5">
-        <Toggle label="Show envelope" on={layers.envelope} onChange={(v) => setLayer("envelope", v)} />
-        <Toggle label="Show neighbours" on={layers.neighbours} onChange={(v) => setLayer("neighbours", v)} />
-        <Toggle label="Show transit" on={layers.transit} onChange={(v) => setLayer("transit", v)} />
-      </div>
     </div>
   );
 }
 
-/** On phones the legend lives behind a button so it does not cover the map. */
-export function LayersButton() {
-  const [open, setOpen] = useState(false);
+const LAYERS_OPEN_KEY = "plotline.layers-open";
+
+/**
+ * The legend behind a Layers button. On desktop the view switcher sits next to the button.
+ * It starts open until a plot exists, then closed, and remembers what the user chose.
+ */
+export function LayersButton({ withViews = false }: { withViews?: boolean }) {
+  const hasPlot = useStore((s) => s.ring.length >= 3);
+  const mounted = useMounted();
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const stored = mounted && chosen === null ? readOpen() : chosen;
+  const open = stored ?? !hasPlot;
+  const toggle = () => {
+    setChosen(!open);
+    try {
+      localStorage.setItem(LAYERS_OPEN_KEY, open ? "0" : "1");
+    } catch {
+      // Private mode: the choice lasts for this visit only.
+    }
+  };
   return (
-    <div className="pointer-events-auto relative">
+    <div className="pointer-events-auto relative flex items-center gap-2">
       <AnimatePresence>
         {open && (
-          <motion.div {...rise} className="absolute bottom-full left-0 mb-2">
-            <Legend />
+          <motion.div {...rise} className="absolute bottom-full left-0 mb-2" id="map-layers">
+            <Legend withViews={!withViews} />
           </motion.div>
         )}
       </AnimatePresence>
       <button
         type="button"
-        onClick={() => setOpen(!open)}
+        onClick={toggle}
         aria-expanded={open}
-        aria-label="Map layers and view"
-        className="glass grid size-10 place-items-center rounded-full border shadow-sm"
+        aria-controls="map-layers"
+        aria-label={withViews ? undefined : "Map layers and view"}
+        className={`glass inline-flex h-10 items-center gap-1.5 rounded-full border shadow-sm transition-colors hover:bg-muted ${withViews ? "px-3.5 text-xs font-medium" : "w-10 justify-center"} ${open ? "text-primary" : ""}`}
       >
-        <LayersLucide size={18} aria-hidden="true" />
+        <LayersLucide size={withViews ? 15 : 18} aria-hidden="true" />
+        {withViews && "Layers"}
       </button>
+      {withViews && <ViewSwitcher compact />}
     </div>
   );
 }
 
-function Toggle({ label, on, onChange }: { label: string; on: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <label className="flex cursor-pointer items-center justify-between gap-2 text-foreground">
-      {label}
-      <button
-        type="button"
-        role="switch"
-        aria-checked={on}
-        aria-label={label}
-        onClick={() => onChange(!on)}
-        className={`relative h-5 w-9 rounded-full transition-colors ${on ? "bg-primary" : "bg-input"}`}
-      >
-        <span className={`absolute top-0.5 left-0 size-4 rounded-full bg-white shadow transition-transform ${on ? "translate-x-4" : "translate-x-0.5"}`} />
-      </button>
-    </label>
-  );
+function readOpen(): boolean | null {
+  try {
+    const v = localStorage.getItem(LAYERS_OPEN_KEY);
+    return v === null ? null : v === "1";
+  } catch {
+    return null;
+  }
 }
 
 export function BuildingTooltip({ hover }: { hover: HoverInfo | null }) {

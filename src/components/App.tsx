@@ -7,7 +7,7 @@ import { UrlState } from "./UrlState";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { useStore } from "@/lib/store";
 import { ChatDock } from "./chat/ChatDock";
-import { BuildingTooltip, CameraControls, DrawToolbar, EditHint, LayersButton, Legend } from "./map/MapOverlay";
+import { BuildingTooltip, CameraControls, DrawToolbar, EditHint, LayersButton } from "./map/MapOverlay";
 import { MOBILE_QUERY, useMedia } from "./use-media";
 import { MobileSheet, SHEET_PEEK_PX } from "./MobileSheet";
 import type { HoverInfo } from "./map/PlotMap";
@@ -61,7 +61,7 @@ export function App() {
             ) : (
               <>
                 <div className="pointer-events-none absolute bottom-14 left-3 z-10">
-                  <Legend />
+                  <LayersButton withViews />
                 </div>
                 <div className="pointer-events-none absolute right-3 bottom-14 z-10">
                   <CameraControls />
