@@ -55,6 +55,12 @@ describe("permitsFor", () => {
     expect(byId(s, "eia")!.reason).toMatch(/4,410 sqm is 4,000 sqm or more/);
   });
 
+  it("the EIA reason names both triggers when both are tripped", () => {
+    const reason = byId(steps(condo30, "slab"), "eia")!.reason;
+    expect(reason).toMatch(/87 units is 80 or more/);
+    expect(reason).toMatch(/4,410 sqm is 4,000 sqm or more/);
+  });
+
   it("office drops the condo steps and only flags the EIA as a check", () => {
     const s = steps(input(SQ40, [road(0, 30)], { buildingType: "office" }));
     for (const id of ["condo-registration", "sale-contract", "foreign-quota"]) expect(byId(s, id)).toBeUndefined();
