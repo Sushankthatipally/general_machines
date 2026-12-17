@@ -6,8 +6,8 @@
 import { explainLimits, type Explanation } from "../explain";
 import { defaultAssumptions } from "../rules/evaluate";
 import { PERMITS_NOTE, permitsFor } from "../permits";
-import { RULES, Y8 } from "../rules/y8";
-import type { EngineResult, PlotInput, RuleId } from "../types";
+import { RULES, USES, Y8 } from "../rules/y8";
+import type { Design, EngineResult, PlotInput, RuleId } from "../types";
 import { m, n0 } from "./format";
 import { whatIf, type InputChange } from "./what-if";
 
@@ -38,12 +38,18 @@ function whatIfWidth(input: PlotInput | null): number {
   return WHAT_IF_WIDTHS.find((w) => w > widest) ?? 10;
 }
 
+const COMPARE_LABEL = {
+  units: "Which design gives more units?",
+  rooms: "Which design gives more rooms?",
+  none: "Which design gives more floor area?",
+} as const;
+
 export function suggestionChips(input: PlotInput | null): Chip[] {
   return [
     { id: "why-height", label: "Why can't I build higher?" },
     { id: "floor-area", label: "What limits the floor area?" },
     { id: "road-what-if", label: `What if the road were ${whatIfWidth(input)} m?` },
-    { id: "more-units", label: "Which design gives more units?" },
+    { id: "more-units", label: COMPARE_LABEL[USES[input?.buildingType ?? "condo"].counts] },
     { id: "permits", label: "What permits do I need?" },
   ];
 }
@@ -54,7 +60,7 @@ export function matchChip(text: string): ChipId | null {
   if (/permit|approv|licen[cs]e|\beia\b|register|registration|agenc/.test(t)) return "permits";
   if (/what if|wider|narrower|road (were|was|is) \d/.test(t)) return "road-what-if";
   if (/floor area|gfa|\bfar\b|floor space/.test(t)) return "floor-area";
-  if (/units?\b|apartments?|which design|compare/.test(t)) return "more-units";
+  if (/units?\b|apartments?|rooms?\b|retail|shops?\b|which design|compare/.test(t)) return "more-units";
   if (/higher|height|tall|storey|story|high-rise|floors/.test(t)) return "why-height";
   return null;
 }
@@ -101,19 +107,30 @@ function roadWhatIf(input: PlotInput, width: number): Answer {
   return { text: [head, ...rows, ...w.notes].join("\n"), proposal: { roadWidthM: width } };
 }
 
+/** Compares the designs by what this building type counts: units, hotel rooms, or floor area for an office. */
 function moreUnits(input: PlotInput, r: Ok): Answer {
   const a = { ...defaultAssumptions(input.buildingType), ...input.assumptions };
-  const sorted = [...r.designs].sort((x, y) => y.units - x.units);
+  const counts = USES[input.buildingType].counts;
+  const score = (d: Design) => (counts === "units" ? d.units : counts === "rooms" ? (d.rooms ?? 0) : d.totalFloorAreaSqm);
+  const sorted = [...r.designs].sort((x, y) => score(y) - score(x));
   if (!sorted.length) return { text: "No design fits on this plot yet." };
-  const lines = sorted.map(
-    (d) =>
-      `${d.name}: ${n0(d.units)} units, ${n0(d.totalFloorAreaSqm)} sqm on ${d.floors.length} floors` +
-      (d.passes ? "." : `, but it fails: ${d.failReason}.`),
-  );
+  const lines = sorted.map((d) => {
+    const what =
+      counts === "units"
+        ? `${n0(d.units)} units, ${n0(d.totalFloorAreaSqm)} sqm`
+        : counts === "rooms"
+          ? `${n0(d.rooms ?? 0)} rooms, ${n0(d.totalFloorAreaSqm)} sqm`
+          : `${n0(d.totalFloorAreaSqm)} sqm`;
+    const shops = d.retailSqm !== undefined ? `, with ${n0(d.retailSqm)} sqm of shops` : "";
+    return `${d.name}: ${what} on ${d.floors.length} floors${shops}` + (d.passes ? "." : `, but it fails: ${d.failReason}.`);
+  });
   lines.unshift(`${sorted[0].name} gives the most.`);
-  lines.push(
-    `Units assume ${n0(a.avgUnitSqm)} sqm on average and ${Math.round(a.netToGross * 100)}% of floor area sellable. You can change both under assumptions.`,
-  );
+  const share = `${Math.round(a.netToGross * 100)}%`;
+  if (counts === "units") {
+    lines.push(`Units assume ${n0(a.avgUnitSqm)} sqm on average and ${share} of floor area sellable. You can change both under assumptions.`);
+  } else if (counts === "rooms") {
+    lines.push(`Rooms assume ${n0(a.avgUnitSqm)} sqm each and ${share} of floor area lettable. You can change both under assumptions.`);
+  }
   return { text: lines.join("\n") };
 }
 

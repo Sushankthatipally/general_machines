@@ -1,6 +1,8 @@
 /** Validation and limits for chat requests. The client is not trusted for any of this. */
 import { APICallError } from "ai";
 import { z } from "zod";
+import { BUILDING_TYPES } from "../rules/y8";
+import type { BuildingTypeId } from "../types";
 
 export const MAX_INPUT_CHARS = 400;
 /** Eight turns: a user message and a reply each. */
@@ -27,7 +29,7 @@ export const plotInputSchema = z.object({
       }),
     )
     .max(50),
-  buildingType: z.enum(["condo", "office"]),
+  buildingType: z.enum(BUILDING_TYPES as [BuildingTypeId, ...BuildingTypeId[]]),
   disabledRules: z.array(z.string().max(60)).max(30),
   assumptions: z
     .object({

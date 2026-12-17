@@ -24,6 +24,7 @@ import { MAX_INPUT_CHARS } from "@/lib/chat/request";
 import type { ChatMessage } from "@/lib/chat/tools";
 import { changeToPartial, type InputChange } from "@/lib/chat/what-if";
 import { computeFeasibility } from "@/lib/engine";
+import { USES } from "@/lib/rules/y8";
 import { useStore } from "@/lib/store";
 import type { PlotInput } from "@/lib/types";
 import { SHEET_PEEK_PX } from "../MobileSheet";
@@ -152,7 +153,11 @@ function Dock() {
             <div className="min-w-0 flex-1">
               <p className="font-heading text-[15px] leading-tight font-bold tracking-tight">Ask about this plot</p>
               <p className="truncate text-xs text-muted-foreground">
-                {selectedDesign ? `About ${selectedDesign.name}` : "Draw a plot to start"}
+                {!selectedDesign
+                  ? "Draw a plot to start"
+                  : selectedDesign.id === "envelope-reference"
+                    ? "About this plot"
+                    : `About ${selectedDesign.name}`}
               </p>
             </div>
             <button
@@ -383,7 +388,7 @@ function Apply({ change, reason, input }: { change: InputChange; reason?: string
   const [done, setDone] = useState(false);
   const label = [
     change.roadWidthM !== undefined && `road ${change.roadWidthM} m`,
-    change.buildingType && change.buildingType,
+    change.buildingType && USES[change.buildingType].label.toLowerCase(),
     change.disabledRules && (change.disabledRules.length ? `rules off: ${change.disabledRules.join(", ")}` : "all rules on"),
   ]
     .filter(Boolean)
