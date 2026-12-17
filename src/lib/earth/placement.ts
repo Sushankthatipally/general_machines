@@ -7,7 +7,7 @@
  * h goes to (-east, h, north). At plot scale the flat frame and the curved Earth differ
  * by well under a centimetre.
  */
-import { Vector3 } from "three";
+import { MathUtils, Vector3 } from "three";
 import { makeFrame, type Frame } from "../geometry/frame";
 import type { LngLat } from "../types";
 
@@ -40,4 +40,41 @@ export function groundFromHits(ys: (number | null)[]): number | null {
   let min: number | null = null;
   for (const y of ys) if (y !== null && (min === null || y < min)) min = y;
   return min;
+}
+
+/** The opening view looks down this many degrees and leaves this much room around the design. */
+const VIEW_PITCH_DEG = 35;
+const VIEW_MARGIN = 1.25;
+
+/**
+ * A camera that frames the plot and a design of the given height with room to spare, looking
+ * about 35 degrees down from the facing side. Points are scene (x, z) metres. The distance fits
+ * a sphere around plot and design into the narrower of the two fields of view.
+ */
+export function fitView(
+  footprint: { x: number; y: number }[],
+  topM: number,
+  groundY: number,
+  fovDeg: number,
+  aspect: number,
+  facing: { x: number; y: number },
+): { position: Vector3; target: Vector3 } {
+  const pts = footprint.length ? footprint : [{ x: 0, y: 0 }];
+  const cx = pts.reduce((a, p) => a + p.x, 0) / pts.length;
+  const cz = pts.reduce((a, p) => a + p.y, 0) / pts.length;
+  const halfWidth = Math.max(10, ...pts.map((p) => Math.hypot(p.x - cx, p.y - cz)));
+  const target = new Vector3(cx, groundY + topM / 2, cz);
+  const radius = Math.hypot(halfWidth, topM / 2);
+  const vFov = MathUtils.degToRad(fovDeg);
+  const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect);
+  const dist = (radius * VIEW_MARGIN) / Math.sin(Math.min(vFov, hFov) / 2);
+  const pitch = MathUtils.degToRad(VIEW_PITCH_DEG);
+  const flat = dist * Math.cos(pitch);
+  const len = Math.hypot(facing.x, facing.y) || 1;
+  const position = new Vector3(
+    target.x + (facing.x / len) * flat,
+    target.y + dist * Math.sin(pitch),
+    target.z + (facing.y / len) * flat,
+  );
+  return { position, target };
 }

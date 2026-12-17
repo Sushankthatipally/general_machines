@@ -15,6 +15,8 @@ export interface OverlayOptions {
 }
 
 const FLOOR_COLORS = [0xf4f1ea, 0xe2ddd2];
+/** Shop floors in a mixed-use podium, the same teal as the map. */
+const RETAIL_COLOR = 0x0e9f8a;
 const EDGE_COLOR = 0x2b2f3a;
 const PLOT_COLOR = 0xffc83d;
 const ENVELOPE_COLOR = 0x4f5bd5;
@@ -126,11 +128,13 @@ export function buildOverlay(ring: LngLat[], design: Design | null, opts: Overla
 
   if (design) {
     const mats = FLOOR_COLORS.map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.8 }));
+    // Made only when used, so disposeTree finds every material it has to free.
+    const retailMat = design.floors.some((f) => f.use === "retail") ? new THREE.MeshStandardMaterial({ color: RETAIL_COLOR, roughness: 0.8 }) : null;
     const edgeMat = new THREE.LineBasicMaterial({ color: EDGE_COLOR, transparent: true, opacity: 0.6 });
     for (const f of design.floors) {
       const geo = prism(frame, f.polygons, opts.groundY + f.baseM, opts.groundY + f.topM);
       if (!geo) continue;
-      const mesh = new THREE.Mesh(geo, mats[f.index % mats.length]);
+      const mesh = new THREE.Mesh(geo, f.use === "retail" && retailMat ? retailMat : mats[f.index % mats.length]);
       mesh.name = `floor-${f.index}`;
       mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), edgeMat));
       root.add(mesh);

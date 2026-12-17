@@ -5,6 +5,7 @@ import { useStore, type Layers, type MapView, type RoadEdgeDraft } from "@/lib/s
 import { useTheme } from "next-themes";
 import type { LngLat } from "@/lib/types";
 import { COLORS } from "./layers";
+import { useFeasibility } from "../use-feasibility";
 import type { HoverInfo } from "./PlotMap";
 import { useState, useSyncExternalStore } from "react";
 import { AnimatePresence, motion } from "motion/react";
@@ -324,6 +325,9 @@ function LayerRow({ layer, label, swatch }: { layer: keyof Layers; label: string
 /** What is on the map; each row switches its layer. On phones it also holds the view switcher. */
 export function Legend({ withViews = true }: { withViews?: boolean }) {
   const envelopeOn = useStore((s) => s.layers.envelope);
+  const designOn = useStore((s) => s.layers.design);
+  const { selectedDesign } = useFeasibility();
+  const hasShops = !!selectedDesign?.floors.some((f) => f.use === "retail");
   const disabled = useStore((s) => s.disabledRules.length > 0);
   const setPhotoreal = useStore((s) => s.setPhotoreal);
   return (
@@ -341,6 +345,14 @@ export function Legend({ withViews = true }: { withViews?: boolean }) {
       </p>
       <ul className="-mx-1.5 space-y-0.5">
         <LayerRow layer="design" label="Selected design" swatch={<Swatch color="var(--map-design)" />} />
+        {hasShops && designOn && (
+          <li className="flex items-center gap-2 py-0.5 pr-1.5 pl-3 text-muted-foreground">
+            <span className="flex w-4 justify-center">
+              <Swatch color="var(--map-retail)" />
+            </span>
+            Shop floors
+          </li>
+        )}
         <LayerRow layer="envelope" label="Legal envelope" swatch={<Swatch color="var(--map-envelope)" opacity={0.45} />} />
         {disabled && envelopeOn && (
           <li className="flex items-center gap-2 py-0.5 pr-1.5 pl-3 text-muted-foreground">

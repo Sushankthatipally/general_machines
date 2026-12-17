@@ -61,6 +61,7 @@
   --bld-mapped: #a99f91;
   --bld-estimated: #d3ccc1;
   --map-design: #2f45d8;
+  --map-retail: #0e9f8a;
   --map-envelope: #5b6cf0;
 }
 
@@ -68,6 +69,7 @@
   --bld-mapped: #6e7389;
   --bld-estimated: #3d4256;
   --map-design: #7486ff;
+  --map-retail: #2fd3b8;
   --map-envelope: #3a4bd0;
   --background: oklch(0.16 0.012 270);
   --foreground: oklch(0.96 0.004 95);

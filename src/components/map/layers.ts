@@ -10,6 +10,8 @@ export const COLORS = {
   design: "#2f45d8",
   designTop: "#4a5ff0",
   reference: "#7f8cf5",
+  /** Shop floors in a mixed-use podium. */
+  retail: "#0e9f8a",
   road: "#e08a1e",
   edge: "#3b3f52",
   invalid: "#d9342b",
@@ -111,7 +113,7 @@ export function designFeatures(design: Design | null | undefined): GeoJSON.Featu
       features.push({
         type: "Feature",
         geometry: g,
-        properties: { base: f.baseM, top: f.topM - gap, floor: f.index + 1, ref: design.isReference ? 1 : 0 },
+        properties: { base: f.baseM, top: f.topM - gap, floor: f.index + 1, ref: design.isReference ? 1 : 0, retail: f.use === "retail" ? 1 : 0 },
       });
     }
   }
@@ -296,7 +298,7 @@ export function addAppLayers(map: MlMap) {
     type: "fill-extrusion",
     source: SRC.design,
     paint: {
-      "fill-extrusion-color": ["case", ["==", ["get", "ref"], 1], COLORS.reference, COLORS.design],
+      "fill-extrusion-color": ["case", ["==", ["get", "ref"], 1], COLORS.reference, ["==", ["get", "retail"], 1], COLORS.retail, COLORS.design],
       "fill-extrusion-height": ["get", "top"],
       "fill-extrusion-base": ["get", "base"],
       "fill-extrusion-opacity": 1,
@@ -384,6 +386,7 @@ const THEME = {
     halo: "#ffffff",
     design: COLORS.design,
     reference: COLORS.reference,
+    retail: COLORS.retail,
     envelope: COLORS.envelope,
   },
   // On the dark map the design is brighter and the envelope a deep blue haze in front of it, so the massing reads solid.
@@ -396,6 +399,7 @@ const THEME = {
     halo: "#141826",
     design: "#7486ff",
     reference: "#a5afff",
+    retail: "#2fd3b8",
     envelope: "#3a4bd0",
   },
 } as const;
@@ -425,7 +429,7 @@ export function applyTheme(map: MlMap, dark: boolean, sun: Sun, satellite = fals
     COLORS.road,
     t.edge,
   ]);
-  map.setPaintProperty(LYR.design, "fill-extrusion-color", ["case", ["==", ["get", "ref"], 1], t.reference, t.design]);
+  map.setPaintProperty(LYR.design, "fill-extrusion-color", ["case", ["==", ["get", "ref"], 1], t.reference, ["==", ["get", "retail"], 1], t.retail, t.design]);
   map.setPaintProperty(LYR.envelope, "fill-extrusion-color", t.envelope);
   map.setPaintProperty(LYR.edgeLabels, "text-color", t.label);
   map.setPaintProperty(LYR.edgeLabels, "text-halo-color", t.halo);
