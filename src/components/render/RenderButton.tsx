@@ -15,7 +15,12 @@ interface Props {
   className?: string;
 }
 
-type Shot = { status: "loading" } | { status: "done"; image: string } | { status: "error"; message: string };
+type Shot =
+  | { status: "loading" }
+  | { status: "done"; image: string }
+  /** No key, or the image service refused for billing or quota: nothing to retry. */
+  | { status: "unavailable" }
+  | { status: "error"; message: string };
 
 const VIEWS: [RenderView, string][] = [
   ["aerial", "Aerial"],
@@ -28,10 +33,6 @@ function errorMessage(code: string, retryAfterS?: number): string {
       const min = Math.max(1, Math.ceil((retryAfterS ?? 600) / 60));
       return `You have used the 3 renders allowed per 10 minutes. Try again in about ${min} min.`;
     }
-    case "billing":
-    case "quota":
-    case "ai-unavailable":
-      return "Concept renders are not available right now. The 3D view and checks still work.";
     case "no-image":
       return "The model did not return an image this time. Try again.";
     case "bad-image":
@@ -122,7 +123,9 @@ function RenderModal({
         next =
           res.ok && body.image
             ? { status: "done", image: body.image }
-            : { status: "error", message: errorMessage(body.error ?? "", Number(res.headers.get("Retry-After")) || undefined) };
+            : body.error === "unavailable"
+              ? { status: "unavailable" }
+              : { status: "error", message: errorMessage(body.error ?? "", Number(res.headers.get("Retry-After")) || undefined) };
       } catch {
         next = { status: "error", message: errorMessage("") };
       }
@@ -212,8 +215,13 @@ function RenderModal({
           ) : (
             <div className="relative">
               {/* eslint-disable-next-line @next/next/no-img-element -- a captured data URL, not an asset */}
-              <img src={snapshot} alt="" className={`block w-full ${shot?.status === "error" ? "opacity-60" : "opacity-80"}`} />
-              {shot?.status === "error" ? (
+              <img src={snapshot} alt="" className={`block w-full ${shot?.status === "loading" ? "opacity-80" : "opacity-60"}`} />
+              {shot?.status === "unavailable" ? (
+                <div role="status" className="absolute inset-x-0 bottom-0 bg-card/95 px-4 py-3">
+                  <p className="text-sm font-medium">Concept render unavailable right now</p>
+                  <p className="text-xs text-muted-foreground">The AI image service is paused. The 3D view, checks and AR still work.</p>
+                </div>
+              ) : shot?.status === "error" ? (
                 <div className="absolute inset-x-0 bottom-0 flex flex-wrap items-center justify-between gap-3 bg-card/95 px-4 py-3">
                   <p role="alert" className="text-sm text-destructive">
                     {shot.message}

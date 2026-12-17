@@ -110,12 +110,12 @@ describe("model errors", () => {
   const apiError = (statusCode: number) =>
     new APICallError({ message: "x", url: "https://example.test", requestBodyValues: {}, statusCode, isRetryable: false });
 
-  it("maps billing, quota and empty results to codes, never the message", () => {
-    expect(renderErrorCode(apiError(402))).toBe("billing");
-    expect(renderErrorCode(apiError(429))).toBe("quota");
-    expect(renderErrorCode(apiError(500))).toBe("ai-unavailable");
+  it("treats billing and quota as unavailable, and maps other failures to codes, never the message", () => {
+    expect(renderErrorCode(apiError(402))).toBe("unavailable");
+    expect(renderErrorCode(apiError(429))).toBe("unavailable");
+    expect(renderErrorCode(apiError(500))).toBe("failed");
     expect(renderErrorCode(new NoImageGeneratedError({ responses: [] }))).toBe("no-image");
-    expect(renderErrorCode(new Error("boom"))).toBe("ai-unavailable");
+    expect(renderErrorCode(new Error("boom"))).toBe("failed");
   });
 });
 
@@ -145,6 +145,7 @@ describe("POST /api/render", () => {
     vi.stubEnv("GEMINI_API_KEY", "");
     const res = await post({ code, designId: designs[0].id, view: "aerial", image });
     expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "unavailable" });
     expect(generateImage).not.toHaveBeenCalled();
   });
 
@@ -179,15 +180,24 @@ describe("POST /api/render", () => {
     expect(generateImage).toHaveBeenCalledTimes(3);
   });
 
-  it("reports billing and quota failures as a code only", async () => {
+  it.each([402, 429])("reports a %i from the model as unavailable, without the message", async (statusCode) => {
     generateImage.mockRejectedValueOnce(
-      new APICallError({ message: "secret detail", url: "https://x.test", requestBodyValues: {}, statusCode: 402, isRetryable: false }),
+      new APICallError({ message: "secret detail", url: "https://x.test", requestBodyValues: {}, statusCode, isRetryable: false }),
     );
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     const res = await post({ code, designId: designs[0].id, view: "street", image });
     expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({ error: "billing" });
+    expect(await res.json()).toEqual({ error: "unavailable" });
     expect(JSON.stringify(spy.mock.calls)).not.toContain("secret detail");
+    spy.mockRestore();
+  });
+
+  it("reports other model failures as failed", async () => {
+    generateImage.mockRejectedValueOnce(new Error("boom"));
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await post({ code, designId: designs[0].id, view: "aerial", image });
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: "failed" });
     spy.mockRestore();
   });
 });

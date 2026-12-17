@@ -26,7 +26,7 @@ function fail(status: number, error: string, headers?: Record<string, string>) {
 
 export async function POST(req: Request) {
   const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) return fail(503, "ai-unavailable");
+  if (!apiKey) return fail(503, "unavailable");
 
   const declared = Number(req.headers.get("content-length") ?? 0);
   if (declared > MAX_BODY_BYTES) return fail(413, "too-large");
@@ -78,6 +78,6 @@ export async function POST(req: Request) {
     const status = APICallError.isInstance(error) ? error.statusCode : undefined;
     console.error("render: model error", error instanceof Error ? error.name : typeof error, status ?? "");
     const code = renderErrorCode(error);
-    return fail(code === "billing" || code === "quota" ? 503 : 502, code);
+    return fail(code === "unavailable" ? 503 : 502, code);
   }
 }

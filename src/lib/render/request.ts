@@ -91,14 +91,15 @@ export function nearestAspectRatio(width: number, height: number): AspectRatio {
   return best;
 }
 
-export type RenderErrorCode = "billing" | "quota" | "ai-unavailable" | "no-image";
+/**
+ * "unavailable": no key, or the model refused for billing or quota. Nothing the user can fix, so the UI shows a calm state.
+ * "failed" and "no-image": worth a retry.
+ */
+export type RenderErrorCode = "unavailable" | "failed" | "no-image";
 
 /** What the client is told when the model fails. Never the error itself. */
 export function renderErrorCode(error: unknown): RenderErrorCode {
-  if (APICallError.isInstance(error)) {
-    if (error.statusCode === 402) return "billing";
-    if (error.statusCode === 429) return "quota";
-  }
+  if (APICallError.isInstance(error) && (error.statusCode === 402 || error.statusCode === 429)) return "unavailable";
   if (NoImageGeneratedError.isInstance(error)) return "no-image";
-  return "ai-unavailable";
+  return "failed";
 }
