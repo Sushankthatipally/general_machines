@@ -176,7 +176,8 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       maxZoom: 19.5,
       maxPitch: 75,
       attributionControl: { compact: true, customAttribution: ATTRIBUTION },
-      canvasContextAttributes: { antialias: true },
+      // preserveDrawingBuffer lets the concept render read the map canvas outside a frame.
+      canvasContextAttributes: { antialias: true, preserveDrawingBuffer: true },
     });
     mapRef.current = map;
     let demoBox = DEMO_FALLBACK.bbox;

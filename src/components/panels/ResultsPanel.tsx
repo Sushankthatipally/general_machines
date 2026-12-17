@@ -12,6 +12,7 @@ import { FloorTable } from "./FloorTable";
 import { RulesList } from "./RulesList";
 import { Notice, fmt } from "./ui";
 import { ArButton } from "../ar/ArButton";
+import { RenderButton } from "../render/RenderButton";
 import { PermitsSection } from "./Permits";
 import { AnimatedValue, EASE, rise } from "../motion";
 
@@ -265,7 +266,8 @@ export function DesignsTab({ withRules = false }: { withRules?: boolean }) {
                       <div key={d.id} className="space-y-2">
                         <DesignCard design={d} selected={isSelected} onSelect={() => selectDesign(d.id)} />
                         {isSelected && (
-                          <div className="flex justify-end">
+                          <div className="flex flex-wrap justify-end gap-2">
+                            <RenderButton design={d} input={input ?? undefined} />
                             <ArButton design={d} plotRing={ring} envelope={shown.envelopes[d.regime]} input={input ?? undefined} />
                           </div>
                         )}
