@@ -34,6 +34,8 @@ export const SRC = {
   existing: "gm-existing",
   /** Nearby places from the Nearby tab, when the user asks to see them on the map. */
   context: "gm-context",
+  /** Open-land search results (from the land teammate's search). */
+  openLand: "open-land",
 } as const;
 
 /** Esri World Imagery. Shown only in the satellite view, with Esri's attribution. */
@@ -61,6 +63,8 @@ export const LYR = {
   stations: "gm-stations-circle",
   ringsFill: "gm-station-rings-fill",
   ringsLine: "gm-station-rings-line",
+  openLandFill: "open-land-fill",
+  openLandLine: "open-land-line",
   context: "gm-context-points",
   contextLabels: "gm-context-labels",
 } as const;
@@ -367,6 +371,20 @@ export function addAppLayers(map: MlMap) {
       "text-allow-overlap": true,
     },
     paint: { "text-color": "#8a4f06", "text-halo-color": "#fff", "text-halo-width": 1.6 },
+  });
+
+  // Open land found by the search: every match outlined, the focused one stronger.
+  add({
+    id: LYR.openLandFill,
+    type: "fill",
+    source: SRC.openLand,
+    paint: { "fill-color": "#2563eb", "fill-opacity": ["case", ["get", "focused"], 0.45, 0.18] },
+  });
+  add({
+    id: LYR.openLandLine,
+    type: "line",
+    source: SRC.openLand,
+    paint: { "line-color": "#2563eb", "line-width": ["case", ["get", "focused"], 3, 1.2] },
   });
 
   // Nearby places: a dot per place, coloured by kind (stations by their line), and the nearest ones named.

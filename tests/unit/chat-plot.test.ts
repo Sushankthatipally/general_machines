@@ -72,13 +72,15 @@ describe("making a plot from the chat without the AI", () => {
       "Make a 1 rai plot here",
       "Make a 40 x 30 m plot here",
       "What can I build on 2 rai here?",
+      "Find open land of about 1,000 sqm",
     ]);
     expect(suggestionChips(null, { hasPin: true }).map((c) => c.label)).toEqual([
       "Make a 1 rai plot at your pin",
       "Make a 40 x 30 m plot at your pin",
       "What can I build on 2 rai at your pin?",
+      "Find open land of about 1,000 sqm",
     ]);
-    expect(suggestionChips(null).every((c) => c.id === "make-plot")).toBe(true);
+    expect(suggestionChips(null).slice(0, 3).every((c) => c.id === "make-plot")).toBe(true);
   });
 
   it("matches typed plot requests", () => {
