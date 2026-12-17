@@ -1,0 +1,264 @@
+/**
+ * Rules for zone ย.8 (high-density residential) under the 2013 (B.E. 2556) Bangkok City Plan,
+ * plus the national and Bangkok building rules that shape a condo there.
+ *
+ * Each record carries its source clause and confidence. The UI lists these same records,
+ * so the rules list cannot drift from what the engine applies. A second building type is
+ * added as more records (appliesTo) and more numbers below, not new code paths.
+ */
+import type { RuleRecord, RuleSource } from "../types";
+
+const CITY_PLAN = "Bangkok City Plan 2556 (Royal Gazette vol. 130, part 41 Kor, 16 May 2013)";
+const MR55 = "Ministerial Regulation 55 (2000)";
+const MR33 = "Ministerial Regulation 33 (1992), as amended by No. 50 (1997)";
+const BKK = "Bangkok Building Control Ordinance 2544 (2001)";
+
+const MR55_URL = "https://lawplayer.com/th/act/pythainlp_0eaea6d852477b7f";
+const MR33_URL = "https://lawplayer.com/th/act/pythainlp_8663640b2f6f8998";
+const BKK_URL = "https://lawplayer.com/th/act/pythainlp_913eb25903dfb0d1";
+
+const src = (document: string, clause: string, url?: string): RuleSource => (url ? { document, clause, url } : { document, clause });
+
+/** Numbers the engine uses. Each one is stated in a record below. */
+export const Y8 = {
+  far: 6,
+  /** Zoning open space as a share of total floor area. */
+  osrOfFloorArea: 0.05,
+  /** Share of the required open space that must be permeable and planted. */
+  permeableShare: 0.5,
+  /** Building-law open space for residential buildings, share of land. */
+  openSpaceOfLand: 0.3,
+  /** Building-law open space for residential buildings, share of the largest floor. */
+  openSpaceOfLargestFloor: 0.3,
+  /** At this height and above a building is a high-rise (MR33 clause 1). */
+  highRiseM: 23,
+  /** At this total floor area and above a building is very large (MR33 clause 1). */
+  veryLargeSqm: 10_000,
+  /** High-rise or very large buildings keep this distance from every boundary and road. */
+  highRiseClearanceM: 6,
+  frontage: { minLengthM: 12, minRoadM: 10, bigRoadM: 18, bigAreaSqm: 30_000 },
+  side: { lowM: 2, highM: 3, stepHeightM: 9, stepStorey: 3 },
+  clearSpace: { lowM: 1, highM: 2, stepHeightM: 15 },
+  parking: { minUnitSqm: 60, perUnit: 1 },
+  eia: { units: 80, floorAreaSqm: 4_000 },
+} as const;
+
+/** Front setback from the plot boundary for a road of right-of-way width w (MR55 clause 41). */
+export function frontSetbackM(w: number): number {
+  if (w < 10) return Math.max(0, 6 - w / 2); // 6 m from the road centreline
+  if (w <= 20) return w / 10;
+  return 2;
+}
+
+/** Side and rear distance for walls with openings, by the building's height and storeys. */
+export function sideSetbackM(buildingTopM: number, floorToFloorM: number): number {
+  const s = Y8.side;
+  const storeys = Math.ceil(buildingTopM / floorToFloorM - 1e-9);
+  return buildingTopM > s.stepHeightM || storeys >= s.stepStorey ? s.highM : s.lowM;
+}
+
+/** Clear space all round the building (Bangkok ordinance clause 55). */
+export function clearSpaceM(buildingTopM: number): number {
+  return buildingTopM > Y8.clearSpace.stepHeightM ? Y8.clearSpace.highM : Y8.clearSpace.lowM;
+}
+
+export const RULES: RuleRecord[] = [
+  {
+    id: "land-use",
+    nameEn: "Condo allowed in ย.8",
+    nameTh: "การใช้ประโยชน์ที่ดินประเภท ย.8",
+    valueText: "Allowed on any road width",
+    whatItDoes: "ย.8 lists no ban or road condition for condos, so only the building rules below limit it.",
+    kind: "check",
+    toggleable: false,
+    appliesTo: ["condo"],
+    source: src(CITY_PLAN, "clause 15, items (1) to (31)"),
+    confidence: "verified",
+  },
+  {
+    id: "far",
+    nameEn: "Floor area ratio",
+    nameTh: "อัตราส่วนพื้นที่อาคารรวมต่อพื้นที่ดิน (FAR)",
+    valueText: "FAR 6 : 1",
+    whatItDoes: "Caps total floor area at 6 times the plot area.",
+    kind: "check",
+    toggleable: false,
+    appliesTo: ["condo", "office"],
+    source: src(CITY_PLAN, "clause 15, paragraph 2 (1)"),
+    confidence: "verified",
+  },
+  {
+    id: "osr",
+    nameEn: "Open space ratio (zoning)",
+    nameTh: "อัตราส่วนของที่ว่างต่อพื้นที่อาคารรวม (OSR)",
+    valueText: "Open space at least 5% of total floor area",
+    whatItDoes: "Needs open land equal to 5% of the floor area built, and never less than the building-law minimum.",
+    kind: "check",
+    toggleable: false,
+    appliesTo: ["condo", "office"],
+    source: src(CITY_PLAN, "clause 15, paragraph 2 (2)"),
+    confidence: "verified",
+  },
+  {
+    id: "permeable",
+    nameEn: "Permeable planted area",
+    nameTh: "พื้นที่น้ำซึมผ่านได้เพื่อปลูกต้นไม้",
+    valueText: "At least 50% of the open space",
+    whatItDoes: "Half of the required open space must let water through and be planted. Applied to the required open space.",
+    kind: "check",
+    toggleable: false,
+    appliesTo: ["condo", "office"],
+    source: src(CITY_PLAN, "clause 15, paragraph 2 (2)"),
+    confidence: "verified",
+  },
+  {
+    id: "open-space-land",
+    nameEn: "Open space, 30% of land",
+    nameTh: "ที่ว่างไม่น้อยกว่าร้อยละ 30 ของพื้นที่ดิน",
+    valueText: "At least 30% of the plot",
+    whatItDoes: "Caps the building's footprint at 70% of the plot. Stricter than the national 30%-of-largest-floor rule, so it governs.",
+    kind: "check",
+    toggleable: false,
+    appliesTo: ["condo"],
+    source: src(`${BKK}; ${MR33}`, "Bangkok clause 52 (1); MR33 clause 6 (1)", BKK_URL),
+    confidence: "verified",
+  },
+  {
+    id: "open-space-floor",
+    nameEn: "Open space, 30% of largest floor",
+    nameTh: "ที่ว่างไม่น้อยกว่าร้อยละ 30 ของพื้นที่ชั้นที่มากที่สุด",
+    valueText: "At least 30% of the largest floor",
+    whatItDoes: "National rule for residential buildings. Shown beside the Bangkok rule; the stricter one binds.",
+    kind: "check",
+    toggleable: false,
+    appliesTo: ["condo"],
+    source: src(MR55, "clause 33 (1)", MR55_URL),
+    confidence: "verified",
+  },
+  {
+    id: "front-setback",
+    nameEn: "Front setback from the road",
+    nameTh: "ระยะร่นแนวอาคารจากถนนสาธารณะ",
+    valueText: "Road under 10 m: 6 m from the centreline. 10 to 20 m: 1/10 of the width. Over 20 m: 2 m",
+    whatItDoes: "Keeps the building back from each road edge by a depth set by the road's width.",
+    kind: "envelope",
+    toggleable: true,
+    appliesTo: ["condo", "office"],
+    source: src(`${MR55}; ${BKK}`, "MR55 clause 41; Bangkok clause 50", MR55_URL),
+    confidence: "verified",
+  },
+  {
+    id: "road-height",
+    nameEn: "Height limit from road width",
+    nameTh: "ความสูงของอาคารตามความกว้างถนน",
+    valueText: "Height at any point at most 2 x the distance to the far side of the road",
+    whatItDoes: "Slopes the envelope back from the road: the higher the floor, the further it must sit from the road.",
+    kind: "envelope",
+    toggleable: true,
+    appliesTo: ["condo", "office"],
+    source: src(`${MR55}; ${BKK}`, "MR55 clause 44; Bangkok clause 49", MR55_URL),
+    confidence: "verified",
+  },
+  {
+    id: "side-setback",
+    nameEn: "Side and rear setback",
+    nameTh: "ระยะห่างจากแนวเขตที่ดิน",
+    valueText: "2 m for buildings up to 9 m and 2 storeys; 3 m above that, up to 23 m",
+    whatItDoes: "Keeps walls with windows, doors or vents back from the neighbours. We assume every wall has openings.",
+    kind: "envelope",
+    toggleable: true,
+    appliesTo: ["condo", "office"],
+    source: src(`${MR55}; ${BKK}`, "MR55 clause 50; Bangkok clause 54", MR55_URL),
+    confidence: "verified",
+  },
+  {
+    id: "clear-space",
+    nameEn: "Clear space around the building",
+    nameTh: "ที่ว่างโดยรอบอาคาร",
+    valueText: "1 m for buildings up to 15 m; 2 m above",
+    whatItDoes: "A minimum gap on every side, including the road side. Matters where the road setback is under 2 m.",
+    kind: "envelope",
+    toggleable: true,
+    appliesTo: ["condo", "office"],
+    source: src(BKK, "clause 55", BKK_URL),
+    confidence: "verified",
+  },
+  {
+    id: "high-rise-definition",
+    nameEn: "High-rise and very large buildings",
+    nameTh: "อาคารสูงและอาคารขนาดใหญ่พิเศษ",
+    valueText: "High-rise: 23 m or taller. Very large: 10,000 sqm or more",
+    whatItDoes: "Sets which rules apply. Under 23 m and under 10,000 sqm uses the low-rise envelope; otherwise the high-rise one.",
+    kind: "check",
+    toggleable: false,
+    appliesTo: ["condo", "office"],
+    source: src(MR33, "clause 1", MR33_URL),
+    confidence: "verified",
+  },
+  {
+    id: "high-rise-clearance",
+    nameEn: "High-rise 6 m clearance",
+    nameTh: "ระยะห่างอาคารสูงจากเขตที่ดินและถนน 6 เมตร",
+    valueText: "6 m from every boundary and road, at every level",
+    whatItDoes: "A high-rise or very large building keeps a 6 m ring from the ground up, mostly for the fire-truck road.",
+    kind: "envelope",
+    toggleable: true,
+    appliesTo: ["condo", "office"],
+    source: src(MR33, "clause 4", MR33_URL),
+    confidence: "verified",
+  },
+  {
+    id: "high-rise-frontage",
+    nameEn: "Road frontage for high-rise",
+    nameTh: "ที่ดินติดถนนสาธารณะสำหรับอาคารสูง",
+    valueText: "One plot side at least 12 m long on a road of 10 m or more; 18 m road above 30,000 sqm",
+    whatItDoes: "Without it, the building must stay under 23 m and under 10,000 sqm.",
+    kind: "check",
+    toggleable: false,
+    appliesTo: ["condo", "office"],
+    source: src(MR33, "clause 2", MR33_URL),
+    confidence: "verified",
+  },
+  {
+    id: "road-link",
+    nameEn: "Road links to another 10 m road",
+    nameTh: "ถนนเชื่อมต่อถนนสาธารณะอื่นกว้างไม่น้อยกว่า 10 เมตร",
+    valueText: "The frontage road must run, at least 10 m wide, to another public road of 10 m or more",
+    whatItDoes: "Cannot be read from map data. Check it by hand for a high-rise or very large building.",
+    kind: "check",
+    toggleable: false,
+    appliesTo: ["condo", "office"],
+    source: src(MR33, "clause 2", MR33_URL),
+    confidence: "verified",
+  },
+  {
+    id: "parking",
+    nameEn: "Parking",
+    nameTh: "ที่จอดรถยนต์",
+    valueText: "1 space per unit when units are 60 sqm or more",
+    whatItDoes: "Counts the spaces needed from the unit count. Parking is not laid out.",
+    kind: "check",
+    toggleable: false,
+    appliesTo: ["condo"],
+    source: src(BKK, "clause 83 (3) and 84 (3)", BKK_URL),
+    confidence: "verified",
+  },
+  {
+    id: "eia",
+    nameEn: "Environmental impact report",
+    nameTh: "รายงานการวิเคราะห์ผลกระทบสิ่งแวดล้อม (EIA)",
+    valueText: "80 units or more, or 4,000 sqm or more",
+    whatItDoes: "Flags when an EIA report is likely needed. The threshold is not yet confirmed against the notice itself.",
+    kind: "check",
+    toggleable: false,
+    appliesTo: ["condo"],
+    source: src(
+      "Enhancement and Conservation of National Environmental Quality Act 2535, as amended 2561",
+      "section 48 and the Ministry notice of 19 Nov 2561",
+      "https://www.onep.go.th/eia/",
+    ),
+    confidence: "secondary",
+  },
+];
+
+export const ruleById = new Map(RULES.map((r) => [r.id, r]));
