@@ -12,6 +12,7 @@ import { FindLand } from "./FindLand";
 import { useFeasibility } from "../use-feasibility";
 import { RoadEdges } from "./RoadEdges";
 import { TypePicker } from "./TypePicker";
+import { AreaUnitSwitch, LanguageSwitch } from "@/lib/i18n/LanguageSwitch";
 import { Notice, fmt } from "./ui";
 import { AnimatedValue } from "../motion";
 
@@ -43,6 +44,20 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
       </h2>
       {children}
     </section>
+  );
+}
+
+/**
+ * The plot's area. While a corner is dragged the rest of the panel holds the last result, but this
+ * line follows the live ring (cheap: one small component re-renders per move).
+ */
+function PlotArea({ area }: { area: number }) {
+  const liveArea = useStore((s) => (s.draggingCorner && s.ring.length >= 3 ? ringAreaSqm(s.ring) : null));
+  const a = liveArea ?? area;
+  return (
+    <p className="font-heading text-lg font-bold tabular-nums">
+      <AnimatedValue value={fmt(a)} /> sqm <span className="font-sans text-sm font-normal text-muted-foreground">({(a / 1600).toFixed(2)} rai)</span>
+    </p>
   );
 }
 
@@ -80,9 +95,7 @@ function PlotSummary() {
   return (
     <div className="space-y-2.5">
       <div>
-        <p className="font-heading text-lg font-bold tabular-nums">
-          <AnimatedValue value={fmt(area)} /> sqm <span className="font-sans text-sm font-normal text-muted-foreground">({(area / 1600).toFixed(2)} rai)</span>
-        </p>
+        <PlotArea area={area} />
         <p className="text-xs text-muted-foreground">
           {ring.length} corners, {z === "outside" ? "outside the ย.8 zone we know; checked with ย.8 rules" : "zone ย.8, high-density residential"}
           {z === "partly" ? ", partly outside its outline" : ""}
@@ -183,15 +196,22 @@ function AssumptionsBox() {
 
 export function Brand() {
   return (
-    <header className="flex items-center gap-2.5">
-      <LogoMark />
-      <div>
-        <p className="font-heading text-lg leading-none font-extrabold tracking-tight">
-          Plotline<span className="text-primary">.</span>
-        </p>
-        <p className="mt-1 text-xs text-muted-foreground">What you can build on a Bangkok plot</p>
+    <header className="space-y-3">
+      <div className="flex items-center gap-2.5">
+        <LogoMark />
+        <div>
+          <p className="font-heading text-lg leading-none font-extrabold tracking-tight">
+            Plotline<span className="text-primary">.</span>
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">What you can build on a Bangkok plot</p>
+        </div>
+        <ThemeToggle />
       </div>
-      <ThemeToggle />
+      {/* Language and area units, under the theme toggle (the header is too narrow for all three in a row). */}
+      <div className="flex flex-wrap items-center gap-2">
+        <LanguageSwitch />
+        <AreaUnitSwitch />
+      </div>
     </header>
   );
 }

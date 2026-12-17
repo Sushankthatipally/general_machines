@@ -8,7 +8,7 @@ import { TerraDrawMapLibreGLAdapter } from "terra-draw-maplibre-gl-adapter";
 import { bbox as turfBbox, booleanIntersects, circle as turfCircle, distance as turfDistance, polygon as turfPolygon } from "@turf/turf";
 import { useStore } from "@/lib/store";
 import type { LngLat } from "@/lib/types";
-import { useFeasibility } from "../use-feasibility";
+import { useLiveFeasibility } from "../use-feasibility";
 import { COARSE_QUERY, MOBILE_QUERY } from "../use-media";
 import { useTheme } from "next-themes";
 import { toast } from "sonner";
@@ -196,7 +196,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
   const layers = useStore((s) => s.layers);
   const cameraRequest = useStore((s) => s.cameraRequest);
   const selectedVertex = useStore((s) => s.selectedVertex);
-  const { result, lastGood, fullRules, selectedDesign, input } = useFeasibility();
+  const { result, lastGood, fullRules, selectedDesign, input } = useLiveFeasibility();
   const { resolvedTheme } = useTheme();
   const mapView = useStore((s) => s.mapView);
   const styleDarkRef = useRef<boolean | null>(null);
