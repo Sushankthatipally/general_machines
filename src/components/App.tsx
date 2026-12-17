@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useState } from "react";
 import { FeasibilityProvider } from "./use-feasibility";
 import { UrlState } from "./UrlState";
+import { ChatDock } from "./chat/ChatDock";
 import { BuildingTooltip, CameraControls, DrawToolbar, EditHint, LayersButton, Legend } from "./map/MapOverlay";
 import { MOBILE_QUERY, useMedia } from "./use-media";
 import { MobileSheet, SHEET_PEEK_PX } from "./MobileSheet";
@@ -63,10 +64,8 @@ export function App() {
         {!mobile && <ResultsPanel />}
         {mobile && <MobileSheet />}
       </div>
-      {CHAT_ENABLED && (
-        // Mount point for the chat panel: bottom right, above the map and the results panel.
-        <div id="chat-slot" className="pointer-events-none fixed right-4 bottom-4 z-40 flex flex-col items-end gap-2 [&>*]:pointer-events-auto" />
-      )}
+      {/* The chat assistant places itself at the bottom right. */}
+      {CHAT_ENABLED && <ChatDock />}
     </FeasibilityProvider>
   );
 }

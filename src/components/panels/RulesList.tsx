@@ -12,9 +12,9 @@ function RuleRow({ record, res }: { record: RuleRecord; res?: RuleResult }) {
   const toggleRule = useStore((s) => s.toggleRule);
   const status = disabled ? "ignored" : (res?.status ?? "info");
   const ignored = status === "ignored";
-  const switchId = `rule-${record.id}`;
+  const switchId = `rule-switch-${record.id}`;
   return (
-    <li className="p-3">
+    <li id={`rule-${record.id}`} className="scroll-mt-4 p-3">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className={`text-sm font-medium ${ignored ? "text-muted-foreground line-through" : ""}`}>{record.nameEn}</p>

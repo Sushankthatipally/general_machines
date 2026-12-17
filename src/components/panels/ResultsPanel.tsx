@@ -202,7 +202,7 @@ function StateNotices({ shown }: { shown: OkResult | null }) {
 
 /** Notices, design cards, the selected design's checklist and floor table. */
 export function DesignsTab({ withRules = false }: { withRules?: boolean }) {
-  const { result, lastGood, selectedDesign } = useFeasibility();
+  const { input, result, lastGood, selectedDesign } = useFeasibility();
   const ring = useStore((s) => s.ring);
   const hasPlot = ring.length >= 3;
   const selectDesign = useStore((s) => s.selectDesign);
@@ -232,7 +232,7 @@ export function DesignsTab({ withRules = false }: { withRules?: boolean }) {
                         <DesignCard design={d} selected={isSelected} onSelect={() => selectDesign(d.id)} />
                         {isSelected && (
                           <div className="flex justify-end">
-                            <ArButton design={d} plotRing={ring} envelope={shown.envelopes[d.regime]} />
+                            <ArButton design={d} plotRing={ring} envelope={shown.envelopes[d.regime]} input={input ?? undefined} />
                           </div>
                         )}
                       </div>
