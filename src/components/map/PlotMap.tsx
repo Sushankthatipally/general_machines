@@ -28,7 +28,35 @@ setWorkerUrl(new URL("../../../node_modules/maplibre-gl/dist/maplibre-gl-worker.
 /** Fallback demo area; the real one is read from public/data/demo-area.json. */
 const DEMO_FALLBACK = { center: [100.5125, 13.7875] as LngLat, bbox: [100.5033, 13.7785, 100.5217, 13.7965] as [number, number, number, number] };
 /** Basemap buildings stay hidden this far around the demo box, where the site data replaces them. */
-const DEMO_MARGIN_DEG = 0.005;
+/** The basemap's building shapes around the view, split into one polygon per building. */
+function basemapBuildingParts(map: MlMap): GeoJSON.Feature<GeoJSON.Polygon>[] {
+  if (!map.getSource("openmaptiles")) return [];
+  const seen = new Set<string>();
+  const out: GeoJSON.Feature<GeoJSON.Polygon>[] = [];
+  for (const f of map.querySourceFeatures("openmaptiles", { sourceLayer: "building" })) {
+    if (f.properties?.hide_3d === true) continue;
+    const g = f.geometry;
+    const polys = g.type === "Polygon" ? [g.coordinates] : g.type === "MultiPolygon" ? g.coordinates : [];
+    for (const rings of polys) {
+      const outer = rings[0];
+      if (!outer || outer.length < 4) continue;
+      let cx = 0;
+      let cy = 0;
+      for (const p of outer) {
+        cx += p[0];
+        cy += p[1];
+      }
+      cx /= outer.length;
+      cy /= outer.length;
+      // Neighbouring tiles repeat the buildings near their edges; keep one copy (about a metre apart counts as the same).
+      const key = `${cx.toFixed(5)},${cy.toFixed(5)},${f.properties?.render_height ?? ""}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ type: "Feature", properties: { ...f.properties, cx, cy }, geometry: { type: "Polygon", coordinates: rings } });
+    }
+  }
+  return out;
+}
 const ATTRIBUTION = "Map data © OpenStreetMap contributors (ODbL). Zoning: สำนักผังเมืองกรุงเทพมหานคร, Bangkok City Plan 2556.";
 const PITCH_3D = 55;
 const BEARING_3D = -25;
@@ -146,6 +174,8 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
   const buildingsLayerRef = useRef<BuildingsLayer | null>(null);
   /** Bounding boxes of the demo buildings, for a cheap first test against the plot. */
   const demoBoxesRef = useRef<[number, number, number, number][]>([]);
+  /** Redraws the basemap buildings and returns the ones standing on the plot. */
+  const rebuildBaseRef = useRef<(() => GeoJSON.Feature[]) | null>(null);
   const sunRef = useRef(shadingSun());
   const gestureCleanupRef = useRef<(() => void) | null>(null);
   const [ready, setReady] = useState(false);
@@ -188,19 +218,39 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       canvasContextAttributes: { antialias: true, preserveDrawingBuffer: true },
     });
     mapRef.current = map;
-    let demoBox = DEMO_FALLBACK.bbox;
-    // Inside the demo area the site data replaces basemap buildings, so hide the basemap ones there.
-    const syncBasemapBuildings = () => {
-      if (!map.getLayer(LYR.baseBuildings)) return;
-      const c = map.getCenter();
-      const [w, s, e, n] = demoBox;
-      const m = DEMO_MARGIN_DEG;
-      const inside = c.lng > w - m && c.lng < e + m && c.lat > s - m && c.lat < n + m;
-      // Basemap buildings carry no height source, so they count as estimated.
-      const on = useStore.getState().layers.estimated && !inside;
-      map.setLayoutProperty(LYR.baseBuildings, "visibility", on ? "visible" : "none");
+    // Inside the demo area the site data replaces basemap buildings, so those basemap ones are left out,
+    // building by building: just past the edge of the demo area the basemap still fills in the city.
+    // Buildings on the plot are left out too (drawn as ghosts instead) and handed back for the site checks.
+    let demoBox: [number, number, number, number] | null = null;
+    let scanTimer: ReturnType<typeof setTimeout> | undefined;
+    const rebuildBase = (): GeoJSON.Feature[] => {
+      if (!map.getSource(SRC.baseBuildings)) return [];
+      const ring = useStore.getState().ring;
+      const plot = ring.length >= 3 ? turfPolygon([[...ring, ring[0]]]) : null;
+      const [pw, ps, pe, pn] = plot ? turfBbox(plot) : [0, 0, 0, 0];
+      const shown: GeoJSON.Feature[] = [];
+      const onPlot: GeoJSON.Feature[] = [];
+      for (const f of basemapBuildingParts(map)) {
+        const { cx, cy } = f.properties as { cx: number; cy: number };
+        if (demoBox && cx > demoBox[0] && cx < demoBox[2] && cy > demoBox[1] && cy < demoBox[3]) continue;
+        if (plot) {
+          const [bw, bs, be, bn] = turfBbox(f);
+          if (!(be < pw || bw > pe || bn < ps || bs > pn) && booleanIntersects(f, plot)) {
+            onPlot.push(f);
+            continue;
+          }
+        }
+        shown.push(f);
+      }
+      setData(map, SRC.baseBuildings, { type: "FeatureCollection", features: shown });
+      return onPlot;
     };
-    map.on("moveend", syncBasemapBuildings);
+    rebuildBaseRef.current = rebuildBase;
+    map.on("sourcedata", (e) => {
+      if (e.sourceId !== "openmaptiles" || !e.isSourceLoaded) return;
+      clearTimeout(scanTimer);
+      scanTimer = setTimeout(rebuildBase, 250);
+    });
     map.on("moveend", () => useStore.getState().setMapCenter(map.getCenter().toArray() as LngLat));
     // Code outside the map (make a plot here, the chat) finds roads in what the map has loaded:
     // the demo-area road file first, then basemap roads around the view.
@@ -477,10 +527,11 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
         stationsRef.current = stations;
         setTransitLoaded(true);
       }
-      demoBox = area.bbox;
+      // Only with the demo buildings loaded does anything replace the basemap ones.
+      if (buildings) demoBox = area.bbox;
       if (useStore.getState().ring.length < 3) map.jumpTo({ center: area.center });
       else ensurePlotInView(map);
-      syncBasemapBuildings();
+      rebuildBase();
       demoBuildingsRef.current = buildings;
       demoBoxesRef.current = (buildings?.features ?? []).map((f) => turfBbox(f) as [number, number, number, number]);
       demoRoadsRef.current = demoRoadLines(roadsFc);
@@ -627,6 +678,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
       // A new map starts unloaded, so every effect waits for it again (matters on hot reload).
       setReady(false);
       document.removeEventListener("pointerdown", onDocDown);
+      clearTimeout(scanTimer);
       setRoadLineSource(() => []);
       cancelPress();
       gestureCleanupRef.current?.();
@@ -914,7 +966,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
     if (!ready || !map) return;
     const t = setTimeout(() => {
       if (ring.length < 3) {
-        map.setFilter(LYR.baseBuildings, ["!=", ["get", "hide_3d"], true]);
+        rebuildBaseRef.current?.();
         if (demoBuildingsRef.current) setData(map, SRC.demoBuildings, demoBuildingsRef.current);
         buildingsLayerRef.current?.setHidden(new Set());
         setData(map, SRC.existing, { type: "FeatureCollection", features: [] });
@@ -922,22 +974,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
         return;
       }
       const plot = turfPolygon([[...ring, ring[0]]]);
-      const pts = ring.map((p) => map.project(p));
-      const xs = pts.map((p) => p.x);
-      const ys = pts.map((p) => p.y);
-      const box: [[number, number], [number, number]] = [
-        [Math.min(...xs) - 4, Math.min(...ys) - 4],
-        [Math.max(...xs) + 4, Math.max(...ys) + 4],
-      ];
-      const baseOnPlot = map
-        .queryRenderedFeatures(box, { layers: [LYR.baseBuildings] })
-        .filter((f) => f.id !== undefined && booleanIntersects(f.geometry as GeoJSON.Polygon, plot));
-      const ids = new Set(baseOnPlot.map((f) => f.id as string | number));
-      map.setFilter(LYR.baseBuildings, [
-        "all",
-        ["!=", ["get", "hide_3d"], true],
-        ["!", ["in", ["id"], ["literal", [...ids]]]],
-      ]);
+      const baseOnPlot = rebuildBaseRef.current?.() ?? [];
       const demo = demoBuildingsRef.current;
       const demoOnPlot: GeoJSON.Feature[] = [];
       if (demo) {
@@ -960,7 +997,7 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
         type: "FeatureCollection",
         features: [
           ...demoOnPlot,
-          ...baseOnPlot.map((f) => ({ type: "Feature" as const, geometry: f.geometry, properties: { ...f.properties } })),
+          ...baseOnPlot,
         ],
       });
       useStore.getState().setSite(checkSite({ map, ring, demoRoads: demoRoadsRef.current, demoOnPlot, baseOnPlot }));
@@ -987,6 +1024,8 @@ export default function PlotMap({ onHover }: { onHover: (h: HoverInfo | null) =>
     buildingsLayerRef.current?.setDesignVisible(layers.design);
     map.setLayoutProperty(LYR.existingGhost, "visibility", vis(layers.existing));
     map.setLayoutProperty(LYR.existingOutline, "visibility", vis(layers.existing));
+    // Basemap buildings carry no height source, so they count as estimated.
+    map.setLayoutProperty(LYR.baseBuildings, "visibility", vis(layers.estimated));
     map.fire("moveend");
   }, [layers, ready]);
 
