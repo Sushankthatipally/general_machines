@@ -1,12 +1,13 @@
 /**
- * Answers to the suggestion chips, written in plain code from the engine result. Used when
- * the AI is off, out of quota or fails, so the chat still explains the numbers.
+ * Answers to the suggestion chips, written in plain code from the engine result and the
+ * "why this limit" explainer. Used when the AI is off, out of quota or fails.
  * Rule citations are written as [rule-id], the same way the model is told to cite.
  */
-import { DEFAULT_ASSUMPTIONS } from "../rules/evaluate";
+import { explainLimits, type Explanation } from "../explain";
+import { defaultAssumptions } from "../rules/evaluate";
 import { RULES, Y8 } from "../rules/y8";
-import type { Design, EngineResult, PlotInput, RuleId } from "../types";
-import { m, n0, n1 } from "./format";
+import type { EngineResult, PlotInput, RuleId } from "../types";
+import { m, n0 } from "./format";
 import { whatIf, type InputChange } from "./what-if";
 
 export type ChipId = "why-height" | "floor-area" | "road-what-if" | "more-units";
@@ -57,65 +58,34 @@ export function matchChip(text: string): ChipId | null {
 
 type Ok = Extract<EngineResult, { ok: true }>;
 
-function whyHeight(input: PlotInput, r: Ok): Answer {
+/** Explainer entries as text, each followed by its rule citation. */
+function cite(entries: Explanation[]): string[] {
+  return entries.map((e) => (e.ruleId ? `${e.text} [${e.ruleId}]` : e.text));
+}
+
+function whyHeight(input: PlotInput, r: Ok, ex: Explanation[]): Answer {
   if (!input.roads.length) {
     return {
       text: "Pick the road your plot faces first. Until then the road rules [front-setback] [road-height] are not applied, so the height shown is not final.",
     };
   }
-  const high = r.envelopes["high-rise"];
-  if (!r.metrics.regimeAvailable["high-rise"]) {
-    return {
-      text:
-        `From ${Y8.highRiseM} m a building counts as a high-rise [high-rise-definition]. ` +
-        `A high-rise needs at least ${Y8.frontage.minLengthM} m of frontage on a road of ${Y8.frontage.minRoadM} m or more [high-rise-frontage]. ` +
-        `${high.unavailableReason ?? "This plot does not meet that."} ` +
-        `So the envelope stops just under ${Y8.highRiseM} m, at ${n1(r.metrics.maxHeightM)} m.`,
-      proposal: { roadWidthM: whatIfWidth(input) },
-    };
-  }
-  const roadRule = r.rules.find((x) => x.ruleId === "road-height");
-  const parts = [`The envelope can reach ${n1(r.metrics.maxHeightM)} m.`];
-  if (roadRule?.status === "ignored") {
-    parts.push("You switched off the road height rule [road-height], so only the other setbacks shape the top.");
-  } else {
-    parts.push(
-      `The cap comes from the road: no point of the building may be higher than 2 times its distance to the far side of the road [road-height]` +
-        (roadRule ? ` (${roadRule.valueText}).` : "."),
-    );
-  }
   const tallest = [...r.designs].sort((a, b) => b.heightM - a.heightM)[0];
-  if (tallest && tallest.heightM < r.metrics.maxHeightM - 1) {
-    const usesFar = tallest.totalFloorAreaSqm >= 0.97 * r.metrics.maxFloorAreaSqm;
-    parts.push(
-      usesFar
-        ? `The designs stop lower: ${tallest.name} is ${n1(tallest.heightM)} m because it already uses the ${n0(r.metrics.maxFloorAreaSqm)} sqm floor area cap [far].`
-        : `The designs stop lower: ${tallest.name} is ${n1(tallest.heightM)} m. Total floor area is capped at ${n0(r.metrics.maxFloorAreaSqm)} sqm [far], and open space takes part of the plot [${openSpaceRule(tallest)}].`,
-    );
-  }
-  return { text: parts.join(" ") };
+  const lines = cite([
+    ...ex.filter((e) => e.topic === "regime" || e.topic === "height"),
+    ...ex.filter((e) => e.topic === "floor-area" && e.designId === tallest?.id),
+  ]);
+  return {
+    text: lines.join("\n"),
+    ...(r.metrics.regimeAvailable["high-rise"] ? {} : { proposal: { roadWidthM: whatIfWidth(input) } }),
+  };
 }
 
-function openSpaceRule(d: Design): RuleId {
-  return d.checks.find((c) => c.binding)?.ruleId ?? "open-space-land";
-}
-
-function floorArea(r: Ok): Answer {
+function floorArea(r: Ok, ex: Explanation[]): Answer {
   const cap = r.metrics.maxFloorAreaSqm;
-  const lines = [
-    `Total floor area may be at most FAR ${Y8.far} times the plot: ${Y8.far} x ${n0(r.metrics.plotAreaSqm)} sqm = ${n0(cap)} sqm [far].`,
-  ];
-  for (const d of r.designs) {
-    const pct = cap ? Math.round((d.totalFloorAreaSqm / cap) * 100) : 0;
-    let why: string;
-    if (d.totalFloorAreaSqm >= 0.97 * cap) why = "it uses almost all of the cap";
-    else if (d.regime === "low-rise" && !r.metrics.regimeAvailable["high-rise"])
-      why = `it must stay under ${Y8.highRiseM} m because a high-rise is not allowed here [high-rise-frontage]`;
-    else if (d.regime === "low-rise") why = `it is kept under ${Y8.highRiseM} m on purpose, to avoid the high-rise rules [high-rise-definition]`;
-    else why = `open space of at least ${n0(r.metrics.requiredOpenSpaceSqm)} sqm [${openSpaceRule(d)}] and the setbacks limit each floor`;
-    lines.push(`${d.name}: ${n0(d.totalFloorAreaSqm)} sqm, ${pct}% of the cap; ${why}.`);
-  }
-  return { text: lines.join("\n") };
+  const head = `Total floor area may be at most FAR ${Y8.far} times the plot: ${Y8.far} x ${n0(r.metrics.plotAreaSqm)} sqm = ${n0(cap)} sqm [far].`;
+  const designs = new Set(r.designs.map((d) => d.id));
+  const lines = cite(ex.filter((e) => e.topic === "floor-area" && e.designId && designs.has(e.designId)));
+  return { text: [head, ...lines].join("\n") };
 }
 
 function roadWhatIf(input: PlotInput, width: number): Answer {
@@ -129,7 +99,7 @@ function roadWhatIf(input: PlotInput, width: number): Answer {
 }
 
 function moreUnits(input: PlotInput, r: Ok): Answer {
-  const a = { ...DEFAULT_ASSUMPTIONS, ...input.assumptions };
+  const a = { ...defaultAssumptions(input.buildingType), ...input.assumptions };
   const sorted = [...r.designs].sort((x, y) => y.units - x.units);
   if (!sorted.length) return { text: "No design fits on this plot yet." };
   const lines = sorted.map(
@@ -154,9 +124,9 @@ export function fallbackAnswer(id: ChipId, input: PlotInput, result: EngineResul
   if (!result.ok) return { text: `The plot does not compute yet: ${result.error.message}` };
   switch (id) {
     case "why-height":
-      return whyHeight(input, result);
+      return whyHeight(input, result, explainLimits(result, input));
     case "floor-area":
-      return floorArea(result);
+      return floorArea(result, explainLimits(result, input));
     case "road-what-if":
       return roadWhatIf(input, widthFrom(question) ?? whatIfWidth(input));
     case "more-units":

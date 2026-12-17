@@ -4,6 +4,7 @@ import { citedRuleIds, fallbackAnswer, matchChip, suggestionChips } from "@/lib/
 import { createRateLimiter } from "@/lib/chat/rate-limit";
 import { changeToPartial, whatIf } from "@/lib/chat/what-if";
 import { computeFeasibility } from "@/lib/engine";
+import { explainLimits } from "@/lib/explain";
 import type { EngineResult, PlotInput } from "@/lib/types";
 import { SQ40, input, road } from "./helpers";
 
@@ -74,10 +75,13 @@ describe("fallback answers", () => {
     expect(citedRuleIds(a.text)).toEqual(expect.arrayContaining(["high-rise-definition", "high-rise-frontage"]));
   });
 
-  it("explains height on a wide road through the road slope and floor area", () => {
-    const a = fallbackAnswer("why-height", wide, run(wide));
-    expect(a.text).toMatch(/88/);
-    expect(citedRuleIds(a.text)).toEqual(expect.arrayContaining(["road-height", "far"]));
+  it("explains height on a wide road through the road slope, from the explainer", () => {
+    const r = run(wide);
+    const a = fallbackAnswer("why-height", wide, r);
+    const height = explainLimits(r, wide).find((e) => e.topic === "height");
+    expect(a.text).toContain(height!.text);
+    expect(citedRuleIds(a.text)).toEqual(expect.arrayContaining(["high-rise-frontage", "road-height"]));
+    expect(a.proposal).toBeUndefined();
   });
 
   it("asks for a road when none is picked", () => {
@@ -87,8 +91,12 @@ describe("fallback answers", () => {
   });
 
   it("explains the floor area limit with FAR and plot area", () => {
-    const a = fallbackAnswer("floor-area", wide, run(wide));
+    const r = run(wide);
+    const a = fallbackAnswer("floor-area", wide, r);
     expect(a.text).toMatch(/9,600 sqm/);
+    for (const e of explainLimits(r, wide).filter((x) => x.topic === "floor-area" && !x.designId?.startsWith("envelope"))) {
+      expect(a.text).toContain(e.text);
+    }
     expect(a.text).toMatch(/1,600 sqm/);
     expect(citedRuleIds(a.text)).toContain("far");
   });
@@ -132,6 +140,7 @@ describe("context for the model", () => {
     const json = JSON.stringify(c);
     expect(json).not.toMatch(/polygons|slices|"ring"/);
     expect(json).toMatch(/clause/);
+    expect(json).toMatch(/whyThisLimit/);
     expect(json.length).toBeLessThan(20_000);
   });
 });

@@ -2,7 +2,8 @@
  * The engine result as the model sees it: numbers, rules with their source clauses, design
  * checks. No polygons or slices, to keep it small and to keep the model off geometry.
  */
-import { DEFAULT_ASSUMPTIONS } from "../rules/evaluate";
+import { explainLimits } from "../explain";
+import { defaultAssumptions } from "../rules/evaluate";
 import type { Design, EngineResult, PlotInput } from "../types";
 
 function design(d: Design) {
@@ -36,7 +37,7 @@ export function buildContext(input: PlotInput, result: EngineResult) {
     roads: input.roads.map((r) => ({ edgeIndex: r.edgeIndex, widthM: r.widthM, ...(r.roadName ? { name: r.roadName } : {}) })),
     buildingType: input.buildingType,
     rulesSwitchedOff: input.disabledRules,
-    assumptions: { ...DEFAULT_ASSUMPTIONS, ...input.assumptions },
+    assumptions: { ...defaultAssumptions(input.buildingType), ...input.assumptions },
   };
   if (!result.ok) return { plot, error: result.error.message };
 
@@ -65,6 +66,13 @@ export function buildContext(input: PlotInput, result: EngineResult) {
         ...(res ? { onThisPlot: { status: res.status, value: res.valueText, ...(res.detail ? { detail: res.detail } : {}) } } : {}),
       };
     }),
+    /** Why each limit binds, from the explainer. Prefer these over your own reasoning. */
+    whyThisLimit: explainLimits(result, input).map((e) => ({
+      topic: e.topic,
+      ...(e.designId ? { designId: e.designId } : {}),
+      ruleId: e.ruleId,
+      text: e.text,
+    })),
     designs: result.designs.map(design),
     envelopeReference: { ...design(result.reference), note: "Fills the whole legal envelope. For comparison only, not a design." },
   };
