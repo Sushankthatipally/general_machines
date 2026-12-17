@@ -14,7 +14,7 @@ export type PolygonRings = LngLat[][];
 /** One or more polygons (a setback can split a plate into pieces). */
 export type MultiPolygon = PolygonRings[];
 
-export type BuildingTypeId = "condo" | "office";
+export type BuildingTypeId = "condo" | "office" | "hotel" | "mixed-use" | "serviced-apartment";
 
 export type WidthSource = "osm-width" | "osm-lanes" | "road-class" | "manual";
 
