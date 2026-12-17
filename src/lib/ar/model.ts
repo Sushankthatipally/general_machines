@@ -3,14 +3,15 @@
  *
  * Coordinates: lng/lat are turned into metres around the plot centroid (the same
  * local frame the engine uses). glTF is Y up, so east is +X, up is +Y and north is -Z.
- * One mesh per floor, named floor-<index>, plus a thin plot outline and, if asked,
- * the legal envelope as one translucent mesh.
+ * The building is the shared facade model for its type, plus a thin plot outline and,
+ * if asked, the legal envelope as one translucent mesh.
  */
 import * as THREE from "three";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { buildDesignObject } from "../facade";
 import { makeFrame, type Frame } from "../geometry/frame";
-import type { Design, Envelope, LngLat, MultiPolygon } from "../types";
+import type { BuildingTypeId, Design, Envelope, LngLat, MultiPolygon, RoadEdge } from "../types";
 
 /** Real size: one metre in the model is one metre in the room. */
 export const REAL_SCALE = 1;
@@ -20,9 +21,18 @@ export const TABLETOP_SCALE = 1 / 200;
 export interface ArSceneOptions {
   scale: number;
   envelope?: Envelope;
+  /** Picks the facade look. */
+  buildingType?: BuildingTypeId;
+  /** The plot edge on the road, so the entrance faces it. */
+  roadEdge?: [LngLat, LngLat];
 }
 
-const FLOOR_COLORS = [0xe9e6f5, 0xd5d0ee];
+/** The plot edge on the widest road, or undefined when no road is set. */
+export function roadEdgeOf(ring: LngLat[], roads: RoadEdge[]): [LngLat, LngLat] | undefined {
+  const road = [...roads].sort((a, b) => b.widthM - a.widthM)[0];
+  if (!road || !ring[road.edgeIndex]) return undefined;
+  return [ring[road.edgeIndex], ring[(road.edgeIndex + 1) % ring.length]];
+}
 // Opaque on purpose: model-viewer hides thin see-through flat meshes as if they were baked shadows.
 const PLOT_COLOR = 0xc3c8f2;
 const ENVELOPE_COLOR = 0x4f5bd5;
@@ -79,14 +89,7 @@ export function buildArScene(design: Design, plotRing: LngLat[], opts: ArSceneOp
   root.name = design.id;
   root.scale.setScalar(opts.scale);
 
-  const floorMats = FLOOR_COLORS.map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.85 }));
-  for (const f of design.floors) {
-    const geo = prism(frame, f.polygons, f.baseM, f.topM);
-    if (!geo) continue;
-    const mesh = new THREE.Mesh(geo, floorMats[f.index % floorMats.length]);
-    mesh.name = `floor-${f.index}`;
-    root.add(mesh);
-  }
+  root.add(buildDesignObject(design, opts.buildingType ?? "condo", plotRing, { roadEdge: opts.roadEdge }));
 
   const plotGeo = prism(frame, [[plotRing]], 0, PLOT_THICKNESS_M);
   if (plotGeo) {
@@ -136,8 +139,34 @@ function ensureFileReader() {
   (globalThis as unknown as { FileReader: unknown }).FileReader = BlobReader;
 }
 
+/** AR viewers do not all read glTF instancing, so instanced parts become plain merged meshes. */
+function bakeInstances(root: THREE.Object3D) {
+  const instanced: THREE.InstancedMesh[] = [];
+  root.traverse((o) => {
+    if (o instanceof THREE.InstancedMesh) instanced.push(o);
+  });
+  const m = new THREE.Matrix4();
+  for (const im of instanced) {
+    const parts: THREE.BufferGeometry[] = [];
+    for (let i = 0; i < im.count; i++) {
+      im.getMatrixAt(i, m);
+      parts.push(im.geometry.clone().applyMatrix4(m));
+    }
+    const merged = parts.length ? mergeGeometries(parts) : null;
+    parts.forEach((g) => g.dispose());
+    if (merged) {
+      const mesh = new THREE.Mesh(merged, im.material);
+      mesh.name = im.name;
+      im.parent?.add(mesh);
+    }
+    im.parent?.remove(im);
+    im.geometry.dispose();
+  }
+}
+
 export async function exportGlb(root: THREE.Object3D): Promise<ArrayBuffer> {
   ensureFileReader();
+  bakeInstances(root);
   const out = await new GLTFExporter().parseAsync(root, { binary: true });
   if (!(out instanceof ArrayBuffer)) throw new Error("GLB export did not return binary data");
   return out;

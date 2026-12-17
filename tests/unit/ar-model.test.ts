@@ -51,29 +51,39 @@ const ENVELOPE: Envelope = {
   maxHeightM: 20,
 };
 
-function floorBoxes(root: THREE.Object3D): THREE.Box3[] {
+/** The box of the facade walls and glass (the building without roof equipment). */
+function facadeBox(root: THREE.Object3D): THREE.Box3 {
   root.updateMatrixWorld(true);
-  const meshes: THREE.Mesh[] = [];
+  const box = new THREE.Box3();
   root.traverse((o) => {
-    if ((o as THREE.Mesh).isMesh && o.name.startsWith("floor-")) meshes.push(o as THREE.Mesh);
+    if ((o as THREE.Mesh).isMesh && /^facade-(glass|wall|slab)$/.test(o.name)) box.union(new THREE.Box3().setFromObject(o));
   });
-  meshes.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-  return meshes.map((m) => new THREE.Box3().setFromObject(m));
+  return box;
 }
 
 describe("AR model", () => {
-  it("builds one mesh per floor at the floor's height, in metres, Y up", () => {
-    const boxes = floorBoxes(buildArScene(DESIGN, PLOT, { scale: 1 }));
-    expect(boxes).toHaveLength(3);
-    boxes.forEach((b, i) => {
-      expect(b.min.y).toBeCloseTo(i * 3.2, 2);
-      expect(b.max.y).toBeCloseTo((i + 1) * 3.2, 2);
-      // plot centroid is at (20, 20): plate spans x -10..10 east, north 15..25 -> z -5..5
-      expect(b.min.x).toBeCloseTo(-10, 1);
-      expect(b.max.x).toBeCloseTo(10, 1);
-      expect(b.min.z).toBeCloseTo(-5, 1);
-      expect(b.max.z).toBeCloseTo(5, 1);
-    });
+  it("builds the design's facade on its exact footprint, in metres, Y up", () => {
+    const b = facadeBox(buildArScene(DESIGN, PLOT, { scale: 1 }));
+    expect(b.min.y).toBeCloseTo(0, 2);
+    // Floors top out at 9.6 m; the roof parapet adds about a metre.
+    expect(b.max.y).toBeGreaterThanOrEqual(9.6);
+    expect(b.max.y).toBeLessThan(11);
+    // plot centroid is at (20, 20): plate spans x -10..10 east, north 15..25 -> z -5..5
+    expect(b.min.x).toBeCloseTo(-10, 1);
+    expect(b.max.x).toBeCloseTo(10, 1);
+    expect(b.min.z).toBeCloseTo(-5, 1);
+    expect(b.max.z).toBeCloseTo(5, 1);
+  });
+
+  it("styles the building by type", () => {
+    const names = (type: "condo" | "office") => {
+      const out: string[] = [];
+      buildArScene(DESIGN, PLOT, { scale: 1, buildingType: type }).traverse((o) => out.push(o.name));
+      return out;
+    };
+    expect(names("office")).toContain("facade-mullions");
+    expect(names("condo")).toContain("facade-tank");
+    expect(names("office")).not.toContain("facade-tank");
   });
 
   it("puts north towards -Z", () => {
@@ -84,14 +94,16 @@ describe("AR model", () => {
       [10, 40],
     ]);
     const d: Design = { ...DESIGN, floors: [{ ...floor(0), polygons: [[north]] }] };
-    const [b] = floorBoxes(buildArScene(d, PLOT, { scale: 1 }));
+    const b = facadeBox(buildArScene(d, PLOT, { scale: 1 }));
     expect(b.max.z).toBeCloseTo(-10, 1);
     expect(b.min.z).toBeCloseTo(-20, 1);
   });
 
   it("shrinks everything for the tabletop scale", () => {
-    const boxes = floorBoxes(buildArScene(DESIGN, PLOT, { scale: TABLETOP_SCALE }));
-    expect(boxes[2].max.y).toBeCloseTo(9.6 * TABLETOP_SCALE, 4);
+    const full = facadeBox(buildArScene(DESIGN, PLOT, { scale: 1 }));
+    const small = facadeBox(buildArScene(DESIGN, PLOT, { scale: TABLETOP_SCALE }));
+    expect(small.max.y).toBeCloseTo(full.max.y * TABLETOP_SCALE, 4);
+    expect(small.max.x).toBeCloseTo(full.max.x * TABLETOP_SCALE, 4);
   });
 
   it("draws the plot outline at the plot's full size on the ground", () => {
@@ -118,16 +130,15 @@ describe("AR model", () => {
     expect(names(buildArScene(DESIGN, PLOT, { scale: 1, envelope: ENVELOPE }))).toContain("envelope");
   });
 
-  it("exports a GLB that loads back with one mesh per floor and the right heights", async () => {
+  it("exports a GLB that loads back with the facade at the right size", async () => {
     const glb = await exportGlb(buildArScene(DESIGN, PLOT, { scale: 1, envelope: ENVELOPE }));
     expect(new TextDecoder().decode(new Uint8Array(glb, 0, 4))).toBe("glTF");
     const gltf = await new GLTFLoader().parseAsync(glb, "");
-    const boxes = floorBoxes(gltf.scene);
-    expect(boxes).toHaveLength(3);
-    boxes.forEach((b, i) => {
-      expect(b.min.y).toBeCloseTo(i * 3.2, 2);
-      expect(b.max.y).toBeCloseTo((i + 1) * 3.2, 2);
-    });
-    expect(glb.byteLength).toBeLessThan(200_000);
+    const b = facadeBox(gltf.scene);
+    expect(b.min.y).toBeCloseTo(0, 2);
+    expect(b.max.y).toBeGreaterThanOrEqual(9.6);
+    expect(b.min.x).toBeCloseTo(-10, 1);
+    expect(b.max.x).toBeCloseTo(10, 1);
+    expect(glb.byteLength).toBeLessThan(400_000);
   });
 });
