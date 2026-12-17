@@ -9,6 +9,7 @@ Job page: https://generalmachines.ai/careers/generalist-engineer/
 - All global rules in `~/.claude/CLAUDE.md` still apply: no deletes, no pushes, no deploys, no submits without an explicit yes in the current conversation.
 - Git: commit only when asked, on a feature branch (not `main`). Commit messages are minimal (a few words). No `Co-Authored-By` lines or other attribution in commits.
 - Browser: use Chrome via the chrome-devtools MCP, in the personal profile, unless Sushank says otherwise.
+- Fixed rule for every agent: this is a personal project. Never use, read, open, attach to, copy from or mention any of Sushank's employer or work projects, accounts, repos, files, folders, Docker containers/networks/images, cloud resources, Chrome profiles or tabs. Do not name them in code, docs, commits, messages or reports. Use only resources named for this project (plotline, general_machines) or ones Sushank points to in this session. If you come across something work-related, leave it alone and do not mention it.
 
 ## Skills to use
 
