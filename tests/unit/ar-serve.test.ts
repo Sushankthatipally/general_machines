@@ -9,15 +9,14 @@ import { input, road, SQ40 } from "./helpers";
 const plot = input(SQ40, [road(0, 30)]);
 const code = encodeInput(plot);
 
-function floorTops(root: THREE.Object3D): number[] {
+/** The glass meshes' box: the facade without roof equipment. */
+function glassBox(root: THREE.Object3D): THREE.Box3 {
   root.updateMatrixWorld(true);
-  const out: { i: number; top: number }[] = [];
+  const box = new THREE.Box3();
   root.traverse((o) => {
-    if ((o as THREE.Mesh).isMesh && o.name.startsWith("floor-")) {
-      out.push({ i: Number(o.name.slice(6)), top: new THREE.Box3().setFromObject(o).max.y });
-    }
+    if ((o as THREE.Mesh).isMesh && o.name === "facade-glass") box.union(new THREE.Box3().setFromObject(o));
   });
-  return out.sort((a, b) => a.i - b.i).map((f) => f.top);
+  return box;
 }
 
 describe("AR model from a share code (server)", () => {
@@ -30,16 +29,22 @@ describe("AR model from a share code (server)", () => {
     expect(q(`p=${code}&design=slab&scale=huge`)).toBeNull();
   });
 
-  it("builds the same floors as the engine, at real size, without a browser", async () => {
+  it("builds the engine's building at real size with its type's facade, without a browser", async () => {
     const res = computeFeasibility(plot);
     if (!res.ok) throw new Error("engine failed");
     const design = res.designs[0];
     const out = await glbForShareCode({ code, designId: design.id, scale: "real", envelope: true });
     if (!out.ok) throw new Error(out.message);
     const gltf = await new GLTFLoader().parseAsync(out.glb, "");
-    const tops = floorTops(gltf.scene);
-    expect(tops).toHaveLength(design.floors.length);
-    tops.forEach((t, i) => expect(t).toBeCloseTo(design.floors[i].topM, 2));
+    const box = glassBox(gltf.scene);
+    expect(box.isEmpty()).toBe(false);
+    // Glass runs from the lobby up to just under the top floor's head band.
+    expect(box.min.y).toBeGreaterThanOrEqual(0);
+    expect(box.max.y).toBeLessThanOrEqual(design.floors[design.floors.length - 1].topM + 1e-3);
+    expect(box.max.y).toBeGreaterThan(design.floors[design.floors.length - 1].baseM);
+    // Instanced mullions are baked into a plain mesh, which every AR viewer can read.
+    expect(gltf.scene.getObjectByName("facade-mullions")).toBeDefined();
+    expect(JSON.stringify(gltf.parser.json.extensionsUsed ?? [])).not.toContain("instancing");
   });
 
   it("returns a clear error for a bad code or a design the plot does not have", async () => {
