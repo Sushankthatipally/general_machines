@@ -11,6 +11,7 @@ import { contextLabels, tagLabels, type RoadLine, type StationPoint, type XY } f
 import type { Tint } from "@/lib/earth/overlay";
 import type { EarthScene } from "@/lib/earth/scene";
 import { makeFrame, type Frame } from "@/lib/geometry/frame";
+import { keyWorksOn } from "@/lib/street/pano";
 import type { BuildingTypeId, Design, Envelope, LngLat } from "@/lib/types";
 
 const btn =
@@ -31,6 +32,8 @@ export interface PhotorealViewProps {
  */
 export function PhotorealView({ onClose }: PhotorealViewProps) {
   const apiKey = googleMapsKey();
+  // The key only works on our own sites; anywhere else Google refuses it, so do not ask.
+  const allowedHost = keyWorksOn(window.location.host);
   const { input, lastGood, selectedDesign } = useFeasibility();
   const ring = input?.ring ?? [];
   const roadEdges = useMemo(() => (input?.roads ?? []).map((r) => r.edgeIndex), [input]);
@@ -54,6 +57,11 @@ export function PhotorealView({ onClose }: PhotorealViewProps) {
         <Message title="Photoreal 3D needs a Google Maps key" onClose={onClose}>
           This view shows Google&apos;s photoreal 3D city around your plot. It turns on once the site has a Google Maps
           key. The map view and everything else work without it.
+        </Message>
+      ) : !allowedHost ? (
+        <Message title="Photoreal 3D runs on plotline.sushank.dev" onClose={onClose}>
+          Google&apos;s 3D city only loads on the Plotline site, where its key is allowed. The map, the rules and the
+          designs all work here.
         </Message>
       ) : ring.length < 3 ? (
         <Message title="Draw a plot first" onClose={onClose}>
@@ -155,6 +163,7 @@ function EarthCanvas({ apiKey, ring, design, buildingType, roadEdge, envelope, r
   const needleRef = useRef<SVGSVGElement>(null);
   const [ready, setReady] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [tiles, setTiles] = useState(0);
   const [credits, setCredits] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [showEnvelope, setShowEnvelope] = useState(false);
@@ -186,6 +195,7 @@ function EarthCanvas({ apiKey, ring, design, buildingType, roadEdge, envelope, r
         onAttributions: setCredits,
         onError: setError,
         onLoading: setLoading,
+        onTiles: setTiles,
         // Turned straight on the DOM: a React render per camera frame would be wasted work.
         onHeading: (deg) => needleRef.current?.style.setProperty("transform", `rotate(${-deg}deg)`),
       });
@@ -307,7 +317,7 @@ function EarthCanvas({ apiKey, ring, design, buildingType, roadEdge, envelope, r
         <div className="pointer-events-none absolute left-1/2 top-20 z-10 -translate-x-1/2">
           <span className="glass inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs shadow">
             <Loader2 className="size-3.5 animate-spin" />
-            Loading 3D city
+            Loading the real city...{tiles > 0 && <span className="tabular-nums text-muted-foreground">{tiles} tiles</span>}
           </span>
         </div>
       )}
